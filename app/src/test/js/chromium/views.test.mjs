@@ -39,6 +39,18 @@ test("the modules of the view in sight are in the page as it appears, the others
   assert.deepEqual(told.views, []);
 });
 
+test("a module of another view that a script asks for is in the page as it appears, bound and still hidden", async () => {
+  const asks = `dispatchEvent(new CustomEvent("malu-place", { detail: { selector: "#level" } }));`;
+  const board = await dashboard(modules, { states: kitchen, script: listen, parts: [asks] });
+  const told = await board.page.evaluate(() => window.told);
+  assert.deepEqual(told.batches, [
+    { modules: ["module-m0", "module-m1"], appeared: false },
+    { modules: ["module-m2"], appeared: false },
+  ]);
+  assert.equal(await board.page.textContent("#level"), "100");
+  assert.ok(!(await board.page.isVisible("#level")));
+});
+
 test("a view opens inside a view transition, with its modules in and bound when scripts hear of it", async () => {
   const board = await dashboard(modules, { states: kitchen, script: listen });
   await board.page.evaluate(() => (location.hash = "#lights"));

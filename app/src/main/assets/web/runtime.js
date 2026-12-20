@@ -1494,6 +1494,16 @@
     if (list.length) dispatchEvent(new CustomEvent("malu-modules", { detail: { modules: list.map((module) => module.section) } }));
   }
 
+  // A script that draws the view in sight from a module of another view asks for that module with malu-place and a
+  // selector of what it needs; the modules that hold it go in at once.
+  addEventListener("malu-place", (event) => {
+    const selector = event.detail?.selector;
+    if (typeof selector !== "string") return;
+    const due = modules.filter((module) => pending(module) && module.fragment.querySelector(selector));
+    due.forEach(place);
+    announce(due);
+  });
+
   function insertWhenIdle() {
     if (!modules.some(pending)) return;
     requestIdleCallback((deadline) => {

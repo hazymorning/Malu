@@ -321,6 +321,24 @@ test("with every switch asking, a join and the party tile ask first, saying what
   assert.deepEqual(page.errors(), []);
 });
 
+test("the mini player is there as the page appears, though its player waits in a view not shown", async (t) => {
+  let atReady = null;
+  const page = await board(t, [LINKS, TOP, player([HALL, DEN, KITCHEN]), ...GROUP, MINI, HOME], {
+    parts,
+    states: { [HALL]: speaker(HALL, "playing", song("Song")), [DEN]: speaker(DEN, "idle"), [KITCHEN]: speaker(KITCHEN, "off") },
+    stub(window) {
+      const post = window.maluNative.postMessage;
+      window.maluNative.postMessage = (message) => {
+        if (JSON.parse(message).t === "ready") atReady = window.document.querySelector(".mini:not([hidden]) .mini-card .name")?.textContent;
+        post(message);
+      };
+    },
+  });
+  assert.equal(page.window.document.documentElement.dataset.view, "home");
+  assert.equal(atReady, "Song");
+  assert.deepEqual(page.errors(), []);
+});
+
 test("the mini player shows one card for each group that plays, names its rooms, and a tap opens its speaker", async (t) => {
   const page = await home(t, [
     speaker(HALL, "playing", song("Song", both({ entity_picture: "/api/media_player_proxy/media_player.hall?token=a" }))),
@@ -378,7 +396,8 @@ test("hooks tell what a speaker plays, stop it with their own label and add card
 
 test("the player comes to life when its module comes, after the page started in another view", async (t) => {
   const idle = [];
-  const page = await board(t, [LINKS, HOME, TOP, player([HALL, DEN, KITCHEN]), MINI], {
+  // Without a mini player, nothing in sight asks for the player's module.
+  const page = await board(t, [LINKS, HOME, TOP, player([HALL, DEN, KITCHEN])], {
     parts,
     states: Object.fromEntries([speaker(HALL, "playing", song("Song")), speaker(DEN, "idle"), speaker(KITCHEN, "idle")].map((each) => [each.entity_id, each])),
     stub(window) {

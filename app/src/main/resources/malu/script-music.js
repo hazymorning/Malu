@@ -746,6 +746,8 @@
     seen = view;
     mini(list);
   }
+  // The mini player is drawn from the player, so the player's module goes in before the page appears.
+  if (document.querySelector(".mini")) dispatchEvent(new CustomEvent("malu-place", { detail: { selector: ".player[data-speakers]" } }));
   step(listening, "views");
 
   // tell(teller) says what a speaker plays where Home Assistant cannot, card(maker) adds a card to the mini player, now(id)
