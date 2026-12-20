@@ -86,7 +86,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) {
 
 .tile, .scene, .chip, .room, .round, .people, .section-head button, .menu-bar a, .menu-bar button, .search .clear,
 .todo .check, .todo-more, .ask .answer, .step-key, :where([data-press], [data-press] button) {
-  transition: background-color .2s, box-shadow .2s, color .2s, opacity .2s var(--pending-delay, 0s),
+  transition: background-color .2s, box-shadow .2s, outline-color .2s, color .2s, opacity .2s var(--pending-delay, 0s),
     scale var(--press-speed, .16s) cubic-bezier(.2, 0, 0, 1), filter var(--press-speed, .16s) ease-out;
 }
 
@@ -180,7 +180,7 @@ html::view-transition-new(root) {
 }
 
 .round.key {
-  --face: var(--key-face, var(--key));
+  --face: var(--key);
   background: var(--face);
 }
 
@@ -246,11 +246,9 @@ h3 {
 }
 
 .tile {
-  --tint: var(--media);
   --share: 20%;
   --corner: var(--radius);
   --inset: 12;
-  --key-face: var(--key-deep);
   position: relative;
   isolation: isolate;
   display: flex;
@@ -259,7 +257,8 @@ h3 {
   height: 72px;
   padding: 0 calc(var(--inset) * 1px) 0 16px;
   border-radius: var(--corner);
-  background: var(--off);
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
   overflow: hidden;
   text-align: left;
   touch-action: pan-y;
@@ -267,10 +266,10 @@ h3 {
 
 /* A tile with data-match is on only while its match holds, whatever the state of its entity. */
 .tile:where(.on, [data-active]:not([data-match])) {
-  --glyph: var(--tint);
-  --key-face: var(--key);
+  --glyph: var(--glow);
   background: var(--on);
   box-shadow: var(--shadow-on);
+  outline-color: transparent;
 }
 
 .tile .icon {
@@ -325,7 +324,7 @@ h3 {
   z-index: -1;
   inset: 0 auto 0 0;
   width: calc(var(--drag, calc(var(--level, 0) / var(--max, 255))) * 100%);
-  background: color-mix(in srgb, var(--tint) var(--share), var(--on));
+  background: color-mix(in srgb, var(--lamp) var(--share), var(--on));
 }
 
 .tile:is(.on, .meter, [data-active]) > .fill {
@@ -416,7 +415,6 @@ h3 {
 
 .media {
   --tint: var(--media);
-  --share: 12%;
 }
 
 .air {
@@ -425,10 +423,6 @@ h3 {
 
 .heat {
   --tint: var(--heat);
-}
-
-.tile.heat[data-state="cool"] {
-  --tint: var(--air);
 }
 
 .life {
@@ -462,7 +456,8 @@ h3 {
   min-width: 0;
   padding: 14px 12px 12px;
   border-radius: 20px;
-  background: var(--off);
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
@@ -471,6 +466,7 @@ h3 {
 .chip.on {
   background: var(--lit);
   box-shadow: var(--shadow-lit);
+  outline-color: transparent;
 }
 
 :is(.scene, .chip) .label {
@@ -523,7 +519,7 @@ h3 {
 }
 
 :is(.scene, .chip).on .icon {
-  color: var(--tint, var(--media));
+  color: var(--glow);
 }
 
 /* A scene is a card in a row that scrolls sideways. */
@@ -537,7 +533,8 @@ h3 {
   height: 104px;
   padding: 18px 16px 16px;
   border-radius: var(--radius);
-  background: var(--off);
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
   font-size: 15px;
   line-height: 20px;
   font-weight: 600;
@@ -549,6 +546,13 @@ h3 {
 .scenes > .scene.on {
   background: var(--on);
   box-shadow: var(--shadow-on);
+  outline-color: transparent;
+}
+
+/* The hairline gives way to a ring while a key on the keyboard has brought a card in focus. */
+:is(.tile, .scene, .chip):focus-visible {
+  outline: 2px solid var(--ink-muted);
+  outline-offset: 2px;
 }
 
 /* A pressed or opened key is lit; the main key keeps its fill. */
@@ -793,7 +797,7 @@ h3 {
 .ask .sign.on {
   background: var(--on);
   box-shadow: var(--shadow-on);
-  color: var(--tint);
+  color: var(--glow);
 }
 
 .ask .sign .icon {
@@ -874,7 +878,7 @@ html.malu-editing .menu-bar {
 .menu-bar a:has(> .badge:not(:empty)), .menu-bar button:has(> .badge:not(:empty)) {
   --face: var(--on);
   background: var(--face);
-  color: var(--tint, var(--media));
+  color: var(--glow);
 }
 
 /* The badge's middle lies on the middle of the hole its key cuts for it, --at from the key's corner. */
@@ -886,7 +890,7 @@ html.malu-editing .menu-bar {
   height: 18px;
   padding: 0 2px;
   border-radius: 9px;
-  background: var(--tint, var(--media));
+  background: var(--accent);
   color: var(--on-media);
   font-size: 11px;
   line-height: 18px;

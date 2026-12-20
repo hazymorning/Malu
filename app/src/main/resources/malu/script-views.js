@@ -18,9 +18,8 @@
     }
   }
 
-  // Where each band of T.bands begins, in degrees Celsius, and the color of its temperature.
+  // Where each band of T.bands begins, in degrees Celsius.
   const BANDS = [-Infinity, 17, 18, 19, 19.5, 22, 23.5, 26];
-  const TONES = ["cold", "cold", "cold", "cold", "mild", "mild", "warm", "hot"];
 
   // Line 2 of the greeting is the first entry that holds; it never judges the temperature, so that it suits any line 1.
   // An entry gets the circumstances and the heading, and names in ids the entities it reads beyond the heading's own.
@@ -101,15 +100,9 @@
       const warmth = indoor(heading);
       const band = warmth && BANDS.findLastIndex((from) => tenth(warmth.celsius) >= from);
       const state = circumstances(heading);
-      const span = heading.querySelector(".warmth");
       setText(heading.querySelector(".word"), warmth ? `${T.bands[band]} ` : T.noReading[0]);
-      setText(span, warmth ? degrees(warmth.shown) : "");
+      setText(heading.querySelector(".warmth"), warmth ? degrees(warmth.shown) : "");
       setText(heading.querySelector(".around"), warmth ? AROUND.find((entry) => entry.when(state, heading)).say(state, heading) : T.noReading[1]);
-      const color = warmth ? `var(--temp-${TONES[band]})` : "";
-      if (span && span.style.getPropertyValue("--warmth") !== color) {
-        if (color) span.style.setProperty("--warmth", color);
-        else span.style.removeProperty("--warmth");
-      }
       fitSoon(heading);
     }
   }

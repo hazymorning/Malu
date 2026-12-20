@@ -83,8 +83,7 @@
 }
 
 .warmth {
-  color: var(--warmth, var(--ink));
-  transition: color .6s;
+  color: var(--accent);
 }
 
 .rooms, .scenes, .days {
@@ -102,27 +101,31 @@
   display: none;
 }
 
+/* A room's card is its picture, with its name on a soft shade over the picture's lower part. */
 .room {
-  display: block;
+  --shade: var(--tone-shade);
+  position: relative;
+  isolation: isolate;
+  display: flex;
   flex: none;
+  flex-direction: column;
+  justify-content: flex-end;
   width: 156px;
+  height: 170px;
   border-radius: var(--radius);
-  background: var(--off);
   overflow: hidden;
   scroll-snap-align: start;
 }
 
 .room.on {
-  background: var(--on);
   box-shadow: var(--shadow-on);
 }
 
 .room .picture {
-  display: block;
-  position: relative;
-  height: 104px;
+  position: absolute;
+  z-index: -1;
+  inset: 0;
   background: var(--tone, var(--room-1));
-  overflow: hidden;
 }
 
 .room .picture img {
@@ -132,6 +135,23 @@
   height: 100%;
   object-fit: cover;
   filter: var(--picture-filter);
+}
+
+.room::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(to top, var(--shade), transparent 55%);
+}
+
+.room:has(.picture img[src]) {
+  --shade: var(--photo-shade);
+}
+
+.room:has(.picture img[src]) .text {
+  --ink-muted: color-mix(in srgb, var(--on-photo) 78%, transparent);
+  color: var(--on-photo);
 }
 
 .room .text {
@@ -200,7 +220,8 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   width: max(104px, calc((100vw - var(--edge)) / var(--days-visible) - var(--gap)));
   padding: 16px 16px 18px;
   border-radius: var(--radius);
-  background: var(--off);
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
   scroll-snap-align: start;
 }
 
@@ -283,13 +304,15 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   min-height: 56px;
   padding: 4px 20px 4px 4px;
   border-radius: var(--radius);
-  background: var(--off);
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
 }
 
 /* While its text is edited, an item shows its text and its delete key. */
 .todo-item.editing {
   background: var(--on);
   box-shadow: var(--shadow-on);
+  outline-color: transparent;
 }
 
 .todo-item.editing .check {
@@ -507,7 +530,8 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   --bar-tone: color-mix(in srgb, var(--tint, var(--media)) 30%, transparent);
   padding: 18px 18px 14px;
   border-radius: var(--radius);
-  background: var(--off);
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
 }
 
 /* A holder on a page shows once its entity is there to fill it. */
@@ -698,7 +722,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   translate: -50% -50%;
   border-radius: 50%;
   background: var(--tint, var(--media));
-  box-shadow: 0 0 0 3px var(--off);
+  box-shadow: 0 0 0 3px var(--page);
 }
 
 .dial {

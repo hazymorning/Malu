@@ -409,6 +409,7 @@ html:not(.malu-editing) .pick:active {
   padding: 0 16px;
   border-radius: var(--inner);
   box-shadow: none;
+  outline: none;
 }
 
 .popup.volumes .tile:not(.on, [data-active]) {

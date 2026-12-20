@@ -14,29 +14,33 @@
   --page: #F7F5F1;
   --ink: #1F1D1A;
   --ink-muted: #66615A;
-  --accent: #94701F;
+  /* The one accent: the greeting's temperature, counts and what is done */
+  --accent: #5C7853;
+  /* A card that is on lies on --on; one at rest has no fill, only a --hairline. Keys and fields lie on --off. */
   --on: #FFFFFF;
   --off: #EFEAE2;
+  --hairline: rgb(31 29 26 / .07);
+  /* What is on: --glow for its glyphs, --lamp for the light of lamps and the levels tiles fill */
+  --glow: #3E372F;
+  --lamp: #B39669;
   /* The surface of the mini player */
   --float: #FFFFFF;
   --ink-muted-float: var(--ink-muted);
   /* Check circles; in dark mode a step above --on, also for lit keys */
   --raised: #FFFFFF;
-  --lamp: var(--accent);
   --media: #47433D;
   /* Text and glyphs on a --media or tint fill */
   --on-media: #FFFFFF;
   --air: #4B7B96;
   --heat: #A5563F;
-  --life: #5E7E54;
+  --life: var(--accent);
   --menu: #ECE7DE;
   --avatar: #E4DCCD;
   --avatar-figure: #9C8C72;
   --track: rgb(31 29 26 / .1);
   --scrim: rgb(31 29 26 / .32);
-  /* A key's face: --key, --key-deep on a tile that is off, --lit while pressed or open */
+  /* A key's face: --key, --lit while pressed or open */
   --key: var(--off);
-  --key-deep: color-mix(in srgb, var(--ink) 6%, var(--off));
   --lit: var(--on);
   /* A paused mini player */
   --tray: var(--menu);
@@ -54,17 +58,16 @@
   --shadow-dot: 0 1px 3px rgb(31 29 26 / .16);
   /* How far the cover's color reaches into the media view's background */
   --tint-share: 24%;
-  --picture-filter: brightness(.84) saturate(.9);
+  /* A room's photo; the shade a room's name lies on, over its photo and over its tone; the name on a photo */
+  --picture-filter: brightness(.82) saturate(.7);
+  --photo-shade: rgb(22 18 14 / .72);
+  --tone-shade: transparent;
+  --on-photo: #FBF7F0;
   /* How much tint the area under a chart's line takes at its top */
   --chart-fill: 30%;
   --press-scale: .97;
   --press-filter: none;
   --press-tone: brightness(.96);
-  /* Temperature colors of the greeting, picked by name in the script */
-  --temp-cold: #4B7897;
-  --temp-mild: #5B8250;
-  --temp-warm: #A0782A;
-  --temp-hot: #AE5A3A;
   /* Tones for rooms without a picture, picked by number in the markup */
   --room-1: #E7E0D3;
   --room-2: #E8DDD6;
@@ -105,9 +108,12 @@
     --page: #1A1918;
     --ink: #E4DFD8;
     --ink-muted: #9C968D;
-    --accent: #CDAE6E;
+    --accent: #A9C09D;
     --on: #312E2A;
     --off: #252422;
+    --hairline: rgb(228 223 216 / .08);
+    --glow: #E4D6BF;
+    --lamp: var(--glow);
     --float: #3D3934;
     --ink-muted-float: #A8A298;
     --raised: #47433D;
@@ -115,13 +121,11 @@
     --on-media: #312E2A;
     --air: #93B6C9;
     --heat: #D9967F;
-    --life: #A5C099;
     --menu: #201F1D;
     --avatar: #3A3631;
     --avatar-figure: #9C9282;
     --track: rgb(255 255 255 / .12);
     --scrim: rgb(0 0 0 / .5);
-    --key-deep: var(--page);
     --lit: var(--raised);
     --tray: var(--off);
     --popup: var(--float);
@@ -135,13 +139,10 @@
     --shadow-art: 0 2px 6px rgb(0 0 0 / .24), 0 20px 44px rgb(0 0 0 / .42);
     --shadow-dot: none;
     --tint-share: 18%;
-    --picture-filter: brightness(.6) saturate(.85);
+    --picture-filter: brightness(.6) saturate(.7);
+    --tone-shade: var(--photo-shade);
     --chart-fill: 24%;
     --press-tone: brightness(1.12);
-    --temp-cold: #8FB2CA;
-    --temp-mild: #A8C59A;
-    --temp-warm: #D5B46E;
-    --temp-hot: #DE9877;
     --room-1: #38332C;
     --room-2: #3A322E;
     --room-3: #31352F;
