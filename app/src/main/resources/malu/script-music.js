@@ -3,7 +3,7 @@
   const {
     html, all, editing, friendly, listOf, setText, pictureSource, setPicture, LANG, word, number, percent, esc, svg,
     attributes, tile, levelRow, live, show, refuse, redraw, step, cover, appName, dragAs, opens, closeSheet, pullable,
-    goBack, leaderOf, deviceOf, controlOf, runProgress, supports, still, offer, playerKey, CLOCK, SOUNDING, GONE, exists, listed,
+    goBack, leaderOf, deviceOf, controlOf, supports, still, offer, playerKey, CLOCK, SOUNDING, GONE, exists, listed,
     mean, samples,
   } = style;
 
@@ -180,12 +180,6 @@
     tint.style.setProperty("--cover-tone", `rgb(${sum.map((part) => Math.round(part / 64)).join(" ")})`);
   }
 
-  // The ring moves in steps of half a pixel of its 251 px.
-  const ringMoves = (ring) => (from, to) => [[ring.querySelector(".done"), [
-    { strokeDashoffset: `${(100 - from * 100).toFixed(3)}px`, easing: `steps(${Math.max(1, Math.ceil((to - from) * 500))})` },
-    { strokeDashoffset: `${(100 - to * 100).toFixed(3)}px` },
-  ]]];
-
   // A title too long for its line runs; it measures only when its text or width changes, and rests out of sight.
   const marquees = new WeakMap();
   function runTitle(title, measure) {
@@ -246,10 +240,10 @@
       if (use) set(use, "href", `#${now.icon}`);
       loading = showCover(art, now.picture);
     }
-    const ring = player.querySelector(".main .ring");
-    const turn = () => ring && runProgress(ring, sounding(now) ? now.control : null, ringMoves(ring), at(playerView()));
     const words = player.querySelector(".words");
-    const said = `${now.title}\n${now.artist}`;
+    // The second line names the speaker where nothing else fills it, so that the title keeps its place.
+    const second = now.artist || nameOf(now.id);
+    const said = `${now.title}\n${second}`;
     if (words && words.dataset.said !== said) {
       sayWhenReady(said, () => {
         const before = words.dataset.said;
@@ -257,16 +251,14 @@
         const title = player.querySelector(".title");
         setText(title?.querySelector(".said") ?? title, now.title);
         if (title) runTitle(title, true);
-        setText(player.querySelector(".artist"), now.artist);
-        turn();
+        setText(player.querySelector(".artist"), second);
         skipped();
         if (before !== undefined && at(playerView()) && !still()) {
           words.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
         }
       }, loading && words.dataset.said !== undefined);
-    } else {
-      turn();
-      if (skipping && ha.attr(skipping.id, "media_position_updated_at") !== skipping.since) skipped();
+    } else if (skipping && ha.attr(skipping.id, "media_position_updated_at") !== skipping.since) {
+      skipped();
     }
     const title = player.querySelector(".title");
     if (title) runTitle(title, false);

@@ -69,7 +69,6 @@ html:not(.malu-editing) .pick:active {
 }
 
 .player {
-  --ring: 10px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
@@ -202,18 +201,14 @@ html:not(.malu-editing) .pick:active {
   text-overflow: ellipsis;
 }
 
-.player .artist:empty {
-  display: none;
-}
-
-/* Five fixed places; the middle one leaves room for the ring around the main key. */
+/* Five fixed places; the middle one is the main key's. */
 .player .transport {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) calc(64px + 2 * var(--ring) + 2 * var(--gap)) repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr)) calc(64px + 2 * var(--gap)) repeat(2, minmax(0, 1fr));
   justify-items: center;
   align-items: center;
   width: 100%;
-  margin-top: calc(16px + var(--ring));
+  margin-top: 24px;
 }
 
 .player .transport .round {
@@ -227,8 +222,22 @@ html:not(.malu-editing) .pick:active {
   color: var(--ink-muted);
 }
 
+/* An order key that is on shows it by its ink and a dot below its icon, not by the lit face of other keys. */
 .player .transport :is(.shuffle, .repeat)[aria-pressed="true"] {
+  background: none;
+  box-shadow: none;
   color: var(--ink);
+}
+
+.player .transport :is(.shuffle, .repeat)[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .player .transport .round.main {
@@ -240,41 +249,6 @@ html:not(.malu-editing) .pick:active {
   visibility: hidden;
 }
 
-.player .main .ring {
-  position: absolute;
-  inset: calc(-1 * var(--ring));
-  pointer-events: none;
-  transition: opacity .3s ease-out;
-}
-
-.player .main .ring[data-idle] {
-  opacity: 0;
-}
-
-.player .main .ring svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  rotate: -90deg;
-  overflow: visible;
-}
-
-.player .main .ring circle {
-  fill: none;
-  stroke-width: 3;
-}
-
-.player .main .ring .track {
-  stroke: var(--track);
-}
-
-.player .main .ring .done {
-  stroke: var(--media);
-  stroke-linecap: round;
-  stroke-dasharray: 100px 101px;
-  stroke-dashoffset: 100px;
-}
-
 .player .main[data-mode="power"] > :is(.when-paused, .when-playing),
 .player .main:not([data-mode="power"]) > .when-off {
   display: none;
@@ -283,7 +257,7 @@ html:not(.malu-editing) .pick:active {
 .player .level-row,
 .player > .level {
   width: 100%;
-  margin-top: calc(24px + var(--ring));
+  margin-top: 32px;
 }
 
 .player .level .spread {
@@ -302,8 +276,8 @@ html:not(.malu-editing) .pick:active {
   rotate: 180deg;
 }
 
-/* The time line, source pill, mute key and speaker checks of older player markup stay hidden. */
-.player :is(.timeline, .pill),
+/* The time line, source pill, ring, mute key and speaker checks of older player markup stay hidden. */
+.player :is(.timeline, .pill, .main .ring),
 .player .level > .keys,
 .popup .option > .check {
   display: none;
@@ -323,13 +297,17 @@ html:not(.malu-editing) .pick:active {
   color: var(--on-media);
 }
 
+/* What lies in a popup rounds its corners by --inner, as inner corners follow their holder's. */
 .popup[popover] {
   --from: 0 6px;
+  --corner: var(--radius);
+  --inset: 12;
+  --inner: calc(var(--corner) * 48 / (48 + 2 * var(--inset)));
   width: min(320px, calc(100vw - 2 * var(--edge)));
   max-height: calc(100svh - 2 * var(--edge));
-  padding: 8px;
+  padding: calc(var(--inset) * 1px);
   border: 0;
-  border-radius: 20px;
+  border-radius: var(--corner);
   background: var(--popup);
   color: var(--ink);
   box-shadow: var(--shadow-popup);
@@ -372,9 +350,9 @@ html:not(.malu-editing) .pick:active {
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 48px;
-  padding: 6px 12px;
-  border-radius: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+  border-radius: var(--inner);
   font-size: 15px;
   line-height: 20px;
   font-weight: 500;
@@ -427,9 +405,9 @@ html:not(.malu-editing) .pick:active {
 }
 
 .popup.volumes .tile {
-  height: 48px;
+  height: 52px;
   padding: 0 16px;
-  border-radius: 12px;
+  border-radius: var(--inner);
   box-shadow: none;
 }
 

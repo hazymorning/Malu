@@ -1461,6 +1461,7 @@
   const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let authored = [];
   let view;
+  let focus = null;
   const pending = (module) => module.fragment !== null;
   const shows = (module, name) => name === null || !module.views || module.views.includes(name);
 
@@ -1477,6 +1478,7 @@
     });
     const links = modules.flatMap((module) => Array.from(module.fragment.querySelectorAll("[data-view-link]")));
     authored = [...new Set(links.map((link) => link.dataset.viewLink))];
+    focus = modules[initial.focus] ?? null;
   }
 
   // Listeners of malu-modules find the new modules bound and hooked. Chromium takes no fragment as the context of an
@@ -1557,7 +1559,7 @@
     else html.dataset.view = name;
     html.classList.toggle("at-start", name === null || name === viewNames()[0]);
     for (const module of modules) {
-      const hide = !shows(module, name);
+      const hide = focus ? module !== focus : !shows(module, name);
       if (module.section.hidden !== hide) module.section.hidden = hide;
     }
     markView(document);
@@ -1616,6 +1618,15 @@
     if (popupsOpen) reportPopups();
   });
 
+  // The editor's preview of a card names it in focus: the page shows the card alone, in its view as if the dashboard
+  // went there, with the rest of the dashboard in the page for what the card draws on, such as icons.
+  function openFocusView() {
+    const shownIn = focus?.views?.[0];
+    if (shownIn && shownIn !== viewNames()[0] && location.hash.length <= 1) {
+      history.replaceState(history.state, "", `#${encodeURIComponent(shownIn)}`);
+    }
+  }
+
   function start() {
     root = document.querySelector("[data-malu-root]");
     html.append(shield);
@@ -1623,6 +1634,7 @@
     observer.observe(document.body, {
       childList: true, subtree: true, attributes: true, attributeFilter: ["data-entity", "data-action", "popovertarget", "class", "id"],
     });
+    openFocusView();
     showView();
     for (const module of modules.filter(pending)) {
       for (const id of parse(module.source)?.ids || []) need(id);

@@ -51,6 +51,19 @@ test("a module of another view that a script asks for is in the page as it appea
   assert.ok(!(await board.page.isVisible("#level")));
 });
 
+test("a card's preview shows the card alone in its view, drawing on the icons of a card it hides", async () => {
+  const icons = `<svg width="0" height="0" style="position: absolute"><symbol id="dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol></svg>`;
+  const card = `<section data-view="lights"><svg id="icon" width="24" height="24"><use href="#dot"/></svg></section>`;
+  const board = await dashboard([icons, ...modules, card], { states: kitchen, focus: 4 });
+  const seen = await board.page.evaluate(() => ({
+    view: document.documentElement.dataset.view,
+    hash: location.hash,
+    shown: Array.from(document.querySelectorAll("[data-module]")).filter((section) => section.checkVisibility()).map((section) => section.id),
+    icon: document.querySelector("#icon use").getBBox().width,
+  }));
+  assert.deepEqual(seen, { view: "lights", hash: "#lights", shown: ["module-m4"], icon: 16 });
+});
+
 test("a view opens inside a view transition, with its modules in and bound when scripts hear of it", async () => {
   const board = await dashboard(modules, { states: kitchen, script: listen });
   await board.page.evaluate(() => (location.hash = "#lights"));

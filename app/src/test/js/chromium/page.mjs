@@ -23,12 +23,12 @@ export const insetsCss = ({ top = 0, bottom = 0 }) =>
 // page tells it, and a script of the page's own that runs first. Nothing leaves the machine.
 export async function dashboard(
   modules,
-  { states = {}, styles = "", parts = [], files = {}, insets = {}, hash = "", touch = true, reducedMotion = "no-preference", script = () => {} } = {},
+  { states = {}, styles = "", parts = [], files = {}, insets = {}, hash = "", touch = true, reducedMotion = "no-preference", script = () => {}, focus } = {},
 ) {
   browser ??= await chromium.launch(engine);
   const context = await browser.newContext({ viewport: { width: 400, height: 800 }, hasTouch: touch, isMobile: touch, reducedMotion });
   const page = await context.newPage();
-  const boot = JSON.stringify({ states, missing: [], modules, preview: false }).replaceAll("<", "\\u003c");
+  const boot = JSON.stringify({ states, missing: [], modules, focus }).replaceAll("<", "\\u003c");
   const scripts = Object.fromEntries(parts.map((part, index) => [`/_malu/script/${index}.js`, ["text/javascript", part]]));
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="malu-load" content="1">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1"><style id="malu-insets">${insetsCss(insets)}</style>` +

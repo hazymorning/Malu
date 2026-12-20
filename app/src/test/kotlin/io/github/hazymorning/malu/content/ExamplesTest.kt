@@ -554,10 +554,10 @@ class ExamplesTest {
         }
         val player = module(blocks, "Media · Player")
         assertTrue(player, player.contains("""<h2 class="title"><span class="run"><span class="said">Nothing playing</span><span class="copy" aria-hidden="true"></span></span></h2>"""))
-        assertTrue(player, player.contains("""<button class="round main" data-do="media_player.media_play_pause" aria-label="Play"><span class="ring" aria-hidden="true" data-idle>"""))
+        assertTrue(player, player.contains("""<button class="round main" data-do="media_player.media_play_pause" aria-label="Play"><svg class="icon when-paused">"""))
         assertTrue(player, player.contains("""<button class="step-key" data-step="-1" aria-label="Quieter">""") && player.contains("""<button class="step-key" data-step="1" aria-label="Louder">"""))
         assertTrue("a speaker that plays from Bluetooth gets the key for it", player.contains("""<button class="round key bluetooth" aria-label="Bluetooth" aria-pressed="false" hidden>"""))
-        for (gone in listOf("timeline", "class=\"round key mute\"", "pill source", "id=\"sources\"", "href=\"#check\"")) assertFalse(gone, player.contains(gone))
+        for (gone in listOf("timeline", "class=\"ring\"", "class=\"round key mute\"", "pill source", "id=\"sources\"", "href=\"#check\"")) assertFalse(gone, player.contains(gone))
         // The rooms keep their players; the media view has no list of rooms and no heading.
         assertFalse(html.contains("<section data-view=\"living_room media\""))
         assertTrue(html.contains("<section data-view=\"living_room\" data-where=\"Living Room\">\n  <div class=\"section-head\"><h2>Media</h2></div>"))

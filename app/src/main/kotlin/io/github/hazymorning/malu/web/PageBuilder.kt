@@ -105,13 +105,17 @@ object PageBuilder {
         fonts = fonts,
     )
 
+    /** The dashboard with [draft] in its block's place; the preview of a card shows it alone in its view. */
     fun preview(library: Library, draft: Block, snapshot: EntitySnapshot, language: String, fonts: PageFonts = PageFonts()): Page {
-        fun list(kind: BlockKind): List<Block> = when {
-            draft.kind != kind -> library.enabled(kind)
-            kind == BlockKind.MODULE -> listOf(draft)
-            else -> library.of(kind).filter { it.enabled || it.id == draft.id }.map { if (it.id == draft.id) draft else it }
-        }
-        return build(list(BlockKind.STYLE), list(BlockKind.MODULE), list(BlockKind.SCRIPT), snapshot, Insets(), language, true, fonts)
+        fun list(kind: BlockKind): List<Block> =
+            if (draft.kind != kind) {
+                library.enabled(kind)
+            } else {
+                library.of(kind).filter { it.enabled || it.id == draft.id }.map { if (it.id == draft.id) draft else it }
+            }
+        val modules = list(BlockKind.MODULE)
+        val focus = modules.indexOfFirst { it.id == draft.id }.takeIf { draft.kind == BlockKind.MODULE && it >= 0 }
+        return build(list(BlockKind.STYLE), modules, list(BlockKind.SCRIPT), snapshot, Insets(), language, true, fonts, focus)
     }
 
     private fun build(
@@ -123,12 +127,13 @@ object PageBuilder {
         language: String,
         preview: Boolean,
         fonts: PageFonts,
+        focus: Int? = null,
     ): Page {
         val fontsCss = fontsCss(fonts)
         val served = scripts.map { SCRIPT_PATH + address(it.content) + ".js" to it }
         val boot = HaJson.encodeToString(
             Boot.serializer(),
-            Boot(snapshot.entities, snapshot.missing.sorted(), modules.map { it.content }),
+            Boot(snapshot.entities, snapshot.missing.sorted(), modules.map { it.content }, focus),
         ).replace("<", "\\u003c")
         val start = buildString {
             append("<!doctype html>\n<html lang=\"").append(escape(language))
@@ -226,5 +231,11 @@ object PageBuilder {
     private val styleEnd = Regex("</style", RegexOption.IGNORE_CASE)
 
     @Serializable
-    private class Boot(val states: Map<String, EntityState>, val missing: List<String>, val modules: List<String>)
+    private class Boot(
+        val states: Map<String, EntityState>,
+        val missing: List<String>,
+        val modules: List<String>,
+        /** The index of the card a preview is of. */
+        val focus: Int? = null,
+    )
 }

@@ -106,6 +106,36 @@ test("a page opened at a view shows it at once, and tells no change of view", as
   assert.deepEqual(told.views, []);
 });
 
+const shown = (page) => Array.from(page.document.querySelectorAll("[data-module]")).filter((section) => !section.hidden).map((section) => section.id);
+
+test("a card's preview shows the card alone, in its view as if the dashboard went there, whatever view comes next", async () => {
+  const told = {};
+  const page = await dashboard(modules, { states: { "light.kitchen": light("on", 100), "light.desk": desk }, stub: watched(told), focus: 2 });
+  const html = page.document.documentElement;
+  assert.equal(page.window.location.hash, "#lights");
+  assert.equal(html.dataset.view, "lights");
+  assert.ok(!html.classList.contains("at-start"));
+  assert.equal(page.$("#level").textContent, "100");
+  assert.ok(!page.$("#in-lights").hidden, "the other cards are in the page with the marks of the view");
+  assert.deepEqual(shown(page), ["module-m2"]);
+  assert.equal(page.sent.find((message) => message.t === "ready").away, true);
+  assert.deepEqual(told.views, []);
+
+  native(page, { t: "back" });
+  await settle();
+  assert.equal(html.dataset.view, "home");
+  assert.deepEqual(shown(page), ["module-m2"]);
+});
+
+test("the preview of a card of the start view or of every view opens at the start, as the dashboard does", async () => {
+  for (const focus of [0, 1]) {
+    const page = await dashboard(modules, { states: { "light.kitchen": light("on", 100) }, focus });
+    assert.equal(page.window.location.hash, "");
+    assert.equal(page.document.documentElement.dataset.view, "home");
+    assert.deepEqual(shown(page), [`module-m${focus}`]);
+  }
+});
+
 test("a page without views shows all its modules and counts as at its start", async () => {
   const page = await dashboard([`<p id="one">One</p>`, `<section><p id="two">Two</p></section>`]);
   const html = page.document.documentElement;

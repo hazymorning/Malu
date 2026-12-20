@@ -218,9 +218,7 @@ object Examples {
         } else {
             ""
         }
-        val ring = "<span class=\"ring\" aria-hidden=\"true\" data-idle><svg viewBox=\"0 0 84 84\"><circle class=\"track\" cx=\"42\" cy=\"42\" r=\"40\"/>" +
-            "<circle class=\"done\" cx=\"42\" cy=\"42\" r=\"40\" pathLength=\"100\"/></svg></span>"
-        val main = ring + icon("play", "when-paused") + icon("pause", "when-playing") + icon("power", "when-off")
+        val main = icon("play", "when-paused") + icon("pause", "when-playing") + icon("power", "when-off")
         val rows = plan.speakers.joinToString("\n") { (speaker, name) ->
             "    <button class=\"option\"${attr("data-speaker", speaker.entityId)}${plan.twins[speaker.entityId]?.let { attr("data-twin", it) }.orEmpty()}>" +
                 "<span class=\"thumb\" aria-hidden=\"true\"><img alt=\"\"></span>${icon(if (speaker.deviceClass() == "tv") "tv" else "speaker")}" +

@@ -26,8 +26,7 @@ const player = (ids, { volumes = true } = {}) => `<section class="player" data-v
   <div class="transport">
     <button class="round shuffle" data-do="media_player.shuffle_set" aria-pressed="false"></button>
     <button class="round" data-do="media_player.media_previous_track"></button>
-    <button class="round main" data-do="media_player.media_play_pause"><span class="ring" aria-hidden="true" data-idle><svg viewBox="0 0 84 84">
-      <circle class="track" cx="42" cy="42" r="40"/><circle class="done" cx="42" cy="42" r="40" pathLength="100"/></svg></span>
+    <button class="round main" data-do="media_player.media_play_pause">
       <svg class="icon when-paused"><use href="#play"/></svg><svg class="icon when-playing"><use href="#pause"/></svg><svg class="icon when-off"><use href="#power"/></svg></button>
     <button class="round" data-do="media_player.media_next_track"></button>
     <button class="round repeat" data-do="media_player.repeat_set" aria-pressed="false"><svg class="icon"><use href="#repeat"/></svg></button>
@@ -140,16 +139,22 @@ test("radio from Music Assistant has no shuffle, repeat or previous, and its twi
   for (const action of ["shuffle_set", "media_previous_track", "repeat_set"]) assert.ok(key(page, action).classList.contains("away"), action);
   assert.equal(key(page, "media_next_track").dataset.entity, twin, "the twin skips");
   assert.equal(page.$(".player .main").dataset.entity, twin);
-  assert.ok(page.$(".player .ring").hasAttribute("data-idle"), "a title without a length has no ring");
   assert.equal(page.$(".player .level").dataset.entity, HALL, "the device keeps its volume");
 });
 
-test("the ring around the main key shows how far a title is", async (t) => {
-  const page = await home(t, [
-    speaker(HALL, "playing", song("Song", { media_duration: 200, media_position: 50, media_position_updated_at: new Date().toISOString() })),
-    speaker(DEN, "idle"), speaker(KITCHEN, "idle"),
-  ]);
-  assert.ok(!page.$(".player .ring").hasAttribute("data-idle"));
+test("the line under the title names the speaker where nothing else fills it", async (t) => {
+  const page = await home(t, [speaker(HALL, "playing", { source: "Spotify" }), speaker(DEN, "idle"), speaker(KITCHEN, "off")]);
+  assert.equal(page.$(".player .said").textContent, "Spotify");
+  assert.equal(page.$(".player .artist").textContent, NAMES[HALL], "a title without an artist");
+
+  page.$(`[data-speaker="${DEN}"]`).click();
+  await page.tick(40);
+  assert.equal(page.$(".player .said").textContent, "Nothing playing");
+  assert.equal(page.$(".player .artist").textContent, NAMES[DEN], "a speaker at rest");
+
+  page.$(`[data-speaker="${KITCHEN}"]`).click();
+  await page.tick(40);
+  assert.equal(page.$(".player .artist").textContent, "Off", "a speaker that is off says so");
 });
 
 test("Bluetooth beside the title switches the source to Bluetooth and back to the first other", async (t) => {

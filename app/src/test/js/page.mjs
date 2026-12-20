@@ -66,9 +66,9 @@ function paint(color, painted) {
 
 export async function dashboard(
   modules,
-  { states = {}, missing = [], styles = "", stub = () => {}, serve = null, opening = false, hidden = false, painted = {} } = {},
+  { states = {}, missing = [], styles = "", stub = () => {}, serve = null, opening = false, hidden = false, painted = {}, focus } = {},
 ) {
-  const boot = JSON.stringify({ states, missing, modules, preview: false }).replaceAll("<", "\\u003c");
+  const boot = JSON.stringify({ states, missing, modules, focus }).replaceAll("<", "\\u003c");
   const sent = [];
   const dom = new JSDOM(
     `<!doctype html><html><head><meta name="malu-load" content="1"${opening ? " data-opening" : ""}>` +

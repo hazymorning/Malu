@@ -5,6 +5,12 @@ import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.ha.EntitySnapshot
 import io.github.hazymorning.malu.ha.EntityState
+import io.github.hazymorning.malu.ha.HaJson
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -83,5 +89,27 @@ class PageIdsTest {
         assertTrue(moved.sameAs(shown, arranged = listOf("heating", "lights")))
         assertFalse(page(heating, lights.copy(name = "Lamps")).sameAs(shown, arranged = listOf("heating", "lights")))
         assertNotEquals(shown.key, moved.key)
+    }
+
+    private fun boot(page: Page): JsonObject =
+        HaJson.parseToJsonElement(Regex("""id="malu-boot" type="application/json">(.*?)</script>""").find(page.text())!!.groupValues[1])
+            .jsonObject
+
+    @Test
+    fun aCardsPreviewIsTheDashboardWithTheDraftInItsPlaceAndInFocus() {
+        val icons = Block(id = "icons", kind = BlockKind.MODULE, name = "Icons", content = "<svg class=\"sprite\"></svg>")
+        val hidden = heating.copy(enabled = false)
+        val library = Library(listOf(icons, hidden, lights))
+        val preview = boot(PageBuilder.preview(library, hidden.copy(content = "<p>Warm</p>"), EntitySnapshot(), "en"))
+        assertEquals(
+            listOf("<svg class=\"sprite\"></svg>", "<p>Warm</p>", "<p>Lights</p>"),
+            preview["modules"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertEquals(1, preview["focus"]!!.jsonPrimitive.int)
+        val style = Block(id = "style", kind = BlockKind.STYLE, name = "Own", content = "p {}")
+        val styled = boot(PageBuilder.preview(Library(listOf(style, lights)), style.copy(content = "p { color: red }"), EntitySnapshot(), "en"))
+        assertEquals(listOf("<p>Lights</p>"), styled["modules"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertFalse("focus" in styled)
+        assertFalse("focus" in boot(page(lights, heating)))
     }
 }
