@@ -1,6 +1,6 @@
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark-muted.svg"><img src="docs/assets/logo-light.svg" width="200" alt="Malu"></picture>
 
-Malu is a free, open-source Android app that takes a slightly different approach to Home Assistant dashboards.
+Malu is a free, open-source Android app for Home Assistant dashboards. The idea is that a dashboard should feel like an actual app and not just look nice. And since it's basically a pretty complicated remote for the home, it shouldn't take more than a second to load.
 
 <a href="https://github.com/hazymorning/Malu/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-dark-aubergine.svg"><img src="docs/assets/download-light.svg" width="236" alt="Download for Android"></picture></a><br>
 <sub>Only needed for the [installation](#installation).</sub>
@@ -18,9 +18,11 @@ The dashboard in the picture builds itself from your areas and devices and shows
 
 ## But... Why?
 
-Cards and the companion app work well if you take them as they are, but as soon as you want your own look, your own flow, or simply more speed, you end up working against them. My [Origami](https://github.com/hazymorning/origami) dashboard needs a theme and modules to restyle Bubble Card, another card just to load them, a handful of community cards, and several cards of my own for the cases where no matching solution existed. However clean I tried to keep it, it remained a patchwork, and you could feel it.
+Mostly out of frustration with my old dashboard, [Origami](https://github.com/hazymorning/origami). It's a classic Home Assistant dashboard with cards, helpers and so on. I liked how it looked, but while I was finishing the documentation I kept thinking damn, this thing is slow and clunky. Let's just say all that work didn't really pay off.
 
-The obvious alternative was plain HTML, but that seemed worse, since one big page is hard to maintain, and cards are pieces everyone can share and build on. Except HTML doesn't have to be one big page. That was the idea behind the first prototype, which split the dashboard into modules of HTML, CSS and JavaScript that can be shared like cards but changed directly. It worked so well that the prototype grew into Malu, the app that connects those modules to Home Assistant. At least in this home, the dashboard feels much faster and more like a dedicated app.
+So I tried a few prototypes, and Malu is the one that worked best for my home. Most of the complicated stuff is gone. In my setup it loads in about 0.6 seconds and finally feels like a proper app.
+
+The dashboard itself is made of small modules that can be edited or shared, kind of like a simple website builder with a code editor. Malu is just the app around it that connects everything to Home Assistant, but it still comes with a complete dashboard, which is my own. And since I can't stop tinkering with it (it's mostly a hobby after all), it keeps getting better over time.
 
 ## More
 
