@@ -1,6 +1,6 @@
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark-muted.svg"><img src="docs/assets/logo-light.svg" width="200" alt="Malu"></picture>
 
-Malu is a free, open-source Android app for Home Assistant dashboards. The idea is that a dashboard should feel like an actual app and not just look nice. And since it's basically a pretty complicated remote for the home, it shouldn't take more than a second to load.
+Malu is an Android app for Home Assistant dashboards. The idea is that a dashboard should feel like an actual app and load in less than a second, since it's basically just a pretty complicated remote for the home. The app is open source and of course free, with no paid extras.
 
 <a href="https://github.com/hazymorning/Malu/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-dark-aubergine.svg"><img src="docs/assets/download-light.svg" width="236" alt="Download for Android"></picture></a><br>
 <sub>Only needed for the [installation](#installation).</sub>
@@ -18,7 +18,7 @@ The dashboard in the picture builds itself from your areas and devices and shows
 
 ## But... Why?
 
-Mostly out of frustration with my old dashboard, [Origami](https://github.com/hazymorning/origami). It's a classic Home Assistant dashboard with cards, helpers and so on. I liked how it looked, but while I was finishing the documentation I kept thinking damn, this thing is slow and clunky. Let's just say all that work didn't really pay off.
+Mostly out of frustration. My old dashboard, [Origami](https://github.com/hazymorning/origami), is a classic Home Assistant dashboard with cards, helpers and so on. I liked how it looked, and in Chrome it was pretty fast, even if not perfect. But while I was finishing the documentation I kept thinking damn, this is slow and clunky in the companion app. Unfortunately the app was just in the way of what I wanted.
 
 So I tried a few prototypes, and Malu is the one that worked best for my home. Most of the complicated stuff is gone. In my setup it loads in about 0.6 seconds and finally feels like a proper app.
 
@@ -45,7 +45,7 @@ The dashboard itself is made of small modules that can be edited or shared, kind
 
 <br>
 
-A module that shows the kitchen light and toggles it with a tap:
+Modules are just HTML, CSS and JavaScript. This one shows the kitchen light and toggles it with a tap:
 
 ```html
 <button data-entity="light.kitchen" data-action="light.toggle">
