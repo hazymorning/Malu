@@ -18,7 +18,7 @@ Malu is an Android app for Home Assistant dashboards. The idea is that a dashboa
 
 Mostly out of frustration. My old dashboard, [Origami](https://github.com/hazymorning/origami), is a classic Home Assistant dashboard with cards, helpers and so on. I liked how it looked, and in Chrome it was pretty fast, even if not perfect. But I kept thinking damn, this is so slow and feels clunky in the companion app. Unfortunately the app was just in the way of what I wanted.
 
-So I tried a few prototypes, and Malu is the one that worked best for my home. Most of the complicated stuff is gone. In my setup it loads in less than a second and finally feels like a proper app.
+So I tried a few prototypes, and Malu is the one that worked best for my home. In my setup it loads in less than a second and finally feels like a proper app.
 
 ## How it works
 
