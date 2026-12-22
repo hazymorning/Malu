@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,12 +18,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,6 +37,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
@@ -58,7 +57,7 @@ import io.github.hazymorning.malu.ui.theme.MaluTheme
 private val LocalBandShape = staticCompositionLocalOf<Shape?> { null }
 
 @Composable
-fun groupShape(index: Int, count: Int): Shape {
+private fun groupShape(index: Int, count: Int): Shape {
     val outer = LocalGroupCorner.current
     val top = if (index == 0) outer else Radius.between
     val bottom = if (index == count - 1) outer else Radius.between
@@ -66,37 +65,20 @@ fun groupShape(index: Int, count: Int): Shape {
 }
 
 @Composable
-fun GroupLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaluTheme.palette.inkMuted,
-        modifier = modifier.padding(horizontal = Spacing.inset).semantics { heading() },
-    )
-}
-
-@Composable
-fun GroupNote(text: String, modifier: Modifier = Modifier) {
+fun Note(text: String, color: Color = MaluTheme.palette.inkMuted, maxLines: Int = Int.MAX_VALUE) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
-        color = MaluTheme.palette.inkMuted,
-        modifier = modifier.padding(horizontal = Spacing.inset),
+        color = color,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = Spacing.inset),
     )
-}
-
-@Composable
-fun Group(label: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
-        if (label != null) GroupLabel(label)
-        content()
-    }
 }
 
 class GroupScope internal constructor() {
     internal val bands = mutableListOf<Pair<Any?, @Composable () -> Unit>>()
 
-    /** A band that can move or go among the others keeps its state by its [key]. */
     fun band(key: Any? = null, content: @Composable () -> Unit) {
         bands += key to content
     }
@@ -105,7 +87,15 @@ class GroupScope internal constructor() {
 @Composable
 fun SettingsGroup(modifier: Modifier = Modifier, label: String? = null, note: String? = null, content: GroupScope.() -> Unit) {
     val bands = GroupScope().apply(content).bands
-    Group(label, modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
+        if (label != null) {
+            Text(
+                label,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaluTheme.palette.inkMuted,
+                modifier = Modifier.padding(horizontal = Spacing.inset).semantics { heading() },
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.between)) {
             bands.forEachIndexed { index, (key, band) ->
                 key(key ?: index) {
@@ -113,7 +103,7 @@ fun SettingsGroup(modifier: Modifier = Modifier, label: String? = null, note: St
                 }
             }
         }
-        if (note != null) GroupNote(note)
+        if (note != null) Note(note)
     }
 }
 
@@ -139,17 +129,17 @@ fun BandRow(
     stateColor: Color = Color.Unspecified,
     stateLines: Int = Int.MAX_VALUE,
     titleLines: Int = Int.MAX_VALUE,
-    glyph: ImageVector? = null,
-    busy: Boolean = false,
     titleFont: FontFamily? = null,
     tag: String? = null,
+    glyph: ImageVector? = null,
+    busy: Boolean = false,
     selected: Boolean = false,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
     actions: List<CustomAccessibilityAction> = emptyList(),
     leadingControl: (@Composable () -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null,
+    trailing: ImageVector? = null,
     trailingControl: (@Composable () -> Unit)? = null,
 ) {
     val palette = MaluTheme.palette
@@ -160,119 +150,100 @@ fun BandRow(
         Modifier.semantics(mergeDescendants = true) {}
     }.then(if (actions.isEmpty()) Modifier else Modifier.semantics { customActions = actions })
         .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
-    val quiet = if (selected) palette.onAccentSoft else Color.Unspecified
+    val quiet = if (selected) palette.onAccentSoft else palette.inkMuted
     Surface(shape = shape, color = if (selected) palette.accentSoft else palette.surface, modifier = modifier.fillMaxWidth()) {
         RowContent(
-            title = title,
-            state = state,
-            stateColor = stateColor.takeOrElse { quiet },
-            stateLines = stateLines,
-            titleLines = titleLines,
-            glyph = glyph,
-            glyphColor = quiet,
-            busy = busy,
-            titleFont = titleFont,
-            tag = tag,
-            enabled = enabled,
-            leadingControl = leadingControl,
-            trailing = trailing,
-            trailingControl = trailingControl,
             modifier = pressable,
-        )
+            enabled = enabled,
+            leading = if (busy || glyph != null) ({ RowGlyph(glyph, busy, quiet) }) else null,
+            leadingControl = leadingControl,
+            trailing = trailing?.let { { RowGlyph(it) } },
+            trailingControl = trailingControl,
+        ) {
+            RowTexts(title, state, stateColor.takeOrElse { quiet }, stateLines, titleLines, titleFont, tag)
+        }
     }
 }
 
-/** A switch on a row of its own, as in a sheet. */
 @Composable
-fun ToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, state: String? = null) {
+fun ToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, state: String) {
+    val palette = MaluTheme.palette
+    val colors = SwitchDefaults.colors(
+        checkedThumbColor = palette.onAccent,
+        checkedTrackColor = palette.accent,
+        checkedBorderColor = Color.Transparent,
+        uncheckedThumbColor = palette.inkFaint,
+        uncheckedTrackColor = palette.sunken,
+        uncheckedBorderColor = palette.inkFaint,
+    )
     RowContent(
-        title = title,
-        state = state,
-        trailing = { SettingSwitch(checked, null) },
-        modifier = modifier
+        modifier = Modifier
             .clip(RoundedCornerShape(Radius.between))
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
-    )
-}
-
-/** Something to do, on a row of its own in a sheet. */
-@Composable
-fun ActionRow(title: String, glyph: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    RowContent(
-        title = title,
-        glyph = glyph,
-        enabled = enabled,
-        minHeight = Sizes.option,
-        modifier = modifier
-            .clip(RoundedCornerShape(Radius.between))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-    )
-}
-
-@Composable
-fun OptionRow(
-    title: String,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    modifier: Modifier = Modifier,
-    state: String? = null,
-    titleFont: FontFamily? = null,
-    inBand: Boolean = true,
-) {
-    val shape = if (inBand) bandShape() else RoundedCornerShape(Radius.between)
-    Surface(shape = shape, color = if (inBand) MaluTheme.palette.surface else Color.Transparent, modifier = modifier.fillMaxWidth()) {
-        RowContent(
-            title = title,
-            state = state,
-            titleFont = titleFont,
-            minHeight = if (inBand) Sizes.row else Sizes.option,
-            trailing = { Tick(selected) },
-            modifier = Modifier.clip(shape).selectable(selected = selected, role = Role.RadioButton, onClick = onSelect),
-        )
+        trailing = { Switch(checked, onCheckedChange = null, colors = colors) },
+    ) {
+        RowTexts(title, state)
     }
 }
+
+@Composable
+fun ActionRow(title: String, glyph: ImageVector, onClick: () -> Unit, enabled: Boolean) {
+    RowContent(
+        modifier = Modifier
+            .clip(RoundedCornerShape(Radius.between))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        enabled = enabled,
+        minHeight = Sizes.option,
+        leading = { RowGlyph(glyph) },
+    ) {
+        RowTexts(title)
+    }
+}
+
+@Composable
+fun OptionRow(title: String, selected: Boolean, onSelect: () -> Unit, state: String? = null, titleFont: FontFamily? = null) {
+    val shape = bandShape()
+    Surface(shape = shape, color = MaluTheme.palette.surface, modifier = Modifier.fillMaxWidth()) {
+        RowContent(modifier = Modifier.choosable(shape, selected, onSelect), trailing = { Tick(selected) }) {
+            RowTexts(title, state, titleFont = titleFont)
+        }
+    }
+}
+
+@Composable
+fun ChoiceRow(title: String, selected: Boolean, onSelect: () -> Unit) {
+    RowContent(
+        modifier = Modifier.choosable(RoundedCornerShape(Radius.between), selected, onSelect),
+        minHeight = Sizes.option,
+        trailing = { Tick(selected) },
+    ) {
+        RowTexts(title)
+    }
+}
+
+private fun Modifier.choosable(shape: Shape, selected: Boolean, onSelect: () -> Unit) =
+    clip(shape).selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
 
 @Composable
 private fun RowContent(
-    title: String,
     modifier: Modifier = Modifier,
-    state: String? = null,
-    stateColor: Color = Color.Unspecified,
-    stateLines: Int = Int.MAX_VALUE,
-    titleLines: Int = Int.MAX_VALUE,
-    glyph: ImageVector? = null,
-    glyphColor: Color = Color.Unspecified,
-    busy: Boolean = false,
-    titleFont: FontFamily? = null,
-    tag: String? = null,
     enabled: Boolean = true,
     minHeight: Dp = Sizes.row,
+    leading: (@Composable () -> Unit)? = null,
     leadingControl: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     trailingControl: (@Composable () -> Unit)? = null,
+    texts: @Composable () -> Unit,
 ) {
-    val palette = MaluTheme.palette
     Layout(
         content = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    leadingControl != null -> {
-                        leadingControl()
-                        Spacer(Modifier.width(Spacing.afterControl))
-                    }
-                    busy -> {
-                        Box(Modifier.size(Sizes.glyph), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = palette.accent, strokeWidth = Sizes.stroke, modifier = Modifier.size(Sizes.spinner))
-                        }
-                        Spacer(Modifier.width(Spacing.glyph))
-                    }
-                    glyph != null -> {
-                        Icon(glyph, contentDescription = null, tint = glyphColor.takeOrElse { palette.inkMuted }, modifier = Modifier.size(Sizes.glyph))
-                        Spacer(Modifier.width(Spacing.glyph))
-                    }
+                (leadingControl ?: leading)?.let { lead ->
+                    lead()
+                    Spacer(Modifier.width(if (leadingControl != null) Spacing.afterControl else Spacing.glyph))
                 }
             }
-            Words(title, state, stateColor, stateLines, titleLines, titleFont, tag)
+            texts()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (trailing != null) {
                     Spacer(Modifier.width(Spacing.trail))
@@ -290,44 +261,43 @@ private fun RowContent(
                 end = if (trailingControl != null) Spacing.controlInset else Spacing.inset,
             )
             .padding(vertical = Spacing.row),
-    ) { (leadPart, wordsPart, trailPart, controlPart), constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val lead = leadPart.measure(loose)
-        val trail = trailPart.measure(loose)
-        val control = controlPart.measure(loose)
-        val width = constraints.maxWidth
-        val room = width - lead.width - trail.width - control.width
-        val below = control.width > 0 && room < control.width
-        val reach = Spacing.reach.roundToPx()
-        val wordsWidth = (if (below) width - lead.width - trail.width - reach else room).coerceAtLeast(0)
-        val words = wordsPart.measure(loose.copy(minWidth = wordsWidth, maxWidth = wordsWidth))
-        val line = maxOf(lead.height, words.height, trail.height, if (below) 0 else control.height)
-        val height = maxOf(constraints.minHeight, if (below) line + control.height else line)
-        val middle = if (below) line else height
-        layout(width, height) {
-            lead.placeRelative(0, (middle - lead.height) / 2)
-            words.placeRelative(lead.width, (middle - words.height) / 2)
-            trail.placeRelative(lead.width + wordsWidth, (middle - trail.height) / 2)
-            if (below) {
-                control.placeRelative(width - control.width, line)
-            } else {
-                control.placeRelative(width - control.width, (height - control.height) / 2)
-            }
-        }
+        measurePolicy = RowLayout,
+    )
+}
+
+/** Puts a row's parts side by side, and its control below the texts where these would get less room than that. */
+private val RowLayout = MeasurePolicy { (leadPart, textsPart, trailPart, controlPart), constraints ->
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val lead = leadPart.measure(loose)
+    val trail = trailPart.measure(loose)
+    val control = controlPart.measure(loose)
+    val width = constraints.maxWidth
+    val room = width - lead.width - trail.width - control.width
+    val below = control.width > 0 && room < control.width
+    val reach = Spacing.reach.roundToPx()
+    val textsWidth = (if (below) width - lead.width - trail.width - reach else room).coerceAtLeast(0)
+    val texts = textsPart.measure(loose.copy(minWidth = textsWidth, maxWidth = textsWidth))
+    val line = maxOf(lead.height, texts.height, trail.height, if (below) 0 else control.height)
+    val height = maxOf(constraints.minHeight, if (below) line + control.height else line)
+    val middle = if (below) line else height
+    layout(width, height) {
+        lead.placeRelative(0, (middle - lead.height) / 2)
+        texts.placeRelative(lead.width, (middle - texts.height) / 2)
+        trail.placeRelative(lead.width + textsWidth, (middle - trail.height) / 2)
+        control.placeRelative(width - control.width, if (below) line else (height - control.height) / 2)
     }
 }
 
 @Composable
-private fun Words(
+private fun RowTexts(
     title: String,
-    state: String?,
-    stateColor: Color,
-    stateLines: Int,
-    titleLines: Int,
-    titleFont: FontFamily?,
-    tag: String?,
+    state: String? = null,
+    stateColor: Color = MaluTheme.palette.inkMuted,
+    stateLines: Int = Int.MAX_VALUE,
+    titleLines: Int = Int.MAX_VALUE,
+    titleFont: FontFamily? = null,
+    tag: String? = null,
 ) {
-    val palette = MaluTheme.palette
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.line)) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.inline),
@@ -347,7 +317,7 @@ private fun Words(
             Text(
                 state,
                 style = MaterialTheme.typography.bodyMedium,
-                color = stateColor.takeOrElse { palette.inkMuted },
+                color = stateColor,
                 maxLines = stateLines,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -356,34 +326,41 @@ private fun Words(
 }
 
 @Composable
-fun SettingSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?) {
-    Switch(checked = checked, onCheckedChange = onCheckedChange, colors = switchColors())
-}
-
-@Composable
-fun Tick(shown: Boolean) {
+fun RowGlyph(glyph: ImageVector?, busy: Boolean = false, tint: Color = MaluTheme.palette.inkMuted) {
     Box(Modifier.size(Sizes.glyph), contentAlignment = Alignment.Center) {
-        if (shown) Icon(Icons.Check, contentDescription = null, tint = MaluTheme.palette.accent, modifier = Modifier.size(Sizes.glyph))
+        if (busy) Spinner() else if (glyph != null) Icon(glyph, contentDescription = null, tint = tint, modifier = Modifier.size(Sizes.glyph))
     }
 }
 
 @Composable
-fun RowIconButton(glyph: ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(Sizes.touch)) {
-        Icon(glyph, contentDescription = label, tint = MaluTheme.palette.inkMuted, modifier = Modifier.size(Sizes.glyph))
-    }
-}
+private fun Tick(shown: Boolean) = RowGlyph(Icons.Check.takeIf { shown }, tint = MaluTheme.palette.accent)
 
 @Composable
-fun Tag(text: String, modifier: Modifier = Modifier) {
+private fun Tag(text: String) {
     val palette = MaluTheme.palette
-    Surface(shape = CircleShape, color = palette.accentSoft, contentColor = palette.onAccentSoft, modifier = modifier) {
+    Surface(shape = CircleShape, color = palette.accentSoft, contentColor = palette.onAccentSoft) {
         Text(
             text,
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = Spacing.tag, vertical = Spacing.line),
         )
+    }
+}
+
+@Composable
+fun NoticeBand(title: String, message: String, actions: List<Pair<String, () -> Unit>>) {
+    val palette = MaluTheme.palette
+    Surface(shape = bandShape(), color = palette.accentSoft, contentColor = palette.onAccentSoft, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(Spacing.inset), verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.line)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(message, style = MaterialTheme.typography.bodyMedium)
+            }
+            FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons, Alignment.End)) {
+                actions.forEach { (label, action) -> QuietButton(label, action) }
+            }
+        }
     }
 }
 

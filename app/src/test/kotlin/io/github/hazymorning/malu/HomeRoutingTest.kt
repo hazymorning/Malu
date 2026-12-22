@@ -24,35 +24,37 @@ class HomeRoutingTest {
     private val secure = "https://ha.example.org/".toHttpUrl()
     private val home = NetworkFingerprint.Network("home", NetworkFingerprint.Kind.WIFI)
 
-    private fun routing(server: Server): HomeRouting {
-        val scope = TestScope()
-        val servers = ServerStore(File(folder.root, ServerStore.FILE), scope).apply { update { server } }
-        val connection = HaConnection(lazyOf(OkHttpClient()), scope, { emptyList() }, { _, _ -> "token" }, EntityStore())
-        return HomeRouting(servers, connection).apply { onNetwork(home) }
+    private val servers by lazy { ServerStore(File(folder.root, ServerStore.FILE), TestScope()) }
+    private val addresses by lazy { ServerAddresses(servers) }
+    private val routing by lazy {
+        val connection = HaConnection(lazyOf(OkHttpClient()), TestScope(), { emptyList() }, { _, _ -> "token" }, EntityStore())
+        HomeRouting(servers, addresses, connection)
     }
 
     @Test
     fun everyHttpAddressThatRefusedTheLoginIsSkippedForTheHttpsOneUntilTheNextLogin() {
         val server = Server(address.toString(), name.toString(), secure.toString(), homeNetworks = listOf(home.id))
-        val routing = routing(server)
-        assertEquals(listOf(name, address, secure), routing.candidates())
-        assertEquals(listOf(secure, name), routing.refreshBases(name, server))
-        routing.refusedOverHttp(name)
-        assertEquals(listOf(address, secure), routing.candidates())
-        assertEquals(listOf(secure), routing.refreshBases(name, server))
-        routing.refusedOverHttp(address)
-        assertEquals(listOf(secure), routing.candidates())
+        servers.update { server }
+        routing.onNetwork(home)
+        assertEquals(listOf(name, address, secure), addresses.candidates())
+        assertEquals(listOf(secure, name), addresses.refreshBases(name, server))
+        addresses.skip(name)
+        assertEquals(listOf(address, secure), addresses.candidates())
+        assertEquals(listOf(secure), addresses.refreshBases(name, server))
+        addresses.skip(address)
+        assertEquals(listOf(secure), addresses.candidates())
         assertEquals(secure, routing.baseUrl())
-        routing.reset()
-        assertEquals(listOf(name, address, secure), routing.candidates())
+        addresses.reset()
+        assertEquals(listOf(name, address, secure), addresses.candidates())
     }
 
     @Test
     fun anHttpAddressThatRefusedTheLoginStaysWhereNoHttpsOneIsLeft() {
         val server = Server(address.toString(), homeNetworks = listOf(home.id))
-        val routing = routing(server)
-        routing.refusedOverHttp(address)
-        assertEquals(listOf(address), routing.candidates())
-        assertEquals("the refresh token no longer goes there", emptyList<HttpUrl>(), routing.refreshBases(address, server))
+        servers.update { server }
+        routing.onNetwork(home)
+        addresses.skip(address)
+        assertEquals(listOf(address), addresses.candidates())
+        assertEquals("the refresh token no longer goes there", emptyList<HttpUrl>(), addresses.refreshBases(address, server))
     }
 }

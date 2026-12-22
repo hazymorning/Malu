@@ -65,7 +65,6 @@
     holder.innerHTML = FRAMES[holder.dataset.kind](live(attribute ? `${id}:${attribute}` : id, holder.dataset.format), bars);
   }
 
-  // A line chart keeps its scale: the hours it spans, the value at its foot and the values it spans upwards.
   const scales = new WeakMap();
   // A reading stamped after now, by a server clock ahead of the phone's, is drawn at now.
   function drawLine(chart, points, from, to) {
@@ -122,12 +121,16 @@
   const spent = (spans) => spans.reduce((sum, [start, end]) => sum + end - start, 0);
 
   const wordOf = (chart) => chart.dataset.word ?? T.onWord;
+  function totalText(chart, spans, points, unknown) {
+    const total = spent(spans);
+    if (total) return T.joined(lasting(total), wordOf(chart));
+    return points.length ? chart.dataset.none ?? T.alwaysOff : unknown;
+  }
   function drawBand(chart, points, from, to) {
     const spans = spansOf(points, from, to, chart.dataset.states?.split(" "));
     const x = (at) => ((at - from) / (to - from)) * 1000;
     chart.querySelector(".band svg").innerHTML = spans.map(([start, end]) => `<rect x="${x(start).toFixed(1)}" width="${Math.max(x(end) - x(start), 4).toFixed(1)}" height="14"/>`).join("");
-    const total = spent(spans);
-    setText(chart.querySelector(".value"), total ? T.joined(lasting(total), wordOf(chart)) : points.length ? chart.dataset.none ?? T.alwaysOff : "–");
+    setText(chart.querySelector(".value"), totalText(chart, spans, points, "–"));
     setText(chart.querySelector(".changes"), spansSaid(chart, spans, points, from, to));
     return T.lastHours(HOURS);
   }
@@ -188,9 +191,8 @@
         + `Q${fix(far)} ${fix(top)} ${fix(far)} ${fix(top + ry)}V96Z`;
     }
     chart.querySelector(".bars").setAttribute("d", path);
-    const total = spent(spans);
-    chart.querySelector(".note .key").hidden = !total;
-    setText(chart.querySelector(".note .spent"), total ? T.joined(lasting(total), wordOf(chart)) : points.length ? chart.dataset.none ?? T.alwaysOff : "");
+    chart.querySelector(".note .key").hidden = !spent(spans);
+    setText(chart.querySelector(".note .spent"), totalText(chart, spans, points, ""));
   }
 
   function drawChanges(chart, points, from) {
@@ -254,7 +256,6 @@
   document.addEventListener("toggle", chartsAgain, true);
   addEventListener("resize", chartsAgain);
 
-  // Where a share of a chart's width falls: the time, the last reading by then, and the height of the drawn line there.
   function chartAt(scale, share) {
     const { from, to, low, span, readings, drawn } = scale;
     const at = Math.max(from + Math.min(1, Math.max(0, share)) * (to - from), drawn[0].at);

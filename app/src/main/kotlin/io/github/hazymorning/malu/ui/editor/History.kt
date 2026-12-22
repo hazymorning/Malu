@@ -1,10 +1,9 @@
 package io.github.hazymorning.malu.ui.editor
 
-/** At [at], [removed] gave way to [added]. */
 internal data class Edit(val at: Int, val removed: String, val added: String) {
     val reversed get() = Edit(at, added, removed)
 
-    /** This edit without what [removed] and [added] have in common at their ends, as a keyboard sends a whole word again for a letter. */
+    /** A keyboard sends a whole word again for one letter, so what both have in common at their ends goes. */
     fun trimmed(): Edit {
         val head = removed.commonPrefixWith(added)
         val tail = removed.substring(head.length).commonSuffixWith(added.substring(head.length))
@@ -20,7 +19,6 @@ internal data class Edit(val at: Int, val removed: String, val added: String) {
     }
 }
 
-/** The edits of a text, to take back and to make again; what is typed or deleted in one go is one step. */
 internal class History {
     private val done = ArrayDeque<Edit>()
     private val undone = ArrayDeque<Edit>()
@@ -34,16 +32,14 @@ internal class History {
         undone.clear()
         val joined = done.lastOrNull()?.with(new)
         if (joined != null) done[done.lastIndex] = joined else done += new
-        if (done.size > MOST_STEPS) done.removeFirst()
+        if (done.size > MAX_STEPS) done.removeFirst()
     }
 
-    /** The edit that takes back the last one. */
     fun undo(): Edit? = done.removeLastOrNull()?.also { undone += it }?.reversed
 
-    /** The edit that was taken back last. */
     fun redo(): Edit? = undone.removeLastOrNull()?.also { done += it }
 
     private companion object {
-        const val MOST_STEPS = 200
+        const val MAX_STEPS = 200
     }
 }

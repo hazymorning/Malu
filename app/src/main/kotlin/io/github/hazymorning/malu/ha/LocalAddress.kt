@@ -14,7 +14,6 @@ object LocalAddress {
     private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain")
     private val IPV4 = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
 
-    /** Whether Malu may use [url]; this resolves names, so it belongs where an address is entered or stored. */
     fun allowed(url: HttpUrl): Boolean = url.isHttps || isLocalName(url.host) || resolvesPrivate(url.host)
 
     fun isLocalName(host: String): Boolean {
@@ -52,7 +51,8 @@ object LocalAddress {
             val second = bytes[1].toInt() and 0xff
             first == 100 && second in 64..127
         }
-        address is Inet6Address -> (address.address[0].toInt() and 0xfe) == 0xfc
-        else -> false
+        else -> address is Inet6Address && address.isUniqueLocal()
     }
 }
+
+internal fun Inet6Address.isUniqueLocal(): Boolean = (address[0].toInt() and 0xfe) == 0xfc

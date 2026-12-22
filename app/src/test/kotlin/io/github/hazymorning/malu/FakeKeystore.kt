@@ -17,11 +17,9 @@ import javax.crypto.KeyGeneratorSpi
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 
-/** Android's Keystore as far as the login needs it, which Robolectric lacks: one key, held while a test runs. */
 class FakeKeystore : ExternalResource() {
     private var key: SecretKey? = null
 
-    /** Runs whenever the app turns to the Keystore, and may fail or take its time as a real one does. */
     @Volatile var asked: () -> Unit = {}
 
     override fun before() {

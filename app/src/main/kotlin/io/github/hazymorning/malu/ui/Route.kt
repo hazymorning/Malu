@@ -1,0 +1,37 @@
+package io.github.hazymorning.malu.ui
+
+import io.github.hazymorning.malu.data.BlockKind
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+sealed interface Route {
+    @Serializable
+    data object Settings : Route
+
+    @Serializable
+    data object Backup : Route
+
+    @Serializable
+    data class Blocks(val kind: BlockKind) : Route
+
+    @Serializable
+    data class Editor(val id: String) : Route
+
+    @Serializable
+    data class AddCard(val after: String? = null) : Route
+
+    @Serializable
+    data object Connection : Route
+
+    @Serializable
+    data object Fonts : Route
+
+    @Serializable
+    data object Licences : Route
+
+    @Serializable
+    data class Login(val url: String? = null) : Route
+
+    val key: String get() = Json.encodeToString(this)
+}

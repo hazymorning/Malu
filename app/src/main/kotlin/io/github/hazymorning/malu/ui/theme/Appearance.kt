@@ -8,9 +8,9 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
 import androidx.annotation.RequiresApi
-import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.data.LanguageChoice
 import io.github.hazymorning.malu.data.Settings
+import io.github.hazymorning.malu.data.SettingsStore
 import io.github.hazymorning.malu.data.ThemeChoice
 import java.util.Locale
 
@@ -41,19 +41,19 @@ object Appearance {
         return LanguageChoice.entries.firstOrNull { it.tag != null && it.tag == tag } ?: LanguageChoice.SYSTEM
     }
 
-    fun setLanguage(activity: Activity, graph: AppGraph, choice: LanguageChoice) {
+    fun setLanguage(activity: Activity, settings: SettingsStore, choice: LanguageChoice) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             activity.getSystemService(LocaleManager::class.java)?.applicationLocales =
                 choice.tag?.let(LocaleList::forLanguageTags) ?: LocaleList.getEmptyLocaleList()
         } else {
-            graph.settings.update { it.copy(language = choice) }
+            settings.update { it.copy(language = choice) }
             activity.recreate()
         }
     }
 
-    fun setTheme(activity: Activity, graph: AppGraph, choice: ThemeChoice) {
-        if (graph.settings.settings.value.theme == choice) return
-        graph.settings.update { it.copy(theme = choice) }
+    fun setTheme(activity: Activity, settings: SettingsStore, choice: ThemeChoice) {
+        if (settings.settings.value.theme == choice) return
+        settings.update { it.copy(theme = choice) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) keepTheme(activity, choice) else activity.recreate()
     }
 
@@ -63,7 +63,6 @@ object Appearance {
         if (activity.resources.configuration.isNightModeActive != (settings.theme == ThemeChoice.DARK)) keepTheme(activity, settings.theme)
     }
 
-    /** The system keeps [choice], starts the app in it from the splash on, and creates the open activity anew. */
     @RequiresApi(Build.VERSION_CODES.S)
     private fun keepTheme(context: Context, choice: ThemeChoice) {
         context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(

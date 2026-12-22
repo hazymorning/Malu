@@ -70,12 +70,12 @@ object Examples {
             area = null,
             siblings = siblings,
             automations = false,
-            most = MOST_ELSEWHERE,
+            most = MAX_ELSEWHERE,
         )
         val weather = shown.filter { it.domain == "weather" }
         val people = shown.filter { it.domain == "person" }
-        val calendars = shown.filter { it.domain == "calendar" }.take(MOST_ELSEWHERE)
-        val todos = shown.filter { it.domain == "todo" }.sortedBy { it.friendlyName.lowercase() }.take(MOST_ELSEWHERE)
+        val calendars = shown.filter { it.domain == "calendar" }.take(MAX_ELSEWHERE)
+        val todos = shown.filter { it.domain == "todo" }.sortedBy { it.friendlyName.lowercase() }.take(MAX_ELSEWHERE)
 
         val lights = rooms.flatMap { it.contents.lights } + elsewhere.lights
 
@@ -133,7 +133,6 @@ object Examples {
         )
     }
 
-    /** The row of keys at the top of [views]. */
     private fun bar(views: List<String>, keys: List<String>) =
         keys.joinToString("\n", """<div class="top"${attr("data-view", views.joinToString(" "))}>""" + "\n", "\n</div>") { it.prependIndent("  ") }
 
@@ -144,7 +143,6 @@ object Examples {
             plan.rooms.flatMap { room -> room.contents.favorites().map { Favorite(it, room.name, room.contents.info(it)) } } +
             plan.elsewhere.favorites().map { Favorite(it, plan.elsewhere.partOf(it, texts), plan.elsewhere.info(it)) } +
             plan.todos.map { Favorite(it, texts(R.string.example_todo_list)) }
-        // In a template a tile waits for the script to show it, and costs the page nothing until then.
         val tiles = pool.joinToString("") { "      ${Cards.tile(it.entity, it.entity.friendlyName, where = it.where, info = it.info)}\n" }
         val chosen = defaults(plan.rooms.map { it.contents } + plan.elsewhere, plan.todos)
         return listOf(
@@ -165,7 +163,6 @@ object Examples {
         )
     }
 
-    /** Where the user chooses and orders the favorites; the script fills its list. */
     private fun sheet(texts: Cards.Texts): String {
         val close = """<button class="round" popovertarget="$SHEET" popovertargetaction="hide"${attr("aria-label", texts(R.string.example_popup_close))}>${icon("close")}</button>"""
         val field = """<input type="search"${attr("placeholder", texts(R.string.example_search))}${attr("aria-label", texts(R.string.example_search_devices))}""" +
@@ -348,7 +345,7 @@ object Examples {
         )
     }
 
-    /** A part of a room's view or of the view with more; [lamps] also show among all lights. */
+    /** [lamps] also show among all lights. */
     private class Part(val title: String, val body: String, val lamps: Boolean = false) {
         /** Among all lights it goes by the name of its [place]. */
         fun module(view: String, place: String, where: String? = null): Module {
@@ -482,18 +479,8 @@ object Examples {
             players.firstOrNull { it.state == "playing" } ?: players.firstOrNull(),
             devices.firstOrNull { it.domain == "switch" } ?: devices.firstOrNull { it.domain == "input_boolean" },
         ) + todos.take(START_TODOS)
-        val lights = interleave(places.map { it.lights }).take(START_FAVORITES - others.size)
+        val lights = places.flatMap { it.lights.withIndex() }.sortedBy { it.index }.take(START_FAVORITES - others.size).map { it.value }
         return (lights + others).map { it.entityId }
-    }
-
-    private fun <T> interleave(lists: List<List<T>>): List<T> {
-        val result = mutableListOf<T>()
-        var index = 0
-        while (lists.any { it.size > index }) {
-            lists.forEach { if (it.size > index) result += it[index] }
-            index++
-        }
-        return result
     }
 
     private fun greeting(plan: Plan, texts: Cards.Texts): String {
@@ -518,7 +505,7 @@ object Examples {
     }
 
     private fun faces(people: List<EntityState>, texts: Cards.Texts): String {
-        val faces = people.take(MOST_FACES).joinToString("\n") { person ->
+        val faces = people.take(MAX_FACES).joinToString("\n") { person ->
             val name = person.friendlyName.trim()
             val initial = name.take(if (name.firstOrNull()?.isHighSurrogate() == true) 2 else 1).uppercase()
             """  <span class="face"${attr("data-person", person.entityId)}>${escape(initial)}<img alt=""></span>"""
@@ -585,8 +572,8 @@ object Examples {
 
     private const val START_FAVORITES = 6
     private const val START_TODOS = 2
-    private const val MOST_FACES = 5
-    private const val MOST_ELSEWHERE = 12
+    private const val MAX_FACES = 5
+    private const val MAX_ELSEWHERE = 12
     private const val LAMPS_AT_A_GLANCE = 4
     private val DEVICES = listOf("switch", "input_boolean", "cover", "vacuum", "lock", "script")
     private val COUNTED = setOf("switch", "input_boolean", "fan", "humidifier")

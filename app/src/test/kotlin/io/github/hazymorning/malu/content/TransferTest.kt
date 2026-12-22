@@ -1,14 +1,15 @@
 package io.github.hazymorning.malu.content
 
-import io.github.hazymorning.malu.FormerName
 import io.github.hazymorning.malu.content.MaluStyle.Part
 import io.github.hazymorning.malu.data.Block
-import io.github.hazymorning.malu.data.CappedStream
 import io.github.hazymorning.malu.data.BlockKind
+import io.github.hazymorning.malu.data.CappedStream
 import io.github.hazymorning.malu.data.FontFile
+import io.github.hazymorning.malu.data.FormerName
 import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.data.LibraryStore
 import io.github.hazymorning.malu.data.SettingsStore
+import io.github.hazymorning.malu.util.sha256
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,7 +71,6 @@ class TransferTest {
         assertNull("a backup without blocks brings nothing", parsed(emptyList()))
     }
 
-    /** Spaces without end after [head]: a file that is never read whole. */
     private fun endless(head: String) = object : InputStream() {
         private val start = head.encodeToByteArray()
         private var at = 0
@@ -105,7 +105,7 @@ class TransferTest {
 
     @Test
     fun aBackupComesInWithTheCurrentReleaseOfThePartsItLeftUnchanged() {
-        val earlier = Block(id = "p", kind = BlockKind.STYLE, name = "Parts", content = ".tile {}", part = Part.PARTS.key, base = MaluStyle.sha256(".tile {}"))
+        val earlier = Block(id = "p", kind = BlockKind.STYLE, name = "Parts", content = ".tile {}", part = Part.PARTS.key, base = ".tile {}".sha256())
         val blocks = imported(listOf(earlier))!!
         assertEquals(listOf(Part.PARTS.content), blocks.map { it.content })
         assertEquals("p", blocks.single().id)

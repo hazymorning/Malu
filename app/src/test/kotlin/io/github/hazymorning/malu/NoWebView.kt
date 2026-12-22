@@ -16,7 +16,6 @@ internal class NoWebView : ShadowWebView() {
     }
 
     companion object {
-        /** Counts down when someone asked for the WebView. */
         var asked = CountDownLatch(1)
 
         @Implementation

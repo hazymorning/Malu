@@ -14,7 +14,7 @@ class ToasterTest {
 
     @Test
     fun whatTheAppSaysReplacesWhatShows() = runTest {
-        val toaster = Toaster(backgroundScope, "Undo")
+        val toaster = Toaster(backgroundScope) { _, _ -> "Undo" }
         toaster.say("Lights deleted", undo = {})
         runCurrent()
         toaster.say("Copied")
@@ -25,7 +25,7 @@ class ToasterTest {
 
     @Test
     fun anUndoTakenIsDoneOnce() = runTest {
-        val toaster = Toaster(backgroundScope, "Undo")
+        val toaster = Toaster(backgroundScope) { _, _ -> "Undo" }
         var undone = 0
         toaster.say("Lights deleted", undo = { undone++ })
         runCurrent()
@@ -39,7 +39,7 @@ class ToasterTest {
 
     @Test
     fun aProblemNeverTakesThePlaceOfAnUndo() = runTest {
-        val toaster = Toaster(backgroundScope, "Undo")
+        val toaster = Toaster(backgroundScope) { _, _ -> "Undo" }
         toaster.say("Lights deleted", undo = {})
         runCurrent()
         toaster.problem("Dashboard: Script error: boom")
@@ -55,7 +55,7 @@ class ToasterTest {
 
     @Test
     fun aProblemThatShowsIsNotRepeated() = runTest {
-        val toaster = Toaster(backgroundScope, "Undo")
+        val toaster = Toaster(backgroundScope) { _, _ -> "Undo" }
         toaster.problem("Dashboard: Script error: boom")
         runCurrent()
         val first = toaster.state.currentSnackbarData

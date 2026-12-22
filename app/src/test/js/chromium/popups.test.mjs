@@ -1,16 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SCRIPTS, malu } from "../malu.mjs";
+import { SCRIPTS, entity, malu } from "../malu.mjs";
 import { dashboard } from "./page.mjs";
 
-const desk = { "light.desk": { entity_id: "light.desk", state: "off", attributes: {} } };
+const desk = { "light.desk": entity("light.desk", "off") };
 const styles = `#under { display: block; width: 200px; height: 80px; margin: 24px; }
   #menu, #note { margin: 0; inset: auto 16px 16px auto; width: 200px; height: 160px; }
   #sheet { margin: 0; inset: auto 0 0 0; width: 100%; height: 240px; }
   #sheet::backdrop { background: rgb(0 0 0 / 0.3); }`;
 const under = `<button id="under" data-entity="light.desk" data-action="light.toggle">Desk</button>`;
 
-// What reaches the button under the popups, and whether they are open.
 async function watch(board) {
   await board.page.evaluate(() => {
     window.heard = [];
@@ -19,7 +18,6 @@ async function watch(board) {
     }
   });
   return {
-    // A popup is open for the app once it has heard so.
     async opens(selector) {
       await board.tap(...(await board.center(selector)));
       await board.page.waitForFunction(() => window.maluNative.sent.some((message) => message.t === "popups" && message.open));
@@ -33,7 +31,6 @@ async function watch(board) {
 
 const focused = (board) => board.page.evaluate(() => document.activeElement.id || document.activeElement.dataset.answer || document.activeElement.localName);
 
-// Which of the keys the tab key reaches.
 async function reached(board, ...keys) {
   const met = new Set();
   for (let presses = 0; presses < keys.length + 2; presses += 1) {
@@ -94,7 +91,7 @@ test("a question nested in a sheet closes with a tap on the dimmed sheet, and th
     <div class="sheet" id="remote" popover>${under}<div style="height: 240px"></div>
       <button class="tile" id="motion" data-entity="input_boolean.motion" data-action="input_boolean.toggle"><span class="name">Motion</span></button>
     </div>`], {
-    states: { ...desk, "input_boolean.motion": { entity_id: "input_boolean.motion", state: "off", attributes: {} } },
+    states: { ...desk, "input_boolean.motion": entity("input_boolean.motion", "off") },
     styles: `${["style-basics.css", "style-parts.css"].map(malu).join("\n")} #under { display: block; width: 200px; height: 80px; }`,
     parts: SCRIPTS.map(malu),
     reducedMotion: "reduce",
@@ -124,7 +121,7 @@ test("while a question stands in a sheet, no key around it can be reached, and i
     <div class="sheet" id="remote" popover><button id="other">Other</button>
       <button class="tile" id="motion" data-entity="input_boolean.motion" data-action="input_boolean.toggle"><span class="name">Motion</span></button>
     </div>`], {
-    states: { "input_boolean.motion": { entity_id: "input_boolean.motion", state: "off", attributes: {} } },
+    states: { "input_boolean.motion": entity("input_boolean.motion", "off") },
     styles: ["style-basics.css", "style-parts.css"].map(malu).join("\n"),
     parts: SCRIPTS.map(malu),
     reducedMotion: "reduce",

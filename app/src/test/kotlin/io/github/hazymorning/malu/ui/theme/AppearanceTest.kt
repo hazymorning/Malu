@@ -5,7 +5,7 @@ import android.app.Application
 import android.app.UiModeManager
 import io.github.hazymorning.malu.data.Settings
 import io.github.hazymorning.malu.data.ThemeChoice
-import io.github.hazymorning.malu.ui.signedIn
+import io.github.hazymorning.malu.signedIn
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,11 +23,11 @@ class AppearanceTest {
 
     @Test
     fun theSystemKeepsTheChosenMode() {
-        val graph = signedIn(activity.application)
-        Appearance.setTheme(activity, graph, ThemeChoice.DARK)
+        val settings = signedIn(activity.application).settings
+        Appearance.setTheme(activity, settings, ThemeChoice.DARK)
         assertEquals(UiModeManager.MODE_NIGHT_YES, kept)
-        assertEquals(ThemeChoice.DARK, graph.settings.settings.value.theme)
-        Appearance.setTheme(activity, graph, ThemeChoice.SYSTEM)
+        assertEquals(ThemeChoice.DARK, settings.settings.value.theme)
+        Appearance.setTheme(activity, settings, ThemeChoice.SYSTEM)
         assertEquals(UiModeManager.MODE_NIGHT_AUTO, kept)
     }
 

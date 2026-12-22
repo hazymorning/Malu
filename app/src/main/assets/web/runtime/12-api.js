@@ -1,0 +1,75 @@
+let favorites = initial.favorites ?? null;
+
+let idsRead = null;
+
+const isId = (id) => typeof id === "string" && ENTITY_ID.test(id);
+const asList = (ids) => (Array.isArray(ids) ? ids : [ids]);
+
+function checkId(id) {
+  if (!isId(id)) throw withCode(new TypeError(`Not an entity ID: ${id}`), "entity_id", id);
+  requestEntity(id);
+  idsRead?.add(id);
+  return id;
+}
+
+window.ha = Object.freeze({
+  state: (id) => currentEntity(checkId(id))?.state,
+  attr: (id, name) => currentEntity(checkId(id))?.attributes[name],
+  entity: (id) => currentEntity(checkId(id)) ?? null,
+  // Whether text is an entity's ID, and whether Home Assistant knows no such entity, other than one it has not told of yet.
+  valid: isId,
+  missing: (id) => !isId(id) || missingIds.has(checkId(id)),
+  active: isActive,
+  // Runs draw and gives the IDs of the entities it read, so that a script draws again once one of them changes.
+  reads(draw) {
+    const outer = idsRead;
+    const ids = new Set();
+    idsRead = ids;
+    try {
+      draw();
+    } finally {
+      idsRead = outer;
+    }
+    return ids;
+  },
+  address: (text) => (/^https?:$/.test(schemeOf(text)) ? String(text) : ""),
+  act: (element) => invokeAction(element, true),
+  async call(action, data, target) {
+    if (typeof action !== "string" || !ACTION_ID.test(action)) throw withCode(new TypeError(`Not an action: ${action}`), "action", action);
+    // The prediction keeps a copy of its own, so that freezing it leaves the script's data alone.
+    const own = splitTarget(isRecord(data) ? JSON.parse(JSON.stringify(data)) : {});
+    return runAction(action, own.data, target ?? own.target);
+  },
+  areas: () => requestRead("areas"),
+  async history(ids, hours, attribute) {
+    const list = asList(ids).map(checkId);
+    const past = await requestRead("history", { ids: list, hours, attribute });
+    const change = ({ s, lu }) => ({ state: String(s), at: Math.round(lu * 1000) });
+    return Object.fromEntries(list.map((id) => [id, (past[id] ?? []).map(change)]));
+  },
+  async scene(id) {
+    if (!checkId(id).startsWith("scene.")) throw withCode(new TypeError(`Not a scene: ${id}`), "entity_id", id);
+    return requestRead("scene", { scene: id }, id);
+  },
+  on(ids, callback) {
+    const list = asList(ids).map((id) => (id === "*" ? id : checkId(id)));
+    for (const id of list) {
+      if (!listeners.has(id)) listeners.set(id, new Set());
+      listeners.get(id).add(callback);
+    }
+    return () => list.forEach((id) => listeners.get(id).delete(callback));
+  },
+  startView,
+  // The favorites the user chose on the page, as entity IDs in their order, null until then. The app keeps them with the
+  // dashboard and its backups.
+  favorites: () => favorites && [...favorites],
+  setFavorites(ids) {
+    favorites = ids.filter(isId);
+    send({ t: "favorites", ids: favorites });
+  },
+  haptic() {
+    if (!editing) send({ t: "tap" });
+  },
+  refuse: (element) => flagError(element, "failed"),
+  back: goBack,
+});

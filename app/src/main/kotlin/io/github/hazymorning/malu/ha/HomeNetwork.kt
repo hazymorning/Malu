@@ -4,11 +4,11 @@ import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import android.net.RouteInfo
 import android.os.Build
+import io.github.hazymorning.malu.util.sha256
 import okhttp3.HttpUrl
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
-import java.security.MessageDigest
 
 /**
  * Plain http carries the login in the clear, and elsewhere the same private address or local name may belong to
@@ -42,11 +42,9 @@ object AddressPolicy {
     fun fallback(last: HttpUrl?, all: List<HttpUrl>, home: Boolean): HttpUrl? =
         if (last != null && (last.isHttps || home)) last else all.firstOrNull { it.isHttps }
 
-    /** The [network] the phone is on, where it is one of the server's [homes]; one over the mobile network never is. */
     fun home(network: NetworkFingerprint.Network?, homes: List<String>): NetworkFingerprint.Network? =
         network?.takeIf { it.canBeHome && it.id in homes }
 
-    /** Whether a connection made to [base] may go on over the [network] the phone is on now. */
     fun stillUsable(base: HttpUrl, network: NetworkFingerprint.Network?, homes: List<String>): Boolean =
         base.isHttps || home(network, homes)?.carries(base) == true
 
@@ -75,8 +73,8 @@ object AddressPolicy {
 
 /**
  * Tells networks apart without access to the location, by what the network hands out: its IPv4 setup, search domains
- * and the device part of its router's link-local or unique local IPv6 addresses. It tells networks apart; it does not
- * prove which one the phone is on.
+ * and the device part of its router's link-local or unique local IPv6 addresses. It does not prove which network the
+ * phone is on.
  */
 object NetworkFingerprint {
     /** The tags are part of every stored network ID. */
@@ -106,7 +104,7 @@ object NetworkFingerprint {
         fun carries(url: HttpUrl): Boolean = kind != Kind.VPN || AddressPolicy.carried(url, routes)
     }
 
-    data class Route(val prefix: InetAddress, val length: Int, val unicast: Boolean = true) {
+    data class Route(val prefix: InetAddress, val length: Int, val unicast: Boolean) {
         fun matches(address: InetAddress): Boolean {
             val own = prefix.address
             val other = address.address
@@ -141,7 +139,7 @@ object NetworkFingerprint {
         return Route(info.destination.address, info.destination.prefixLength, unicast)
     }
 
-    private const val ID_BYTES = 12
+    private const val ID_LENGTH = 24
     private const val ROUTER = "router "
 
     internal fun parts(
@@ -150,7 +148,7 @@ object NetworkFingerprint {
         dns: List<InetAddress>,
         domains: String?,
     ): List<String> = buildList {
-        addresses.filter { it.first is Inet4Address }.forEach { (address, length) -> add("net " + subnet(address, length)) }
+        addAll(subnets(addresses))
         gateways.filterIsInstance<Inet4Address>().forEach { add("gateway " + it.hostAddress) }
         dns.filterIsInstance<Inet4Address>().forEach { add("dns " + it.hostAddress) }
         domains.orEmpty().split(' ', ',').map { it.trim().trimEnd('.').lowercase() }.filter { it.isNotEmpty() }
@@ -164,17 +162,17 @@ object NetworkFingerprint {
         dns: List<InetAddress>,
         domains: String?,
     ): List<String> = buildList {
-        addresses.filter { it.first is Inet4Address }.forEach { (address, length) -> add("net " + subnet(address, length)) }
+        addAll(subnets(addresses))
         gateways.filter { it !is Inet6Address || local(it) }.forEach { add("gateway " + it.hostAddress) }
         dns.filter { it !is Inet6Address || local(it) }.forEach { add("dns " + it.hostAddress) }
         domains?.takeIf { it.isNotBlank() }?.let { add("domains $it") }
     }.sorted()
 
-    internal fun id(transport: String, parts: List<String>): String? {
-        if (parts.isEmpty()) return null
-        val digest = MessageDigest.getInstance("SHA-256").digest((listOf(transport) + parts).joinToString("\n").toByteArray())
-        return digest.copyOf(ID_BYTES).toHexString()
-    }
+    internal fun id(transport: String, parts: List<String>): String? =
+        if (parts.isEmpty()) null else (listOf(transport) + parts).joinToString("\n").sha256().take(ID_LENGTH)
+
+    private fun subnets(addresses: List<Pair<InetAddress, Int>>): List<String> =
+        addresses.filter { it.first is Inet4Address }.map { (address, length) -> "net " + subnet(address, length) }
 
     private fun subnet(address: InetAddress, length: Int): String {
         val bytes = address.address
@@ -186,7 +184,7 @@ object NetworkFingerprint {
 
     /** Link-local and unique local addresses belong to the network itself; others come from a prefix that rotates. */
     private fun local(address: Inet6Address): Boolean =
-        address.isLinkLocalAddress || (address.address[0].toInt() and 0xfe) == 0xfc
+        address.isLinkLocalAddress || address.isUniqueLocal()
 
     /** The last 64 bits of an address, which name the device whatever the prefix. */
     private fun device(address: Inet6Address): String = address.address.copyOfRange(8, 16).toHexString()

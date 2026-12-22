@@ -4,13 +4,12 @@ import androidx.annotation.StringRes
 import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.ha.text
-import kotlinx.coroutines.CancellationException
+import io.github.hazymorning.malu.util.attempt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -32,14 +31,14 @@ sealed interface UpdateState {
 
     data object Newest : UpdateState
 
-    data class Available(val version: String, val url: String, val size: Long = 0) : UpdateState
+    data class Available(val version: String, val url: String, val size: Long) : UpdateState
 
     data class Downloading(val update: Available, val progress: Float) : UpdateState
 
     data object Failed : UpdateState
 }
 
-class UpdateMessage(@StringRes val text: Int, val version: String, val action: UpdateAction? = null)
+class UpdateMessage(@StringRes val text: Int, val version: String, val action: UpdateAction?)
 
 class UpdateAction(@StringRes val label: Int, val run: () -> Unit)
 
@@ -52,24 +51,23 @@ class UpdateController(
     private val refusal: (File) -> Int?,
     private val installApk: (File, String) -> Unit,
 ) {
-    private val _state = MutableStateFlow<UpdateState>(UpdateState.Unknown)
-    val state: StateFlow<UpdateState> = _state.asStateFlow()
+    val state: StateFlow<UpdateState>
+        field = MutableStateFlow<UpdateState>(UpdateState.Unknown)
+
+    val messages: StateFlow<List<UpdateMessage>>
+        field = MutableStateFlow(emptyList<UpdateMessage>())
 
     private val inFront = MutableStateFlow(false)
-    private val _messages = MutableStateFlow<List<UpdateMessage>>(emptyList())
-
-    val messages: StateFlow<List<UpdateMessage>> = _messages.asStateFlow()
-
     private val checkedAtStart = AtomicBoolean(false)
 
     @Volatile private var downloaded: Pair<String, File>? = null
 
     fun setInFront(front: Boolean) = synchronized(this) {
         inFront.value = front
-        if (!front) _messages.value = emptyList()
+        if (!front) messages.value = emptyList()
     }
 
-    fun seen(message: UpdateMessage) = _messages.update { it - message }
+    fun seen(message: UpdateMessage) = messages.update { it - message }
 
     fun checkAtStart(enabled: Boolean) {
         if (!checkedAtStart.compareAndSet(false, true)) return
@@ -79,7 +77,7 @@ class UpdateController(
             val found = fetchLatest()
             if (found is UpdateState.Available) {
                 show(
-                    R.string.update_out,
+                    R.string.updates_available,
                     found.version,
                     UpdateAction(R.string.update_install) {
                         show(R.string.updates_downloading, found.version)
@@ -91,13 +89,13 @@ class UpdateController(
     }
 
     fun checkNow() {
-        if (_state.value == UpdateState.Checking || _state.value is UpdateState.Downloading) return
+        if (state.value == UpdateState.Checking || state.value is UpdateState.Downloading) return
         scope.launch { fetchLatest() }
     }
 
     fun install(update: UpdateState.Available) {
-        if (_state.value is UpdateState.Downloading) return
-        _state.value = UpdateState.Downloading(update, 0f)
+        if (state.value is UpdateState.Downloading) return
+        state.value = UpdateState.Downloading(update, 0f)
         scope.launch {
             val apk =
                 downloaded?.takeIf { (version, file) -> version == update.version && file.isFile }?.second
@@ -106,7 +104,7 @@ class UpdateController(
                     } catch (_: IOException) {
                         null
                     }
-            _state.value = update
+            state.value = update
             val refused = apk?.let { withContext(Dispatchers.IO) { refusal(it) } }
             if (apk == null) {
                 show(R.string.update_not_downloaded, update.version, retry(update))
@@ -133,14 +131,14 @@ class UpdateController(
     }
 
     fun notInstalled(version: String) {
-        val update = (_state.value as? UpdateState.Available)?.takeIf { it.version == version }
+        val update = (state.value as? UpdateState.Available)?.takeIf { it.version == version }
         show(R.string.update_not_installed, version, update?.let(::retry))
     }
 
-    private fun retry(update: UpdateState.Available) = UpdateAction(R.string.update_try_again) { install(update) }
+    private fun retry(update: UpdateState.Available) = UpdateAction(R.string.action_try_again) { install(update) }
 
     private fun show(@StringRes text: Int, version: String, action: UpdateAction? = null) = synchronized(this) {
-        if (inFront.value) _messages.update { (it + UpdateMessage(text, version, action)).takeLast(MAX_MESSAGES) }
+        if (inFront.value) messages.update { (it + UpdateMessage(text, version, action)).takeLast(MAX_MESSAGES) }
     }
 
     private suspend fun download(update: UpdateState.Available): File = withContext(Dispatchers.IO) {
@@ -180,7 +178,7 @@ class UpdateController(
                     val progress = if (total > 0) (done.toFloat() / total).coerceAtMost(1f) else 0f
                     if (progress - told >= PROGRESS_STEP) {
                         told = progress
-                        _state.value = UpdateState.Downloading(update, progress)
+                        state.value = UpdateState.Downloading(update, progress)
                     }
                 }
             }
@@ -189,16 +187,9 @@ class UpdateController(
     }
 
     private suspend fun fetchLatest(): UpdateState {
-        _state.value = UpdateState.Checking
-        val found =
-            try {
-                latest()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                UpdateState.Failed
-            }
-        _state.update { if (it is UpdateState.Downloading) it else found }
+        state.value = UpdateState.Checking
+        val found = attempt { latest() }.getOrDefault(UpdateState.Failed)
+        state.update { if (it is UpdateState.Downloading) it else found }
         return found
     }
 

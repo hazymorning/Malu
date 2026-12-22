@@ -35,13 +35,10 @@ class HaConnectionTest {
         home.close()
     }
 
-    private fun connection(store: EntityStore = EntityStore(), credentials: Credentials) =
-        HaConnection(lazyOf(OkHttpClient()), scope, { listOf(base) }, credentials, store)
-
     @Test
     fun aRefusedLoginIsRenewedOnceAndThenNeedsANewLogin(): Unit = runBlocking {
         val login = Login { "refused" }
-        val connection = connection(credentials = login)
+        val connection = home.connection(scope, credentials = login)
         connection.start()
         withTimeout(10_000) { connection.status.first { it == ConnectionStatus.LoginRequired } }
         assertEquals(listOf(false, true), login.asked)
@@ -51,9 +48,9 @@ class HaConnectionTest {
     @Test
     fun anAddressThatTakesTheRenewedLoginRefusedNothing(): Unit = runBlocking {
         val login = Login { refresh -> if (refresh) "valid" else "refused" }
-        val connection = connection(credentials = login)
+        val connection = home.connection(scope, credentials = login)
         connection.start()
-        withTimeout(10_000) { connection.status.first { it is ConnectionStatus.Connected } }
+        connection.connected()
         assertEquals(emptyList<HttpUrl>(), login.refusedAt)
         connection.stop()
     }
@@ -75,18 +72,18 @@ class HaConnectionTest {
     @Test
     fun aRetryAfterARefusedLoginConnectsWithTheNewOne(): Unit = runBlocking {
         var token = "expired"
-        val connection = connection(credentials = { _, _ -> token })
+        val connection = home.connection(scope, credentials = { _, _ -> token })
         connection.start()
         withTimeout(10_000) { connection.status.first { it == ConnectionStatus.LoginRequired } }
         token = "valid"
         connection.retry()
-        withTimeout(10_000) { connection.status.first { it is ConnectionStatus.Connected } }
+        connection.connected()
         connection.stop()
     }
 
     @Test
     fun startingOverIsNoFailureAndNeverWaits(): Unit = runBlocking {
-        val connection = connection { _, _ -> "valid" }
+        val connection = home.connection(scope)
         connection.start()
         withTimeout(10_000) { home.logins.first { it == 1 } }
         withTimeout(8_000) {
@@ -116,10 +113,10 @@ class HaConnectionTest {
 
     @Test
     fun oneStartIsEnoughAndNothingButAStartEndsAStop(): Unit = runBlocking {
-        val connection = connection { _, _ -> "valid" }
+        val connection = home.connection(scope)
         connection.start()
         connection.start()
-        withTimeout(10_000) { connection.status.first { it is ConnectionStatus.Connected } }
+        connection.connected()
         connection.stop()
         connection.retry()
         connection.retry(closeSession = true)
@@ -143,7 +140,7 @@ class HaConnectionTest {
         val asked = CompletableDeferred<Pair<WebSocket, JsonObject>>()
         home.on["get_config"] = { socket, message -> asked.complete(socket to message) }
         val store = EntityStore()
-        val connection = connection(store) { _, _ -> "valid" }
+        val connection = home.connection(scope, store)
         connection.follow(setOf("light.kitchen", "light.gone"))
         connection.start()
         val states = withTimeout(10_000) { store.snapshot.first { it.live } }
@@ -158,7 +155,7 @@ class HaConnectionTest {
     @Test
     fun followingMoreSubscribesOnlyTheEntitiesNotFollowedYet(): Unit = runBlocking {
         val store = EntityStore()
-        val connection = connection(store) { _, _ -> "valid" }
+        val connection = home.connection(scope, store)
         connection.follow(setOf("light.kitchen", "sensor.unknown"))
         connection.start()
         withTimeout(10_000) { store.snapshot.first { it.missing == setOf("sensor.unknown") } }
@@ -173,7 +170,7 @@ class HaConnectionTest {
     @Test
     fun entitiesLetGoStaySubscribedSoOnlyNewOnesAreAskedFor(): Unit = runBlocking {
         val store = EntityStore()
-        val connection = connection(store) { _, _ -> "valid" }
+        val connection = home.connection(scope, store)
         connection.follow(setOf("light.kitchen", "light.hall"))
         connection.start()
         withTimeout(10_000) { store.snapshot.first { "light.hall" in it.entities } }
@@ -203,11 +200,31 @@ class HaConnectionTest {
             assertEquals(ConnectionStatus.CertificateChanged(url.host, url.port, shown.certificate), changed)
             trusted = listOf(TrustedCertificate(url.host, url.port, ServerTrust.sha256(shown.certificate)))
             connection.retry()
-            withTimeout(10_000) { connection.status.first { it is ConnectionStatus.Connected } }
+            connection.connected()
             connection.stop()
         }
     }
-    /** Hands out what [token] says, and notes how often it was asked and where the login was refused for good. */
+
+    @Test
+    fun nothingOfTheLastSessionReachesTheEntitiesAfterAStopThatWaited(): Unit = runBlocking {
+        home.on["get_config"] = { socket, message ->
+            socket.answer(message, """{"state":"RUNNING"}""")
+            // In a large home, changes come faster than the app takes them, so some still wait when it stops.
+            val lamps = (1..10_000).joinToString(",") { """"light.lamp_$it":{"s":"on"}""" }
+            socket.send("""{"id":2,"type":"event","event":{"a":{$lamps}}}""")
+            repeat(1_000) { socket.send("""{"id":2,"type":"event","event":{"a":{"light.kitchen":{"s":"$it"}}}}""") }
+        }
+        val store = EntityStore()
+        val connection = home.connection(scope, store)
+        connection.follow(setOf("light.kitchen"))
+        connection.start()
+        withTimeout(10_000) { store.snapshot.first { it.entities["light.kitchen"]?.state?.toIntOrNull() != null } }
+        connection.stopAndWait()
+        store.clear()
+        delay(200)
+        assertEquals(EntitySnapshot(), store.snapshot.value)
+    }
+
     private class Login(private val token: (refresh: Boolean) -> String) : Credentials {
         val asked = CopyOnWriteArrayList<Boolean>()
         val refusedAt = CopyOnWriteArrayList<HttpUrl>()

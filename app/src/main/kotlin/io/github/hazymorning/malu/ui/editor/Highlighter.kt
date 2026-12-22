@@ -14,25 +14,16 @@ data class Span(val start: Int, val end: Int, val token: Token)
 class Highlighted(val text: String, val spans: List<Span>)
 
 object Highlighter {
-    private val rawTextElement = Regex("""<(style|script)(?=[\s/>])""", RegexOption.IGNORE_CASE)
-
-    /** The at-rules whose block holds rules where they stand among rules; every other block holds declarations. */
-    private val ruleAtRules = setOf("media", "supports", "container", "layer", "scope", "starting-style", "keyframes")
-
-    private val jsKeywords = setOf(
-        "async", "await", "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else",
-        "export", "extends", "false", "finally", "for", "from", "function", "if", "import", "in", "instanceof", "let",
-        "new", "null", "of", "return", "static", "switch", "this", "throw", "true", "try", "typeof", "undefined", "var",
-        "void", "while", "yield",
-    )
-
-    fun spans(kind: BlockKind, text: String): List<Span> = when (kind) {
-        BlockKind.MODULE -> html(text)
-        BlockKind.STYLE -> css(text, 0, text.length)
-        BlockKind.SCRIPT -> js(text, 0, text.length)
+    fun spans(kind: BlockKind, text: String): List<Span> {
+        val tokenizer = Tokenizer(text)
+        when (kind) {
+            BlockKind.MODULE -> tokenizer.html()
+            BlockKind.STYLE -> tokenizer.css(text.length)
+            BlockKind.SCRIPT -> tokenizer.js(text.length)
+        }
+        return tokenizer.spans
     }
 
-    /** Hands [add] the look of the [spans] and [problems] of [text] that reach into [sight]. */
     fun styles(text: CharSequence, spans: List<Span>, problems: List<Diagnostic>, palette: Palette, sight: IntRange, add: (SpanStyle, Int, Int) -> Unit) {
         for (span in spans) {
             if (span.end <= sight.first || span.start > sight.last) continue
@@ -61,180 +52,147 @@ object Highlighter {
         if (!text.startsWith("{{", span.start)) return true
         return span.end - span.start >= 4 && text.startsWith("}}", span.end - 2) && (span.start + 2 until span.end - 2).none { text[it] in "{}" }
     }
+}
 
-    private fun html(text: String): List<Span> {
-        val spans = mutableListOf<Span>()
-        var i = 0
-        while (i < text.length) {
+private class Tokenizer(private val text: String) {
+    val spans = mutableListOf<Span>()
+    private var at = 0
+
+    private fun mark(end: Int, token: Token) {
+        spans += Span(at, end, token)
+        at = end
+    }
+
+    fun html() {
+        while (at < text.length) {
             when {
-                text.startsWith("<!--", i) -> {
-                    val end = text.indexOf("-->", i + 4).let { if (it < 0) text.length else it + 3 }
-                    spans += Span(i, end, Token.COMMENT)
-                    i = end
+                text.startsWith("<!--", at) -> mark(text.indexAfterOrEnd("-->", at + 4), Token.COMMENT)
+                text.startsWith("{{", at) -> mark(text.indexAfterOrEnd("}}", at + 2), Token.PLACEHOLDER)
+                text[at] == '<' && at + 1 < text.length && (text[at + 1].isLetter() || text[at + 1] == '/') -> {
+                    val raw = rawTextElement.matchAt(text, at)?.groupValues?.get(1)?.lowercase()
+                    tag()
+                    if (raw != null) rawText(raw)
                 }
-                text.startsWith("{{", i) -> i = placeholder(text, i, spans)
-                text[i] == '<' && i + 1 < text.length && (text[i + 1].isLetter() || text[i + 1] == '/') -> {
-                    val raw = rawTextElement.matchAt(text, i)?.groupValues?.get(1)?.lowercase()
-                    i = tag(text, i, spans)
-                    if (raw != null) i = rawText(text, raw, i, spans)
-                }
-                else -> i++
+                else -> at++
             }
         }
-        return spans
     }
 
-    /** The text of a style or script element runs from [from] to its end tag and is code, not markup. */
-    private fun rawText(text: String, name: String, from: Int, spans: MutableList<Span>): Int {
-        val end = text.indexOf("</$name", from, ignoreCase = true).let { if (it < 0) text.length else it }
-        placeholders(text, from, end, spans)
-        spans += if (name == "style") css(text, from, end) else js(text, from, end)
-        return end
+    /** The text of a style or script element runs to its end tag and is code, not markup. */
+    private fun rawText(name: String) {
+        val end = text.indexOfOrEnd("</$name", at, ignoreCase = true)
+        placeholders(at, end)
+        if (name == "style") css(end) else js(end)
     }
 
-    private fun tag(text: String, from: Int, spans: MutableList<Span>): Int {
-        var i = from + 1
-        if (i < text.length && text[i] == '/') i++
-        val nameStart = i
-        while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '-')) i++
-        spans += Span(from, i, Token.TAG)
-        if (nameStart == i) return i
-        while (i < text.length && text[i] != '>') {
-            val c = text[i]
+    private fun tag() {
+        val name = if (text.startsWith("</", at)) at + 2 else at + 1
+        mark(text.skipWhile(name) { it.isLetterOrDigit() || it == '-' }, Token.TAG)
+        if (at == name) return
+        while (at < text.length && text[at] != '>') {
+            val c = text[at]
             when {
-                c.isWhitespace() -> i++
-                c == '/' -> {
-                    spans += Span(i, i + 1, Token.TAG)
-                    i++
-                }
-                c == '=' -> i++
+                c.isWhitespace() || c == '=' -> at++
+                c == '/' -> mark(at + 1, Token.TAG)
                 c == '"' || c == '\'' -> {
-                    val end = text.indexOf(c, i + 1).let { if (it < 0) text.length else it + 1 }
-                    spans += Span(i, end, Token.STRING)
-                    placeholders(text, i, end, spans)
-                    i = end
+                    val start = at
+                    mark(text.indexAfterOrEnd(c.toString(), at + 1), Token.STRING)
+                    placeholders(start, at)
                 }
-                c == '{' && text.startsWith("{{", i) -> i = placeholder(text, i, spans)
-                c == '<' -> return i
-                else -> {
-                    val start = i
-                    while (i < text.length && !text[i].isWhitespace() && text[i] != '=' && text[i] != '>' && text[i] != '/') i++
-                    spans += Span(start, i, Token.ATTRIBUTE)
-                }
+                c == '{' && text.startsWith("{{", at) -> mark(text.indexAfterOrEnd("}}", at + 2), Token.PLACEHOLDER)
+                c == '<' -> return
+                else -> mark(text.skipWhile(at) { !it.isWhitespace() && it !in "=>/" }, Token.ATTRIBUTE)
             }
         }
-        if (i < text.length) {
-            spans += Span(i, i + 1, Token.TAG)
-            i++
-        }
-        return i
+        if (at < text.length) mark(at + 1, Token.TAG)
     }
 
-    private fun placeholder(text: String, from: Int, spans: MutableList<Span>, limit: Int = text.length): Int {
-        val close = text.indexOf("}}", from + 2)
-        val end = if (close < 0 || close >= limit) limit else close + 2
-        spans += Span(from, end, Token.PLACEHOLDER)
-        return end
-    }
-
-    private fun placeholders(text: String, from: Int, to: Int, spans: MutableList<Span>) {
-        var i = from
-        while (true) {
-            val open = text.indexOf("{{", i)
-            if (open < 0 || open >= to) return
-            i = placeholder(text, open, spans, to)
+    private fun placeholders(from: Int, to: Int) {
+        var open = text.indexOf("{{", from)
+        while (open in 0 until to) {
+            val end = text.indexAfterOrEnd("}}", open + 2).coerceAtMost(to)
+            spans += Span(open, end, Token.PLACEHOLDER)
+            open = text.indexOf("{{", end)
         }
     }
 
-    private fun css(text: String, from: Int, to: Int): List<Span> {
-        val spans = mutableListOf<Span>()
+    fun css(to: Int) {
+        val from = at
         val holdsRules = ArrayDeque<Boolean>()
         var atRule: String? = null
-        var i = from
-        while (i < to) {
-            val quote = Syntax.quoteAt(text, i, script = false, from, to)
-            if (quote != null) {
-                spans += quote.span(i)
-                i = quote.end
-                continue
-            }
-            val c = text[i]
+        while (at < to) {
+            if (quote(script = false, from, to)) continue
+            val c = text[at]
             val declarations = holdsRules.lastOrNull() == false
             when {
                 c == '{' -> {
                     holdsRules.addLast(!declarations && atRule in ruleAtRules)
                     atRule = null
-                    i++
+                    at++
                 }
                 c == '}' || c == ';' -> {
                     if (c == '}') holdsRules.removeLastOrNull()
                     atRule = null
-                    i++
+                    at++
                 }
                 c == '@' -> {
-                    val start = i
-                    i++
-                    while (i < to && (text[i].isLetter() || text[i] == '-')) i++
-                    atRule = text.substring(start + 1, i).lowercase()
-                    spans += Span(start, i, Token.KEYWORD)
+                    val end = text.skipWhile(at + 1, to) { it.isLetter() || it == '-' }
+                    atRule = text.substring(at + 1, end).lowercase()
+                    mark(end, Token.KEYWORD)
                 }
-                c == '#' && declarations -> {
-                    val start = i
-                    i++
-                    while (i < to && text[i].isLetterOrDigit()) i++
-                    spans += Span(start, i, Token.NUMBER)
-                }
-                c.isDigit() || (c == '.' && i + 1 < to && text[i + 1].isDigit() && declarations) -> {
-                    val start = i
-                    while (i < to && (text[i].isLetterOrDigit() || text[i] == '.' || text[i] == '%')) i++
-                    spans += Span(start, i, Token.NUMBER)
-                }
+                c == '#' && declarations -> mark(text.skipWhile(at + 1, to, Char::isLetterOrDigit), Token.NUMBER)
+                c.isDigit() || (c == '.' && at + 1 < to && text[at + 1].isDigit() && declarations) ->
+                    mark(text.skipWhile(at, to) { it.isLetterOrDigit() || it == '.' || it == '%' }, Token.NUMBER)
                 c.isLetter() || c == '-' || c == '_' -> {
-                    val start = i
-                    while (i < to && (text[i].isLetterOrDigit() || text[i] == '-' || text[i] == '_')) i++
-                    var j = i
-                    while (j < to && text[j] == ' ') j++
+                    val end = text.skipWhile(at, to) { it.isLetterOrDigit() || it == '-' || it == '_' }
+                    val next = text.skipWhile(end, to) { it == ' ' }
                     when {
-                        atRule != null -> Unit
-                        !declarations -> spans += Span(start, i, Token.TAG)
-                        j < to && text[j] == ':' -> spans += Span(start, i, Token.ATTRIBUTE)
+                        atRule != null -> at = end
+                        !declarations -> mark(end, Token.TAG)
+                        next < to && text[next] == ':' -> mark(end, Token.ATTRIBUTE)
+                        else -> at = end
                     }
                 }
-                else -> i++
+                else -> at++
             }
         }
-        return spans
     }
 
-    private fun js(text: String, from: Int, to: Int): List<Span> {
-        val spans = mutableListOf<Span>()
-        var i = from
-        while (i < to) {
-            val quote = Syntax.quoteAt(text, i, script = true, from, to)
-            if (quote != null) {
-                spans += quote.span(i)
-                i = quote.end
-                continue
-            }
-            val c = text[i]
+    fun js(to: Int) {
+        val from = at
+        while (at < to) {
+            if (quote(script = true, from, to)) continue
+            val c = text[at]
             when {
-                c.isDigit() -> {
-                    val start = i
-                    while (i < to && (text[i].isLetterOrDigit() || text[i] == '.' || text[i] == '_')) i++
-                    spans += Span(start, i, Token.NUMBER)
-                }
+                c.isDigit() -> mark(text.skipWhile(at, to) { it.isLetterOrDigit() || it == '.' || it == '_' }, Token.NUMBER)
                 c.isLetter() || c == '_' || c == '$' -> {
-                    val start = i
-                    while (i < to && (text[i].isLetterOrDigit() || text[i] == '_' || text[i] == '$')) i++
-                    val word = text.substring(start, i)
-                    if (word in jsKeywords) spans += Span(start, i, Token.KEYWORD)
-                    else if (word == "ha") spans += Span(start, i, Token.PLACEHOLDER)
+                    val end = text.skipWhile(at, to) { it.isLetterOrDigit() || it == '_' || it == '$' }
+                    when (text.substring(at, end)) {
+                        in jsKeywords -> mark(end, Token.KEYWORD)
+                        "ha" -> mark(end, Token.PLACEHOLDER)
+                        else -> at = end
+                    }
                 }
-                else -> i++
+                else -> at++
             }
         }
-        return spans
     }
 
-    private fun Quote.span(start: Int) = Span(start, end, if (kind == Quote.Kind.STRING) Token.STRING else Token.COMMENT)
+    private fun quote(script: Boolean, from: Int, to: Int): Boolean {
+        val quote = Syntax.quoteAt(text, at, script, from, to) ?: return false
+        mark(quote.end, if (quote.kind == Quote.Kind.STRING) Token.STRING else Token.COMMENT)
+        return true
+    }
 }
+
+private val rawTextElement = Regex("""<(style|script)(?=[\s/>])""", RegexOption.IGNORE_CASE)
+
+/** The at-rules whose block holds rules where they stand among rules; every other block holds declarations. */
+private val ruleAtRules = setOf("media", "supports", "container", "layer", "scope", "starting-style", "keyframes")
+
+private val jsKeywords = setOf(
+    "async", "await", "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else",
+    "export", "extends", "false", "finally", "for", "from", "function", "if", "import", "in", "instanceof", "let",
+    "new", "null", "of", "return", "static", "switch", "this", "throw", "true", "try", "typeof", "undefined", "var",
+    "void", "while", "yield",
+)

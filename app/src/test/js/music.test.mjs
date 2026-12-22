@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { malu } from "./malu.mjs";
+import { entity, malu } from "./malu.mjs";
 import { native, style } from "./page.mjs";
-import { board } from "./parts.mjs";
+import { board, calls } from "./parts.mjs";
 
 const parts = [style, malu("script-music.js")];
 
@@ -60,7 +60,6 @@ async function home(t, states, { modules = [LINKS, TOP, player([HALL, DEN, KITCH
   return page;
 }
 const key = (page, action) => page.$(`.player [data-do="media_player.${action}"]`);
-const calls = (page) => page.calls().map(({ action, data, target }) => [action, data, target?.entity_id]);
 const answer = (page) => page.calls().forEach(({ id }) => native(page, { t: "result", id, ok: true }));
 const changed = (page, ...entities) => page.push({ changed: Object.fromEntries(entities.map((entity) => [entity.entity_id, entity])) });
 const both = (more = {}) => ({ group_members: [HALL, DEN], ...more });

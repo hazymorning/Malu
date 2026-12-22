@@ -11,14 +11,19 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 
-data class Tokens(val accessToken: String, val refreshToken: String, val expiresAt: Long)
+@Serializable
+data class Tokens(
+    @SerialName("access") val accessToken: String,
+    @SerialName("refresh") val refreshToken: String,
+    @SerialName("expires") val expiresAt: Long,
+)
 
 /** The server refused a code or refresh token: only a new login helps. */
 class AuthRejectedException(message: String) : Exception(message)
 
 /**
- * Home Assistant's OAuth flow for this app. Home Assistant only accepts a redirect URI on the client ID's host, and
- * this app has no website, so both sit on a `localhost` name.
+ * Home Assistant only accepts a redirect URI on the client ID's host, and this app has no website, so both sit on a
+ * `localhost` name.
  */
 class HaAuth(client: Lazy<OkHttpClient>) {
     private val http by client
@@ -58,7 +63,7 @@ class HaAuth(client: Lazy<OkHttpClient>) {
             .url(base.newBuilder().encodedPath("/auth/revoke").build())
             .post(FormBody.Builder().add("token", refreshToken).build())
             .build()
-        http.newCall(request).await().use { response -> if (!response.isSuccessful) throw IOException("HTTP ${response.code}") }
+        http.newCall(request).await { response -> if (!response.isSuccessful) throw IOException("HTTP ${response.code}") }
     }
 
     /**
@@ -70,13 +75,13 @@ class HaAuth(client: Lazy<OkHttpClient>) {
             .url(base.newBuilder().encodedPath("/auth/token").build())
             .post(form.add("client_id", CLIENT_ID).build())
             .build()
-        http.newCall(request).await().use { response ->
+        return http.newCall(request).await { response ->
             if (response.code == 400 || response.code == 403) {
                 val error = errorOf(response.body.text(ANSWER_LIMIT))
                 if (error != null && error in REJECTIONS) throw AuthRejectedException(error)
             }
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            return try {
+            try {
                 HaJson.decodeFromString(TokenResponse.serializer(), response.body.text(ANSWER_LIMIT))
             } catch (e: SerializationException) {
                 throw IOException("Not a token", e)

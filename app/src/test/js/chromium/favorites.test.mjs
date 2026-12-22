@@ -1,11 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SCRIPTS, malu } from "../malu.mjs";
+import { SCRIPTS, malu, styles } from "../malu.mjs";
 import { dashboard } from "./page.mjs";
 
-const styles = ["style-basics.css", "style-parts.css", "style-views.css"].map(malu).join("\n");
-
-const LAMPS = ["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((name) => `light.${name}`);
+const LAMPS = [..."abcdefghi"].map((name) => `light.${name}`);
 const favorites = `<a href="#" data-view-link="home"></a><section data-view="home"><button id="edit" popovertarget="sheet">Edit</button>
   <div class="grid" data-favorites="${LAMPS.slice(0, 8).join(" ")}"><template>${LAMPS.map((id) =>
     `<button class="tile lamp" data-fav="${id}" data-where="Hall" data-entity="${id}"><span class="text"><span class="name">${id}</span></span></button>`).join("")}</template></div>

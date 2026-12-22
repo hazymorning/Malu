@@ -23,8 +23,6 @@
     <string name="welcome_nothing_found">Im Heimnetz nichts gefunden</string>
     <string name="address_label">Adresse</string>
     <string name="address_hint">Die Adresse, mit der du Home\u00A0Assistant im Browser öffnest.</string>
-    <string name="address_continue">Verbinden</string>
-    <string name="address_checking">Wird verbunden</string>
     <string name="address_required">Gib mindestens eine Adresse ein.</string>
     <string name="address_invalid">Das sieht nicht nach einer Adresse aus.</string>
     <string name="address_insecure">Diese Adresse braucht https. http geht nur im Heimnetz.</string>
@@ -48,7 +46,6 @@
     <string name="setup_away">Nicht im Heimnetz</string>
     <string name="setup_skip">Leer starten</string>
 
-    <string name="open_settings">Einstellungen</string>
     <string name="hint_offline">Nicht verbunden · letzte bekannte Werte</string>
     <string name="hint_login_required">Bitte neu anmelden</string>
     <string name="hint_certificate_changed">Bitte prüfe das neue Zertifikat des Servers</string>
@@ -60,7 +57,6 @@
     <string name="webview_old_message">Das Dashboard braucht Android System WebView 117 oder neuer.</string>
     <string name="page_stopping_title">Das Dashboard bleibt immer wieder stehen</string>
     <string name="page_stopping_message">Eine Karte oder ein Skript hält es an. Ändere sie oder schalte sie aus.</string>
-    <string name="dashboard_empty_title">Noch keine Karten</string>
     <string name="dashboard_empty_action">Karte hinzufügen</string>
 
     <string name="problem_entity">%1$s gibt es in Home Assistant nicht.</string>
@@ -81,7 +77,6 @@
     <string name="problem_from_page">Dashboard: %1$s</string>
 
     <string name="settings_title">Einstellungen</string>
-    <string name="settings_edit_dashboard">Dashboard bearbeiten</string>
     <string name="settings_theme">Design</string>
     <string name="settings_language">Sprache</string>
     <string name="fonts_title">Schrift</string>
@@ -91,7 +86,6 @@
     <string name="fonts_added">%1$s hinzugefügt</string>
     <string name="fonts_known">%1$s ist schon da</string>
     <string name="fonts_unreadable">Diese Schrift kann das Dashboard nicht nutzen</string>
-    <string name="fonts_deleted">%1$s gelöscht</string>
     <string name="fonts_delete">%1$s löschen</string>
     <string name="fonts_use" tools:ignore="TypographyDashes">In Stilen: font-family: \"%1$s\" oder var(--malu-font)</string>
     <string name="fonts_italic">Kursiv</string>
@@ -110,7 +104,6 @@
     <string name="choice_dark">Dunkel</string>
     <string name="settings_backup">Sicherung</string>
     <string name="backup_what">Karten, Stile, Skripte, Schriften und Favoriten in einer Datei, ohne deine Anmeldung.</string>
-    <string name="settings_server">Home Assistant</string>
 
     <string name="template_copy">KI-Vorlage kopieren</string>
     <string name="template_label">KI-Vorlage</string>
@@ -171,8 +164,7 @@
     <string name="kind_module">Karte</string>
     <string name="kind_script">Skript</string>
 
-    <string name="connection_title">Home Assistant</string>
-    <string name="connection_retry">Verbinden</string>
+    <string name="action_connect">Verbinden</string>
     <string name="connection_certificate_check">Prüfen</string>
     <string name="connection_internal">Im Heimnetz</string>
     <string name="connection_external">Von unterwegs</string>
@@ -218,7 +210,6 @@
         <item quantity="other">%d Karten gelöscht</item>
     </plurals>
     <string name="block_copy_name">%1$s (Kopie)</string>
-    <string name="block_rename">Umbenennen</string>
     <string name="block_name">Name</string>
     <string name="block_move_up">Nach oben</string>
     <string name="block_move_down">Nach unten</string>
@@ -256,7 +247,6 @@
     <string name="card_search">Suchen</string>
     <string name="card_none_found">Nichts gefunden</string>
     <string name="card_none_found_message">Kein passendes Gerät.</string>
-    <string name="card_no_catalog">Nicht verbunden</string>
     <string name="card_no_catalog_message">Die Geräte erscheinen, sobald Malu verbunden ist.</string>
     <string name="card_style_missing">Ohne ihn sehen diese Karten schlicht aus.</string>
     <string name="card_style_add">Malu-Stil hinzufügen</string>
@@ -285,7 +275,6 @@
 
     <string name="editor_missing">Dieser Eintrag ist weg</string>
     <string name="editor_missing_message">Er wurde gelöscht, vielleicht durch einen Import.</string>
-    <string name="editor_undo">Rückgängig</string>
     <string name="editor_redo">Wiederholen</string>
     <string name="editor_copy">Code kopieren</string>
     <string name="editor_copied">Code kopiert</string>
@@ -314,7 +303,6 @@
     <string name="lint_brace_unexpected">„%1$s“ schließt nichts.</string>
     <string name="lint_comment_open">Dieser Kommentar wird nie geschlossen.</string>
     <string name="lint_placeholder_in_style">Platzhalter wirken nur in Karten.</string>
-    <string name="lint_script_error">Skriptfehler: %1$s</string>
 
     <string name="examples_use">Malu-Dashboard laden</string>
     <string name="examples_title">Malu-Dashboard laden?</string>

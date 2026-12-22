@@ -1,27 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { native } from "./page.mjs";
-import { board } from "./parts.mjs";
+import { entity } from "./malu.mjs";
+import { native, respond } from "./page.mjs";
+import { INFO, board, showInfo } from "./parts.mjs";
 
-const entity = (id, state, attributes = {}) => ({ entity_id: id, state, attributes });
 // Creating, deleting and updating items; 15 adds moving them.
 const shopping = (open, features = 15) => entity("todo.shopping", String(open), { friendly_name: "Shopping", supported_features: features });
 const item = (uid, summary, status = "needs_action") => ({ uid, summary, status });
-const INFO = `<a href="#home" data-view-link="home">Home</a>
-  <section class="info" data-view="info"><a href="#info" data-view-link="info" hidden></a>
-    <header class="greeting"><p class="info-where"></p><h1 class="info-name"></h1></header><div class="info-body"></div>
-  </section>`;
 
-// A list on the page, or in its more-info view, and Home Assistant's side of it: what the page asked last, and the answer
-// the test gives.
 async function list(t, items, { features = 15, info = false, most = 0 } = {}) {
   const card = `<div class="todo" data-todo="todo.shopping" data-done${most ? ` data-most="${most}"` : ""}></div>`;
   const page = await board(t, [info ? INFO : card], { states: { "todo.shopping": shopping(2, features) } });
-  if (info) {
-    page.window.sessionStorage.setItem("malu.info", JSON.stringify({ from: "home", ids: ["todo.shopping"] }));
-    page.window.location.hash = "#info";
-    await page.tick(40);
-  }
+  if (info) await showInfo(page, ["todo.shopping"]);
   const asked = (action) => page.calls().filter((call) => call.action === action);
   const answer = async (call, response, ok = true) => {
     native(page, ok ? { t: "result", id: call.id, ok, response } : { t: "result", id: call.id, ok, error: "refused", code: "call" });
@@ -56,7 +46,7 @@ test("a ticked item shows as done at once, and moves to the finished ones once H
   await page.tick(1000);
   assert.deepEqual([rows("open"), rows("done")], [["Eggs"], ["Milk", "Bread"]]);
   assert.equal(checked("Milk"), "true");
-  assert.equal(page.sent.filter((message) => message.t === "tap").length, 1, "with a tick under the finger");
+  assert.equal(page.told("tap").length, 1, "with a tick under the finger");
 });
 
 test("a tick Home Assistant refuses goes back at once, and its row shakes", async (t) => {
@@ -123,7 +113,7 @@ test("the items the phone kept of a list show at once at the next start, and are
   page.$(".todo-item .check").click();
   const [reading, ticked] = page.calls();
   assert.deepEqual([reading.action, ticked.action, ticked.data.item], ["todo.get_items", "todo.update_item", "1"], "a tap on one acts on its item");
-  native(page, { t: "result", id: reading.id, ok: true, response: { "todo.shopping": { items: [item("2", "Eggs"), item("3", "Tea"), item("1", "Milk")] } } });
+  respond(page, reading, { "todo.shopping": { items: [item("2", "Eggs"), item("3", "Tea"), item("1", "Milk")] } });
   await page.tick(20);
   assert.deepEqual(rows(), ["Eggs", "Tea", "Milk"]);
   assert.equal(page.$('[data-key="1"] .check').getAttribute("aria-checked"), "true", "and an answer older than the tap leaves it");
@@ -151,7 +141,7 @@ test("a to-do item or an event whose text holds braces with a NUL between them s
   await page.tick(40);
   const answer = (action, response) => {
     const call = page.calls().findLast((message) => message.action === action);
-    native(page, { t: "result", id: call.id, ok: true, response });
+    respond(page, call, response);
   };
   answer("todo.get_items", { "todo.shopping": { items: [{ uid: "1", summary, status: "needs_action" }] } });
   answer("calendar.get_events", { "calendar.family": { events: [{ summary, start: "2026-12-15T10:00:00+00:00", end: "2026-12-15T11:00:00+00:00" }] } });
@@ -231,7 +221,7 @@ test("the delete key folds the item away at once; a delete or a new text Home As
   assert.deepEqual(asked("todo.remove_item").map((call) => call.data), [{ item: "1" }]);
   await page.tick(20);
   assert.deepEqual(rows("open"), ["Eggs"]);
-  assert.equal(page.sent.filter((message) => message.t === "tap").length, 1, "with a tick under the finger");
+  assert.equal(page.told("tap").length, 1, "with a tick under the finger");
   await answer(asked("todo.remove_item")[0], null, false);
   assert.deepEqual(rows("open"), ["Milk", "Eggs"]);
   assert.equal(row("Milk").getAttribute("data-error"), "failed");
@@ -248,7 +238,6 @@ test("the delete key folds the item away at once; a delete or a new text Home As
 
 test("a deleted item that comes back while its row still folds away takes the place of that row", async (t) => {
   const { page, asked, answer, rows, row } = await list(t, [item("1", "Milk"), item("2", "Eggs")]);
-  // Folds run until the test ends them.
   const ends = [];
   page.window.Element.prototype.animate = function () {
     const animation = { cancel() {}, finish() {} };

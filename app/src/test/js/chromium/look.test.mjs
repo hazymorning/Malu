@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { SCRIPTS, malu } from "../malu.mjs";
 import { dashboard } from "./page.mjs";
 
-
 test("the engine paints the look in whatever color space it is declared, and a module's stylesheet that loads later counts", async () => {
   const board = await dashboard([`<link rel="stylesheet" href="/raised.css"><p>Home</p>`], {
     styles: `:root { --malu-page: oklch(0.97 0.006 80); --malu-surface: color-mix(in srgb, #efe9e1 50%, white);

@@ -354,7 +354,6 @@
     setPicture(room.querySelector(".picture img"), room.dataset.area.split(/\s+/).map((name) => pictures[name]).find(Boolean));
   });
 
-  // The color of a light by its settings, whichever of them it goes by.
   function hsColor([hue, saturation]) {
     const s = Math.min(100, Math.max(0, saturation)) / 100;
     const f = (n) => {

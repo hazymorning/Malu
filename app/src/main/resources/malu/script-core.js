@@ -480,11 +480,8 @@
   // else, the function that draw returns asks for all of them again, or for the one it is given. With last, an element is
   // drawn at the end of every pass, as it reads what the others drew.
   const steps = [];
-  // The entities that anything in sight has read. A change of any other needs no pass.
   const known = new Set();
-  // The entities changed since the last pass, or null to draw everything.
   let changed = null;
-  // Whether elements came or went, or a step finds others, since they were last looked up.
   let moved = true;
   let started = false;
   let frame = 0;
@@ -597,7 +594,6 @@
     if (element.matches(`:is(button, [role='button']):not(${OPENS})`)) element.setAttribute("aria-pressed", String(on));
   };
 
-  // The keys of a choice, one for each option its entity offers.
   draw("[data-options]", (holder) => {
     const id = holder.dataset.options;
     const options = valid(id) ? ha.attr(id, "options") : null;

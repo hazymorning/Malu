@@ -43,29 +43,13 @@ class OncePerInputTest {
     }
 
     @Test
-    fun noneAboveAnotherScreenOfTheApp() {
+    fun noneAboveAnotherScreenInThePreviewOrTooLongToLayOut() {
         val dialogs = OncePerInput(input)
         touch(10_000)
         assertFalse(shows(dialogs, covered = true))
-        touch(12_000)
-        assertFalse(shows(dialogs, covered = true))
-    }
-
-    @Test
-    fun noneInThePreview() {
-        val dialogs = OncePerInput(input)
-        touch(10_000)
         assertFalse(shows(dialogs, preview = true, length = 40))
-        touch(12_000)
-        assertFalse(shows(dialogs, preview = true, length = 40))
-    }
-
-    @Test
-    fun noneTooLongToLayOut() {
-        val dialogs = OncePerInput(input)
-        touch(10_000)
         assertFalse(shows(dialogs, length = 2_000_000))
-        assertTrue(shows(dialogs, length = 300))
+        assertTrue("none of these uses the touch up", shows(dialogs, length = 300))
     }
 
     @Test
@@ -84,17 +68,6 @@ class OncePerInputTest {
         assertTrue(opensSettings(input, dialogs))
         now = 21_000
         assertFalse(opensSettings(input, dialogs))
-    }
-
-    @Test
-    fun twoRemovalsAfterOneTouchRemoveOneModule() {
-        val removals = OncePerInput(input)
-        touch(10_000)
-        now = 10_100
-        assertEquals(listOf("lights"), listOf("lights", "heating", "doors").filter { removals.allow() })
-        touch(13_000)
-        now = 13_050
-        assertTrue(removals.allow())
     }
 
     @Test

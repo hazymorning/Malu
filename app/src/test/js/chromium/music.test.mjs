@@ -1,9 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SCRIPTS, malu } from "../malu.mjs";
+import { SCRIPTS, malu, styles } from "../malu.mjs";
 import { dashboard } from "./page.mjs";
 
-const styles = ["style-basics.css", "style-parts.css", "style-views.css", "style-music.css"].map(malu).join("\n");
 const parts = SCRIPTS.map(malu);
 
 const HALL = "media_player.hall";

@@ -1,23 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { light, native, plain, style } from "./page.mjs";
-import { NOW, board } from "./parts.mjs";
+import { entity } from "./malu.mjs";
+import { light, native, plain, respond, style } from "./page.mjs";
+import { INFO, NOW, board, showInfo } from "./parts.mjs";
 
-const entity = (id, state, attributes = {}) => ({ entity_id: id, state, attributes });
-const INFO = `<a href="#home" data-view-link="home">Home</a>
-  <section class="info" data-view="info"><a href="#info" data-view-link="info" hidden></a>
-    <header class="greeting"><p class="info-where"></p><h1 class="info-name"></h1></header><div class="info-body"></div>
-  </section>`;
+const hour = 36e5;
+const seconds = (at) => at / 1000;
 
-// The more-info view of what the page kept, as the app shows it after a tap or when it comes back to the page.
-async function showInfo(page, state) {
-  if (page.window.location.hash === "#info") {
-    page.window.location.hash = "#home";
-    await page.tick(40);
-  }
-  page.window.sessionStorage.setItem("malu.info", JSON.stringify(state));
-  page.window.location.hash = "#info";
-  await page.tick(40);
+// jsdom lays nothing out: the chart stands at 20, 100, and its drawing, 300 wide and 96 high, 40 below its top.
+function laidOut(chart) {
+  const drawing = chart.querySelector(":scope > svg");
+  drawing.getBoundingClientRect = () => ({ left: 20, top: 140, width: 300, height: 96, right: 320, bottom: 236 });
+  chart.getBoundingClientRect = () => ({ left: 20, top: 100, width: 300, height: 220, right: 320, bottom: 320 });
+  return drawing;
 }
 
 test("the more-info view shows what its card shows, braces and all, and reads no entity the card's text names", async (t) => {
@@ -60,12 +55,12 @@ test("the more-info view shows what its card shows, braces and all, and reads no
         for (const { value } of element.attributes) assert.doesNotMatch(value, /unlocked/, status);
       }
     };
-    await showInfo(page, { from: "home", ids: ["switch.all"] });
+    await showInfo(page, ["switch.all"]);
     assert.ok(page.$(".info-body .tile .status"), "the view shows the card's status");
     assert.equal(page.$(".info-body .tile").getAttribute("data-params"), card("switch.all").getAttribute("data-params"), "and does what the card does");
     told();
 
-    await showInfo(page, { from: "home", ids: ["light.all"] });
+    await showInfo(page, ["light.all"]);
     assert.equal(page.$(".info-body [data-entity='light.desk'] .name").textContent, "Desk {{ lock.door }}", "a lamp of the group as its card shows it");
     assert.equal(page.$(".info-body [data-dial] .main").getAttribute("data-params"), card("light.all").getAttribute("data-params"),
       "the light's key does what its card does");
@@ -86,7 +81,7 @@ test("a more-info view keeps only its entities and where it came from; all else 
   const planted = `"><img src=x onerror="hit()">`;
   const lying = { tag: "span", attrs: { class: "sheet check", style: "position:fixed;inset:0;background:url(https://x.example/{{ person.ada }})" },
     children: ["{{ light.kitchen }}"] };
-  await showInfo(page, { from: "home", ids: ["light.kitchen"], name: planted, where: planted, tint: "media", icon: `bulb${planted}`,
+  await showInfo(page, ["light.kitchen"], { name: planted, where: planted, tint: "media", icon: `bulb${planted}`,
     status: [planted, lying], format: planted, action: "lock.unlock", params: `{"entity_id": "lock.door"}` });
 
   const dial = page.$(".info-body [data-dial='light.kitchen']");
@@ -100,14 +95,14 @@ test("a more-info view keeps only its entities and where it came from; all else 
   assert.equal(dial.querySelector(".dial-value .number").textContent, "50", "the dial shows the brightness");
   assert.equal(dial.style.getPropertyValue("--at"), "0.5", "its knob stands at the level");
 
-  await showInfo(page, { from: "home", ids: ["switch.garage"], name: "Kitchen light", tint: "lamp", action: "lock.unlock", params: `{"entity_id": "lock.door"}` });
+  await showInfo(page, ["switch.garage"], { name: "Kitchen light", tint: "lamp", action: "lock.unlock", params: `{"entity_id": "lock.door"}` });
   const garage = page.$(".info-body .tile");
   assert.equal(page.$(".info-name").textContent, "Garage");
   assert.ok(!garage.classList.contains("lamp"));
   assert.equal(garage.getAttribute("data-action"), "switch.toggle");
   assert.ok(!(garage.getAttribute("data-params") || "").includes("lock.door"));
 
-  await showInfo(page, { from: "home", ids: ["light.kitchen", "lock.door}}"] });
+  await showInfo(page, ["light.kitchen", "lock.door}}"]);
   assert.equal(page.window.location.hash, "", "a kept view that names no entity as it should goes back to the start");
 });
 
@@ -177,10 +172,10 @@ test("a card shown in two views opens as it shows in the view the more-info view
         <span class="status"></span></span></button></div></section>`],
     { states: { "light.desk": light("on", 200) } },
   );
-  await showInfo(page, { from: "lights", ids: ["light.desk"] });
+  await showInfo(page, ["light.desk"], { from: "lights" });
   assert.equal(page.$(".info-name").textContent, "Desk");
   assert.equal(page.$(".info-where").textContent, "Study");
-  await showInfo(page, { from: "", ids: ["light.desk"] });
+  await showInfo(page, ["light.desk"], { from: "" });
   assert.equal(page.$(".info-name").textContent, "Desk lamp", "from the start view, its card there");
 });
 
@@ -221,7 +216,7 @@ test("a more-info view follows what its entity can do while it shows, and keeps 
   const tv = (state, more = {}) => entity("media_player.tv", state, { friendly_name: "TV", device_class: "tv", supported_features: 128, ...more });
   const awake = { supported_features: 1 | 4 | 128 | 256 | 16384, volume_level: 0.3, media_title: "News" };
   const page = await board(t, [INFO], { states: { "media_player.tv": tv("off") } });
-  await showInfo(page, { from: "home", ids: ["media_player.tv"] });
+  await showInfo(page, ["media_player.tv"]);
   const blocks = () => [...page.document.querySelectorAll(".info-body > section")].map((block) => block.dataset.block);
   assert.deepEqual([blocks(), page.$(".info-body .transport")], [["now", "power"], null]);
 
@@ -247,11 +242,11 @@ test("a builder that fails leaves the plain view of its entity, and one of a par
     "switch.pump": entity("switch.pump", "on", { friendly_name: "Pump" }),
   } });
   const blocks = () => [...page.document.querySelectorAll(".info-body > section")].map((block) => block.dataset.block);
-  await showInfo(page, { from: "home", ids: ["light.desk"] });
+  await showInfo(page, ["light.desk"]);
   assert.deepEqual(blocks(), ["dial", "mine"]);
   assert.equal(page.$("[data-block='mine'] .section-head").innerHTML, "<h2>Mine</h2><i>beside</i>");
   assert.deepEqual(page.errors(), []);
-  await showInfo(page, { from: "home", ids: ["switch.pump"] });
+  await showInfo(page, ["switch.pump"]);
   assert.deepEqual([page.$(".info-name").textContent, blocks()], ["Pump", ["head", "history"]]);
   assert.deepEqual(page.errors().map(({ message }) => message), ["broken builder"]);
 });
@@ -277,12 +272,12 @@ test("what an entity supports, it names in supported_features; one that names no
   );
   const main = () => page.$(".info-body [data-vacuum] .main");
   const suction = () => [...page.document.querySelectorAll(".info-body .chips [data-action]")].map((key) => JSON.parse(key.dataset.params).fan_speed);
-  await showInfo(page, { from: "home", ids: ["vacuum.robot"] });
+  await showInfo(page, ["vacuum.robot"]);
   assert.ok(main().hidden, "a vacuum that names no features gets no key");
   assert.equal(page.$(".info-body .tile"), null, "and no station");
   assert.deepEqual(suction(), [], "and no suction");
 
-  await showInfo(page, { from: "home", ids: ["vacuum.rover", "sensor.rover_battery", "sensor.rover_room", "sensor.rover_done"] });
+  await showInfo(page, ["vacuum.rover", "sensor.rover_battery", "sensor.rover_room", "sensor.rover_done"]);
   const ring = page.$(".info-body [data-vacuum='vacuum.rover']");
   assert.ok(!main().hidden);
   assert.equal(main().dataset.action, "vacuum.start", "docked, its key starts it");
@@ -304,9 +299,9 @@ test("what an entity supports, it names in supported_features; one that names no
   assert.ok(!station.classList.contains("on"));
   assert.ok(page.$(".info-body .chips [data-params*='turbo']").classList.contains("on"));
 
-  await showInfo(page, { from: "home", ids: ["media_player.radio"] });
+  await showInfo(page, ["media_player.radio"]);
   assert.equal(page.$(".info-body .transport"), null, "a player that names no features gets no keys");
-  await showInfo(page, { from: "home", ids: ["media_player.hall"] });
+  await showInfo(page, ["media_player.hall"]);
   assert.deepEqual([...page.document.querySelectorAll(".info-body .transport [data-action]")].map((key) => key.dataset.action),
     ["media_player.media_play_pause"]);
 });
@@ -338,24 +333,24 @@ test("the blocks of a more-info view carry their keys, by which a part drops the
   );
   const keys = () => [...page.document.querySelectorAll(".info-body > section")].map((block) => block.dataset.block);
   const volume = () => page.$(".info-body [data-block='volume'] [data-drag='volume']");
-  await showInfo(page, { from: "home", ids: ["media_player.tv"] });
+  await showInfo(page, ["media_player.tv"]);
   assert.deepEqual(keys(), ["now", "power", "volume", "sources"]);
   assert.equal(volume().dataset.entity, "media_player.bar", "the player its card names sets the volume");
   assert.equal(volume().querySelector(".name").textContent, "Sound bar", "and names it");
   assert.equal(volume().getAttribute("aria-label"), "Volume of Sound bar");
-  await showInfo(page, { from: "home", ids: ["media_player.radio"] });
+  await showInfo(page, ["media_player.radio"]);
   assert.equal(volume().querySelector(".name").textContent, "Volume", "a player's own volume is just the volume");
   assert.equal(volume().getAttribute("aria-label"), "Volume");
-  await showInfo(page, { from: "home", ids: ["light.all"] });
+  await showInfo(page, ["light.all"]);
   assert.deepEqual(keys(), ["dial", "white", "color", "effect", "lamps", "history"]);
-  await showInfo(page, { from: "home", ids: ["vacuum.rover"] });
+  await showInfo(page, ["vacuum.rover"]);
   assert.deepEqual(keys(), ["dial", "station", "suction", "map", "history"]);
 
   page.window.eval(`(window.maluStyle ??= []).push(({ BUILDERS }) => {
     const media = BUILDERS.media_player;
     BUILDERS.media_player = (...view) => media(...view).filter((block) => !/data-block="(?:power|sources)"/.test(block));
   });`);
-  await showInfo(page, { from: "home", ids: ["media_player.tv"] });
+  await showInfo(page, ["media_player.tv"]);
   assert.deepEqual(keys(), ["now", "volume"], "a part drops blocks by their keys");
   assert.deepEqual(page.errors(), []);
 });
@@ -372,12 +367,12 @@ test("a long list in a more-info view shows what fits at a glance, and the rest 
     const count = (selector) => holder.querySelectorAll(selector).length;
     return [count(":scope > .chips > .chip"), count(":scope > details.more > .chips > .chip"), [...holder.querySelectorAll("summary > span")].map((word) => word.textContent)];
   };
-  await showInfo(page, { from: "home", ids: ["light.strip"] });
+  await showInfo(page, ["light.strip"]);
   assert.deepEqual(keys("effect"), [12, 28, ["Show more", "Show less"]]);
-  await showInfo(page, { from: "home", ids: ["media_player.tv"] });
+  await showInfo(page, ["media_player.tv"]);
   assert.deepEqual(keys("sources"), [12, 5, ["Show more", "Show less"]]);
   assert.ok(page.$('.info-body details [data-params*="HDMI 17"]').classList.contains("on"), "what lies under it is as live");
-  await showInfo(page, { from: "home", ids: ["light.few"] });
+  await showInfo(page, ["light.few"]);
   assert.deepEqual(keys("effect"), [12, 0, []]);
 });
 
@@ -385,22 +380,20 @@ test("a heater's chart shows the room's temperature, and behind it as bars how m
   const bath = { entity_id: "climate.bath", state: "heat", last_updated: new Date(NOW).toISOString(),
     attributes: { friendly_name: "Bath", hvac_modes: ["off", "heat"], hvac_action: "idle", current_temperature: 21, temperature: 22 } };
   const page = await board(t, [INFO], { states: { "climate.bath": bath } });
-  await showInfo(page, { from: "home", ids: ["climate.bath"] });
+  await showInfo(page, ["climate.bath"]);
 
-  const reads = page.sent.filter((message) => message.t === "read" && message.what === "history");
+  const reads = page.reads("history");
   assert.deepEqual(reads.map((read) => [read.ids, read.attribute]), [[["climate.bath"], "current_temperature"], [["climate.bath"], "hvac_action"]],
     "without a sensor of the room, the line is the heater's own temperature, and the bars come from what it reported doing");
   const now = Date.now();
-  const hour = 36e5;
   const round = new Date(now).setMinutes(0, 0, 0);
-  const seconds = (at) => at / 1000;
-  native(page, { t: "result", id: reads[0].id, ok: true, response: {
+  respond(page, reads[0], {
     "climate.bath": [{ s: "20.5", lu: seconds(now - 20 * hour) }, { s: "21", lu: seconds(now - hour) }],
-  } });
-  native(page, { t: "result", id: reads[1].id, ok: true, response: {
+  });
+  respond(page, reads[1], {
     "climate.bath": [{ s: "idle", lu: seconds(now - 24 * hour) }, { s: "heating", lu: seconds(round - 5 * hour) },
       { s: "idle", lu: seconds(round - 4 * hour) }, { s: "heating", lu: seconds(round - 2 * hour) }, { s: "idle", lu: seconds(round - 1.75 * hour) }],
-  } });
+  });
   await page.tick(20);
 
   const chart = page.$(".info-body .chart[data-bars]");
@@ -419,26 +412,24 @@ test("a heater's chart shows the room's temperature, and behind it as bars how m
 });
 
 test("a past ends with what the entity does now, and a long one is drawn in buckets", async (t) => {
-  const hour = 36e5;
   const pump = { ...entity("switch.pump", "on", { friendly_name: "Pump" }), last_changed: new Date(NOW - hour / 2).toISOString() };
   const hall = entity("sensor.hall", "20", { friendly_name: "Hall", unit_of_measurement: "°C", device_class: "temperature" });
   const page = await board(t, [INFO], { states: { "switch.pump": pump, "sensor.hall": hall } });
-  const seconds = (at) => at / 1000;
 
-  await showInfo(page, { from: "home", ids: ["switch.pump"] });
-  const [pumpRead] = page.sent.filter((message) => message.t === "read" && message.what === "history");
-  native(page, { t: "result", id: pumpRead.id, ok: true, response: {
+  await showInfo(page, ["switch.pump"]);
+  const [pumpRead] = page.reads("history");
+  respond(page, pumpRead, {
     "switch.pump": [{ s: "on", lu: seconds(NOW - 24 * hour) }, { s: "off", lu: seconds(NOW - 23 * hour) }],
-  } });
+  });
   await page.tick(20);
   assert.equal(page.$(".info-body .chart .value").textContent, "1 h 30 min on",
     "the past read ends an hour before; the pump has been on again for half an hour since");
 
-  await showInfo(page, { from: "home", ids: ["sensor.hall"] });
-  const hallRead = page.sent.filter((message) => message.t === "read" && message.what === "history").at(-1);
-  native(page, { t: "result", id: hallRead.id, ok: true, response: {
+  await showInfo(page, ["sensor.hall"]);
+  const hallRead = page.reads("history").at(-1);
+  respond(page, hallRead, {
     "sensor.hall": Array.from({ length: 720 }, (_, i) => ({ s: String(18 + (i % 5)), lu: seconds(NOW - 24 * hour + i * 120000) })),
-  } });
+  });
   await page.tick(20);
   const chart = page.$(".info-body .chart[data-chart='sensor.hall']");
   assert.ok(chart.querySelector(".line").getAttribute("d").split("L").length < 200, "drawn as about 180 averages, not 720 points");
@@ -478,9 +469,9 @@ test("a more-info view restored with the page takes its name from the card that 
       </div></section>`],
     { states: { "sensor.a": sensor("sensor.a"), "sensor.b": sensor("sensor.b"), "sensor.c": sensor("sensor.c") } },
   );
-  await showInfo(page, { from: "home", ids: ["sensor.a", "sensor.b"] });
+  await showInfo(page, ["sensor.a", "sensor.b"]);
   assert.equal(page.$(".info-name").textContent, "Rooms");
-  await showInfo(page, { from: "home", ids: ["sensor.a", "sensor.b", "sensor.c"] });
+  await showInfo(page, ["sensor.a", "sensor.b", "sensor.c"]);
   assert.equal(page.$(".info-name").textContent, "Inside");
   assert.deepEqual(page.errors(), []);
 });
@@ -501,7 +492,7 @@ test("a player's cover loads from Home Assistant, never from an address the play
       },
     },
   );
-  await showInfo(page, { from: "home", ids: ["media_player.guest"] });
+  await showInfo(page, ["media_player.guest"]);
   const cover = (id) => page.$(`.tile[data-entity="${id}"] > .thumb img`)?.getAttribute("src") ?? null;
   assert.equal(cover("media_player.cast"), "/api/media_player_proxy/media_player.cast?token=a&cache=1", "Home Assistant's copy of a cover from the web");
   assert.equal(cover("media_player.tv"), "/api/media_player_proxy/media_player.tv?token=b&cache=2");
@@ -513,24 +504,19 @@ test("a player's cover loads from Home Assistant, never from an address the play
 });
 
 test("a finger on a line chart reads the value and the time under it; a scroll before that reads nothing", async (t) => {
-  const hour = 36e5;
-  const seconds = (at) => at / 1000;
   const hall = entity("sensor.hall", "20", { friendly_name: "Hall", unit_of_measurement: "°C", device_class: "temperature" });
   const page = await board(t, [INFO], { states: { "sensor.hall": hall } });
-  await showInfo(page, { from: "home", ids: ["sensor.hall"] });
-  const read = page.sent.filter((message) => message.t === "read" && message.what === "history").at(-1);
-  native(page, { t: "result", id: read.id, ok: true, response: {
+  await showInfo(page, ["sensor.hall"]);
+  const read = page.reads("history").at(-1);
+  respond(page, read, {
     "sensor.hall": [{ s: "18", lu: seconds(NOW - 24 * hour) }, { s: "22", lu: seconds(NOW - 12 * hour) }, { s: "20", lu: seconds(NOW - 6 * hour) }],
-  } });
+  });
   await page.tick(20);
   const chart = page.$(".info-body .chart[data-chart='sensor.hall']");
-  const drawing = chart.querySelector(":scope > svg");
+  const drawing = laidOut(chart);
   const gradient = drawing.querySelector("linearGradient").id;
   assert.match(gradient, /^malu-fade-\d+$/);
   assert.equal(chart.querySelector(".area").getAttribute("fill"), `url(#${gradient})`, "the area fades in a gradient of its own chart");
-  // jsdom lays nothing out: the chart stands at 20, 100, and its drawing, 300 wide and 96 high, 40 below its top.
-  drawing.getBoundingClientRect = () => ({ left: 20, top: 140, width: 300, height: 96, right: 320, bottom: 236 });
-  chart.getBoundingClientRect = () => ({ left: 20, top: 100, width: 300, height: 220, right: 320, bottom: 320 });
 
   page.finger("pointerdown", drawing, 170, 180);
   await page.tick(100);
@@ -565,8 +551,6 @@ test("a finger on a line chart reads the value and the time under it; a scroll b
 });
 
 test("a chart on a page is a holder the core fills; it reads its past while it shows, again after half an hour, and under a finger", async (t) => {
-  const hour = 36e5;
-  const seconds = (at) => at / 1000;
   const sensor = (id, value) => entity(id, value, { friendly_name: id, unit_of_measurement: "°C", device_class: "temperature" });
   const page = await board(t,
     [`<a href="#home" data-view-link="home">Home</a><a href="#cellar" data-view-link="cellar">Cellar</a>`,
@@ -575,7 +559,7 @@ test("a chart on a page is a holder the core fills; it reads its past while it s
       `<section data-view="cellar"><div id="pump" class="chart" data-chart="switch.pump" data-kind="band"></div></section>`],
     { states: { "sensor.tent": sensor("sensor.tent", "24"), "switch.pump": entity("switch.pump", "on", { friendly_name: "Pump" }) } },
   );
-  const reads = () => page.sent.filter((message) => message.t === "read" && message.what === "history");
+  const reads = () => page.reads("history");
   const chart = page.$("#tent");
   assert.deepEqual([chart.dataset.kind, chart.dataset.format, [...chart.classList]], ["line", "temp", ["chart", "heat"]],
     "a line in the holder's own tint, in the format of its entity's unit");
@@ -583,9 +567,9 @@ test("a chart on a page is a holder the core fills; it reads its past while it s
   assert.equal(page.$("#shed").childElementCount, 0, "a holder whose entity is not there stays empty");
   assert.deepEqual(reads().map((read) => read.ids), [["sensor.tent"]], "only a chart that shows reads its past");
 
-  native(page, { t: "result", id: reads()[0].id, ok: true, response: {
+  respond(page, reads()[0], {
     "sensor.tent": [{ s: "22", lu: seconds(NOW - 20 * hour) }, { s: "25", lu: seconds(NOW - 2 * hour) }],
-  } });
+  });
   await page.tick(20);
   assert.equal(chart.querySelector(".range").textContent, "22° to 25°");
   const drawn = chart.querySelector(".line").getAttribute("d");
@@ -597,9 +581,7 @@ test("a chart on a page is a holder the core fills; it reads its past while it s
   const ends = chart.querySelector(".line").getAttribute("d").match(/[ML][\d.-]+/g).map((step) => Number(step.slice(1)));
   assert.deepEqual([ends[0], Math.max(...ends)], [50, 300], "a reading stamped after now, by a server clock ahead, keeps to the chart's end");
 
-  const drawing = chart.querySelector(":scope > svg");
-  drawing.getBoundingClientRect = () => ({ left: 20, top: 140, width: 300, height: 96, right: 320, bottom: 236 });
-  chart.getBoundingClientRect = () => ({ left: 20, top: 100, width: 300, height: 220, right: 320, bottom: 320 });
+  const drawing = laidOut(chart);
   page.finger("pointerdown", drawing, 100, 180);
   page.finger("pointermove", drawing, 110, 181);
   assert.ok(chart.classList.contains("scrubbing"), "a finger reads it as in a more-info view");
@@ -625,25 +607,22 @@ test("a chart on a page is a holder the core fills; it reads its past while it s
 });
 
 test("the past of an entity is read once for every chart of it, and a more-info view opened again shows it at once", async (t) => {
-  const seconds = (at) => at / 1000;
   const hall = entity("sensor.hall", "20", { friendly_name: "Hall", unit_of_measurement: "°C", device_class: "temperature" });
   const heaters = Object.fromEntries(["a", "b", "c", "d", "e", "f"].map((name) => [`climate.${name}`, entity(`climate.${name}`, "heat", { current_temperature: 20 })]));
   const page = await board(t,
     [INFO, `<section data-view="home"><div class="chart" data-chart="sensor.hall"></div>
       ${Object.keys(heaters).map((id) => `<div class="chart" data-chart="${id}" data-attribute="current_temperature" data-format="temp"></div>`).join("")}</section>`],
     { states: { "sensor.hall": hall, ...heaters } });
-  const reads = () => page.sent.filter((message) => message.what === "history");
+  const reads = () => page.reads("history");
   assert.deepEqual(reads().map(({ ids, attribute }) => [ids, attribute]), [[["sensor.hall"], undefined], ...Object.keys(heaters).map((id) => [[id], "current_temperature"])],
     "each on its own, so that none falls to a limit of the app");
-  for (const { id, ids: [entity] } of reads()) {
-    native(page, { t: "result", id, ok: true, response: { [entity]: [{ s: "18", lu: seconds(NOW - 5 * 36e5) }] } });
-  }
+  for (const read of reads()) respond(page, read, { [read.ids[0]]: [{ s: "18", lu: seconds(NOW - 5 * hour) }] });
   await page.tick(20);
   const ranges = () => [...page.document.querySelectorAll("section .range")].map((range) => range.textContent);
   assert.deepEqual(ranges(), Array(7).fill("18° to 20°"), "every chart says its own range");
 
   for (const time of ["first", "second"]) {
-    await showInfo(page, { from: "home", ids: ["sensor.hall"] });
+    await showInfo(page, ["sensor.hall"]);
     assert.ok(page.$(".info-body .line").getAttribute("d"), `${time} opening`);
   }
   assert.equal(reads().length, 7);
@@ -651,7 +630,6 @@ test("the past of an entity is read once for every chart of it, and a more-info 
 });
 
 test("a chart whose entity Home Assistant keeps no past of says so, and one whose past cannot be read until it can", async (t) => {
-  const hour = 36e5;
   const page = await board(t,
     [`<div id="line" class="chart" data-chart="sensor.hall"></div><div id="band" class="chart" data-chart="switch.pump" data-kind="band"></div>
       <div id="list" class="chart" data-chart="sensor.mode" data-kind="list"></div>`],
@@ -659,8 +637,8 @@ test("a chart whose entity Home Assistant keeps no past of says so, and one whos
       "sensor.hall": entity("sensor.hall", "20", { unit_of_measurement: "°C" }), "switch.pump": entity("switch.pump", "off"), "sensor.mode": entity("sensor.mode", "eco"),
     } });
   const text = (selector) => page.$(selector)?.textContent;
-  const reads = () => page.sent.filter((message) => message.what === "history");
-  for (const { id } of reads()) native(page, { t: "result", id, ok: true, response: {} });
+  const reads = () => page.reads("history");
+  for (const read of reads()) respond(page, read, {});
   await page.tick(20);
   assert.deepEqual([text("#line .range"), text("#band .value"), text("#band .changes"), text("#list .changes")],
     ["No history yet", "–", "No history yet", "No history yet"], "not that it stayed the same all the time");
@@ -672,19 +650,17 @@ test("a chart whose entity Home Assistant keeps no past of says so, and one whos
   await page.tick(20);
   assert.equal(text("#band .range"), "Last 24 h", "a past that was read stays while a new one cannot be");
   const fresh = await board(t, [`<div class="chart" data-chart="switch.pump" data-kind="band"></div>`], { states: { "switch.pump": entity("switch.pump", "off") } });
-  const history = () => fresh.sent.filter((message) => message.what === "history");
+  const history = () => fresh.reads("history");
   native(fresh, { t: "result", id: history()[0].id, ok: false, error: "offline", code: "read" });
   await fresh.tick(20);
   assert.equal(fresh.$(".range").textContent, "History not available");
   await fresh.tick(6e4, 1000);
-  native(fresh, { t: "result", id: history()[1].id, ok: true, response: { "switch.pump": [{ s: "off", lu: (Date.now() - 20 * hour) / 1000 }] } });
+  respond(fresh, history()[1], { "switch.pump": [{ s: "off", lu: (Date.now() - 20 * hour) / 1000 }] });
   await fresh.tick(20);
   assert.deepEqual([fresh.$(".range").textContent, fresh.$(".value").textContent], ["Last 24 h", "Off all the time"]);
 });
 
 test("a band says when it was on in its hours: the last three times, the one that runs since it began, then what it is since", async (t) => {
-  const hour = 36e5;
-  const seconds = (at) => at / 1000;
   const clock = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" });
   const date = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", month: "short" });
   const today = (at) => new Date(at).toDateString() === new Date(NOW).toDateString();
@@ -708,9 +684,7 @@ test("a band says when it was on in its hours: the last three times, the one tha
       { s: "returning", lu: seconds(NOW - 150 * 6e4) }, { s: "docked", lu: seconds(NOW - 140 * 6e4) }],
     "switch.gate": [{ s: "off", lu: seconds(NOW - 24 * hour) }],
   };
-  for (const { id, ids: [entity] } of page.sent.filter((message) => message.what === "history")) {
-    native(page, { t: "result", id, ok: true, response: { [entity]: pasts[entity] } });
-  }
+  for (const read of page.reads("history")) respond(page, read, { [read.ids[0]]: pasts[read.ids[0]] });
   await page.tick(20);
   const words = (id) => page.$(`#${id} .changes`).textContent;
   assert.equal(words("pump"), `On ${from(NOW - 6 * hour, NOW - 5 * hour)} and again since ${stamp(NOW - 2 * hour)}.`);
@@ -741,7 +715,7 @@ test("a speaker's more-info view steers its twin while the twin plays its queue,
       },
     },
   );
-  await showInfo(page, { from: "home", ids: ["media_player.hall"] });
+  await showInfo(page, ["media_player.hall"]);
   const body = page.$(".info-body");
   const steered = (selector) => [...body.querySelectorAll(selector)].map((element) => element.dataset.entity);
   assert.deepEqual(steered(".transport [data-action]"), ["media_player.hall_ma", "media_player.hall_ma", "media_player.hall_ma"],

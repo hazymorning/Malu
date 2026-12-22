@@ -1,6 +1,8 @@
 package io.github.hazymorning.malu.ui.editor
 
+import androidx.annotation.StringRes
 import androidx.compose.ui.text.TextRange
+import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Catalog
 import io.github.hazymorning.malu.ha.EntityIdPattern
@@ -9,10 +11,26 @@ import kotlinx.serialization.json.JsonObject
 
 enum class Severity { ERROR, WARNING }
 
-enum class Issue {
-    PLACEHOLDER_OPEN, PLACEHOLDER_SHAPE, UNKNOWN_ENTITY, UNKNOWN_ATTRIBUTE, ENTITY_SHAPE, ACTION_SHAPE, UNKNOWN_ACTION,
-    PARAMS_JSON, PARAMS_OBJECT, TAG_UNCLOSED, TAG_UNEXPECTED, BRACE_UNCLOSED, BRACE_UNEXPECTED, COMMENT_OPEN,
-    PLACEHOLDER_IN_STYLE, SCRIPT_ERROR, PAGE_PROBLEM,
+enum class Issue(@StringRes val text: Int?) {
+    PLACEHOLDER_OPEN(R.string.lint_placeholder_open),
+    PLACEHOLDER_SHAPE(R.string.lint_placeholder_shape),
+    UNKNOWN_ENTITY(R.string.lint_unknown_entity),
+    UNKNOWN_ATTRIBUTE(R.string.lint_unknown_attribute),
+    ENTITY_SHAPE(R.string.lint_entity_shape),
+    ACTION_SHAPE(R.string.lint_action_shape),
+    UNKNOWN_ACTION(R.string.lint_unknown_action),
+    PARAMS_JSON(R.string.lint_params_json),
+    PARAMS_OBJECT(R.string.lint_params_object),
+    TAG_UNCLOSED(R.string.lint_tag_unclosed),
+    TAG_UNEXPECTED(R.string.lint_tag_unexpected),
+    BRACE_UNCLOSED(R.string.lint_brace_unclosed),
+    BRACE_UNEXPECTED(R.string.lint_brace_unexpected),
+    COMMENT_OPEN(R.string.lint_comment_open),
+    PLACEHOLDER_IN_STYLE(R.string.lint_placeholder_in_style),
+    SCRIPT_ERROR(R.string.problem_script),
+
+    /** Its argument is the whole text. */
+    PAGE_PROBLEM(null),
 }
 
 /** A problem of a draft: lint marks its [range], a script error in the preview names its [line], anything else neither. */
@@ -22,7 +40,20 @@ data class Diagnostic(
     val argument: String = "",
     val range: TextRange? = null,
     val line: Int? = null,
-)
+    /** The attribute that the entity in [argument] lacks. */
+    val attribute: String = "",
+) {
+    fun lineIn(text: String): Int? =
+        line ?: range?.let { range -> (0 until range.start.coerceAtMost(text.length)).count { text[it] == '\n' } + 1 }
+
+    fun rangeIn(text: CharSequence): TextRange? {
+        if (range != null) return TextRange(range.start.coerceAtMost(text.length), range.end.coerceAtMost(text.length))
+        if (line == null) return null
+        var start = 0
+        repeat(line - 1) { start = text.indexAfterOrEnd("\n", start) }
+        return TextRange(start, text.indexOfOrEnd("\n", start))
+    }
+}
 
 class Checked(val text: String, val problems: List<Diagnostic>)
 
@@ -32,6 +63,7 @@ object Lint {
     private val attribute = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*("([^"]*)"|'([^']*)')""")
     private val haEntityCall = Regex("""\bha\.(state|attr|entity|on)\(\s*(["'])([^"']*)\2""")
     private val haActionCall = Regex("""\bha\.call\(\s*(["'])([^"']*)\1""")
+    private val pairs = setOf("{}", "()", "[]")
     private val tag = Regex("""<(/?)([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*?(/?)>""")
 
     /** Comments, an unclosed one running to the end, and style and script elements, whose text is no markup. */
@@ -51,27 +83,16 @@ object Lint {
         placeholders(text, catalog, commented, found)
         for (match in attribute.findAll(text)) {
             if (commented(match.range.first)) continue
-            val name = match.groupValues[1].lowercase()
-            val valueGroup = match.groups[3] ?: match.groups[4] ?: continue
-            val value = valueGroup.value
-            val start = valueGroup.range.first
-            val end = valueGroup.range.last + 1
-            when (name) {
-                "data-entity" -> if (!value.contains("{{")) entity(value.trim(), start, end, catalog, found)
-                "data-action" -> if (!value.contains("{{")) {
-                    val trimmed = value.trim()
-                    when {
-                        !EntityIdPattern.matches(trimmed) -> found += errorAt(start, end, Issue.ACTION_SHAPE, trimmed)
-                        catalog != null && catalog.actions.isNotEmpty() && catalog.action(trimmed) == null ->
-                            found += errorAt(start, end, Issue.UNKNOWN_ACTION, trimmed)
-                    }
-                }
-                "data-params" -> params(value, start, end, found)
+            val (value, at) = match.groups[3] ?: match.groups[4] ?: continue
+            when (match.groupValues[1].lowercase()) {
+                "data-entity" -> if ("{{" !in value) entity(value.trim(), at, catalog, found)
+                "data-action" -> if ("{{" !in value) action(value.trim(), at, catalog, found)
+                "data-params" -> params(value, at, found)
             }
         }
         tags(text, hidden.map { it.groups["text"]?.range ?: it.range }, found)
         val unclosed = comments.lastOrNull()?.takeUnless { it.value.endsWith("-->") }
-        if (unclosed != null) found += errorAt(unclosed.range.first, unclosed.range.first + 4, Issue.COMMENT_OPEN)
+        if (unclosed != null) found += errorAt(unclosed.range.first until unclosed.range.first + 4, Issue.COMMENT_OPEN)
         return found
     }
 
@@ -87,76 +108,66 @@ object Lint {
             val close = text.indexOf("}}", open + 2)
             val nextOpen = text.indexOf("{{", open + 2)
             if (close < 0 || (nextOpen in 0 until close)) {
-                found += errorAt(open, open + 2, Issue.PLACEHOLDER_OPEN)
+                found += errorAt(open until open + 2, Issue.PLACEHOLDER_OPEN)
                 from = open + 2
                 continue
             }
+            from = close + 2
+            val at = open until from
             val inner = text.substring(open + 2, close).trim()
-            val end = close + 2
             if (!expression.matches(inner)) {
-                found += errorAt(open, end, Issue.PLACEHOLDER_SHAPE, inner)
-            } else {
-                val parts = inner.split('.')
-                val id = "${parts[0]}.${parts[1]}"
-                val known = catalog?.takeIf { it.entities.isNotEmpty() }
-                when {
-                    !EntityIdPattern.matches(id) -> found += errorAt(open, end, Issue.ENTITY_SHAPE, id)
-                    known == null -> Unit
-                    known.entity(id) == null -> found += errorAt(open, end, Issue.UNKNOWN_ENTITY, id)
-                    parts.size > 2 && !known.entity(id)!!.attributes.containsKey(parts[2]) ->
-                        found += warningAt(open, end, Issue.UNKNOWN_ATTRIBUTE, "$id|${parts[2]}")
-                }
+                found += errorAt(at, Issue.PLACEHOLDER_SHAPE, inner)
+                continue
             }
-            from = end
+            val parts = inner.split('.')
+            val id = "${parts[0]}.${parts[1]}"
+            entity(id, at, catalog, found)
+            val attributes = catalog?.entity(id)?.attributes
+            if (attributes != null && parts.size > 2 && parts[2] !in attributes) {
+                found += warningAt(at, Issue.UNKNOWN_ATTRIBUTE, id).copy(attribute = parts[2])
+            }
         }
     }
 
-    private fun entity(id: String, start: Int, end: Int, catalog: Catalog?, found: MutableList<Diagnostic>) {
-        when {
-            !EntityIdPattern.matches(id) -> found += errorAt(start, end, Issue.ENTITY_SHAPE, id)
-            catalog != null && catalog.entities.isNotEmpty() && catalog.entity(id) == null ->
-                found += errorAt(start, end, Issue.UNKNOWN_ENTITY, id)
-        }
+    private fun entity(id: String, at: IntRange, catalog: Catalog?, found: MutableList<Diagnostic>) {
+        if (!EntityIdPattern.matches(id)) found += errorAt(at, Issue.ENTITY_SHAPE, id)
+        else if (catalog?.lacksEntity(id) == true) found += errorAt(at, Issue.UNKNOWN_ENTITY, id)
     }
 
-    private fun params(value: String, start: Int, end: Int, found: MutableList<Diagnostic>) {
+    private fun action(id: String, at: IntRange, catalog: Catalog?, found: MutableList<Diagnostic>) {
+        if (!EntityIdPattern.matches(id)) found += errorAt(at, Issue.ACTION_SHAPE, id)
+        else if (catalog?.lacksAction(id) == true) found += errorAt(at, Issue.UNKNOWN_ACTION, id)
+    }
+
+    private fun params(value: String, at: IntRange, found: MutableList<Diagnostic>) {
         if (value.isBlank()) return
         val probe = placeholder.replace(value.replace("\$value", "0"), "0")
         val parsed = try {
             HaJson.parseToJsonElement(probe)
         } catch (e: Exception) {
-            found += errorAt(start, end, Issue.PARAMS_JSON, e.message?.substringBefore('\n').orEmpty())
+            found += errorAt(at, Issue.PARAMS_JSON, e.message?.substringBefore('\n').orEmpty())
             return
         }
-        if (parsed !is JsonObject) found += errorAt(start, end, Issue.PARAMS_OBJECT)
+        if (parsed !is JsonObject) found += errorAt(at, Issue.PARAMS_OBJECT)
     }
 
     private fun tags(text: String, hidden: List<IntRange>, found: MutableList<Diagnostic>) {
         val open = ArrayDeque<Pair<String, Int>>()
+        fun unclosed(tag: Pair<String, Int>) = tag.let { (name, at) -> warningAt(at..at + name.length, Issue.TAG_UNCLOSED, name) }
         for (match in tag.findAll(text)) {
             if (hidden.any { match.range.first in it }) continue
             val name = match.groupValues[2].lowercase()
-            val closing = match.groupValues[1] == "/"
-            val selfClosing = match.groupValues[3] == "/"
-            if (name in Syntax.voidElements || selfClosing) continue
-            if (!closing) {
+            if (name in Syntax.voidElements || match.groupValues[3] == "/") continue
+            if (match.groupValues[1].isEmpty()) {
                 open.addLast(name to match.range.first)
-                continue
+            } else if (open.none { it.first == name }) {
+                found += warningAt(match.range, Issue.TAG_UNEXPECTED, name)
+            } else {
+                while (open.last().first != name) found += unclosed(open.removeLast())
+                open.removeLast()
             }
-            val index = open.indexOfLast { it.first == name }
-            if (index < 0) {
-                found += warningAt(match.range.first, match.range.last + 1, Issue.TAG_UNEXPECTED, name)
-                continue
-            }
-            while (open.size > index + 1) {
-                val (unclosed, at) = open.removeLast()
-                found += warningAt(at, at + unclosed.length + 1, Issue.TAG_UNCLOSED, unclosed)
-            }
-            open.removeLast()
         }
-        for ((unclosed, at) in open) {
-            found += warningAt(at, at + unclosed.length + 1, Issue.TAG_UNCLOSED, unclosed)
-        }
+        open.mapTo(found, ::unclosed)
     }
 
     private fun style(text: String): List<Diagnostic> {
@@ -164,7 +175,7 @@ object Lint {
         braces(text, found, script = false)
         val firstPlaceholder = text.indexOf("{{")
         if (firstPlaceholder >= 0 && text.indexOf("}}", firstPlaceholder) > 0) {
-            found += warningAt(firstPlaceholder, firstPlaceholder + 2, Issue.PLACEHOLDER_IN_STYLE)
+            found += warningAt(firstPlaceholder until firstPlaceholder + 2, Issue.PLACEHOLDER_IN_STYLE)
         }
         return found
     }
@@ -172,25 +183,15 @@ object Lint {
     private fun script(text: String, catalog: Catalog?): List<Diagnostic> {
         val found = mutableListOf<Diagnostic>()
         braces(text, found, script = true)
-        val known = catalog?.takeIf { it.entities.isNotEmpty() }
-        if (known != null) {
-            for (match in haEntityCall.findAll(text)) {
-                val id = match.groupValues[3]
-                if (id == "*" && match.groupValues[1] == "on") continue
-                val group = match.groups[3] ?: continue
-                if (!EntityIdPattern.matches(id) || known.entity(id) == null) {
-                    found += warningAt(group.range.first, group.range.last + 1, Issue.UNKNOWN_ENTITY, id)
-                }
-            }
+        if (catalog == null) return found
+        for (match in haEntityCall.findAll(text)) {
+            val (id, at) = match.groups[3] ?: continue
+            if (id == "*" && match.groupValues[1] == "on") continue
+            if (catalog.lacksEntity(id)) found += warningAt(at, Issue.UNKNOWN_ENTITY, id)
         }
-        if (catalog != null && catalog.actions.isNotEmpty()) {
-            for (match in haActionCall.findAll(text)) {
-                val id = match.groupValues[2]
-                val group = match.groups[2] ?: continue
-                if (catalog.action(id) == null) {
-                    found += errorAt(group.range.first, group.range.last + 1, Issue.UNKNOWN_ACTION, id)
-                }
-            }
+        for (match in haActionCall.findAll(text)) {
+            val (id, at) = match.groups[2] ?: continue
+            if (catalog.lacksAction(id)) found += errorAt(at, Issue.UNKNOWN_ACTION, id)
         }
         return found
     }
@@ -202,7 +203,7 @@ object Lint {
             val quote = Syntax.quoteAt(text, i, script)
             if (quote != null) {
                 if (quote.kind == Quote.Kind.OPEN_COMMENT) {
-                    found += errorAt(i, i + 2, Issue.COMMENT_OPEN)
+                    found += errorAt(i until i + 2, Issue.COMMENT_OPEN)
                     return
                 }
                 i = quote.end
@@ -210,21 +211,15 @@ object Lint {
             }
             when (val c = text[i]) {
                 '{', '(', '[' -> open.addLast(i)
-                '}', ')', ']' -> {
-                    val opener = when (c) {
-                        '}' -> '{'
-                        ')' -> '('
-                        else -> '['
-                    }
-                    if (open.isNotEmpty() && text[open.last()] == opener) open.removeLast() else found += errorAt(i, i + 1, Issue.BRACE_UNEXPECTED, c.toString())
-                }
+                '}', ')', ']' ->
+                    if (open.lastOrNull()?.let { "${text[it]}$c" } in pairs) open.removeLast() else found += errorAt(i..i, Issue.BRACE_UNEXPECTED, c.toString())
             }
             i++
         }
-        for (at in open) found += errorAt(at, at + 1, Issue.BRACE_UNCLOSED, text[at].toString())
+        for (at in open) found += errorAt(at..at, Issue.BRACE_UNCLOSED, text[at].toString())
     }
 
-    private fun errorAt(start: Int, end: Int, issue: Issue, argument: String = "") = Diagnostic(Severity.ERROR, issue, argument, TextRange(start, end))
+    private fun errorAt(at: IntRange, issue: Issue, argument: String = "") = Diagnostic(Severity.ERROR, issue, argument, TextRange(at.first, at.last + 1))
 
-    private fun warningAt(start: Int, end: Int, issue: Issue, argument: String = "") = Diagnostic(Severity.WARNING, issue, argument, TextRange(start, end))
+    private fun warningAt(at: IntRange, issue: Issue, argument: String = "") = errorAt(at, issue, argument).copy(severity = Severity.WARNING)
 }

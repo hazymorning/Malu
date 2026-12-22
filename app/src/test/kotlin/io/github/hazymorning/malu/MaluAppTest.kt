@@ -3,7 +3,6 @@ package io.github.hazymorning.malu
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
-import io.github.hazymorning.malu.ui.signedIn
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

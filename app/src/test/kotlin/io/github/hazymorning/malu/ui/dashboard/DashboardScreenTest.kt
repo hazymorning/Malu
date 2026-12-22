@@ -8,8 +8,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.view.descendants
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.end
+import io.github.hazymorning.malu.signedIn
 import io.github.hazymorning.malu.ui.draw
-import io.github.hazymorning.malu.ui.signedIn
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import io.github.hazymorning.malu.web.WebViewStandIn
 import org.junit.Assert.assertEquals
@@ -32,7 +32,6 @@ class DashboardScreenTest {
     @Test
     fun theStartStaysCoveredUntilThePageIsDrawn() {
         val graph = signedIn(rule.activity.application)
-        rule.waitUntil(WAIT) { graph.ready.value }
         graph.library.add(BlockKind.MODULE, "Lights", "<p>Lights</p>")
         var shown = 0
         rule.setContent {
@@ -44,7 +43,7 @@ class DashboardScreenTest {
             }
         }
         rule.draw()
-        rule.waitUntil(WAIT) { webView()?.url != null }
+        rule.waitUntil(20_000) { webView()?.url != null }
         val page = Shadow.extract<WebViewStandIn>(webView())
         rule.runOnUiThread {
             page.load()
@@ -57,9 +56,5 @@ class DashboardScreenTest {
         rule.waitForIdle()
         assertEquals(1, shown)
         graph.end()
-    }
-
-    private companion object {
-        const val WAIT = 20_000L
     }
 }

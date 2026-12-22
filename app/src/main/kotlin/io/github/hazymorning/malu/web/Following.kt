@@ -22,7 +22,6 @@ class Following(follow: (Set<String>) -> Unit, private val scope: CoroutineScope
         }
     }
 
-    /** Starts with the entities of the state cache, [ids], until the pages have asked for their own. */
     fun resume(ids: Set<String>) {
         if (!cachedIds.compareAndSet(null, ids.filterTo(HashSet()) { EntityIdPattern.matches(it) })) return
         releaseCachedIds(CACHED_LIMIT)
@@ -38,9 +37,9 @@ class Following(follow: (Set<String>) -> Unit, private val scope: CoroutineScope
     }
 
     fun pageUses(key: String, ids: Set<String>, replace: Boolean) {
-        val valid = ids.asSequence().filter { EntityIdPattern.matches(it) }.take(MOST_PER_PAGE).toHashSet()
+        val valid = ids.asSequence().filter { EntityIdPattern.matches(it) }.take(MAX_PER_PAGE).toHashSet()
         pages.update { all ->
-            val next = if (replace) valid else (all[key].orEmpty() + valid).take(MOST_PER_PAGE).toSet()
+            val next = if (replace) valid else (all[key].orEmpty() + valid).take(MAX_PER_PAGE).toSet()
             if (next.isEmpty()) all - key else all + (key to next)
         }
     }
@@ -48,6 +47,6 @@ class Following(follow: (Set<String>) -> Unit, private val scope: CoroutineScope
     private companion object {
         const val CACHED_GRACE = 5_000L
         const val CACHED_LIMIT = 30_000L
-        const val MOST_PER_PAGE = 10_000
+        const val MAX_PER_PAGE = 10_000
     }
 }

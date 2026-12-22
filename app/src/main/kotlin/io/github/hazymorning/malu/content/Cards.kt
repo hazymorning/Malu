@@ -4,16 +4,12 @@ import android.content.Context
 import androidx.annotation.StringRes
 import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.ha.EntityState
-import kotlinx.serialization.json.JsonArray
+import io.github.hazymorning.malu.ha.asInt
+import io.github.hazymorning.malu.ha.texts
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 
-/**
- * The cards of the Malu style, for the example dashboard and the card picker. Names are written into the markup, so
- * that a module reads as it shows.
- */
+/** Names are written into the markup, so that a module reads as it shows. */
 object Cards {
     class Texts(val string: (Int) -> String) {
         constructor(context: Context) : this(context::getString)
@@ -78,7 +74,6 @@ object Cards {
         status = escape(status),
     )
 
-    /** The weather now, by its temperature, with what it is like below; the name of its entity stands in its more-info view. */
     fun weather(entity: EntityState): String = built(
         tag = "button",
         classes = "tile air",
@@ -116,11 +111,10 @@ object Cards {
         """<figure class="camera"${attr("data-entity", entity.entityId)}><img${attr("data-camera", entity.entityId)} alt="">""" +
             """<figcaption class="name">${escape(name)}</figcaption></figure>"""
 
-    fun todo(entity: EntityState): String = """<div class="todo"${attr("data-todo", entity.entityId)} data-most="$MOST_ITEMS"></div>"""
+    fun todo(entity: EntityState): String = """<div class="todo"${attr("data-todo", entity.entityId)} data-most="$MAX_ITEMS"></div>"""
 
     fun grid(tiles: List<String>, look: String = "grid"): String = tiles.joinToString("\n", """<div class="$look">""" + "\n", "\n</div>") { "  $it" }
 
-    /** The first [most] cards; the others wait below them in a fold that the browser opens. */
     fun folded(cards: List<String>, most: Int, texts: Texts, look: String = "grid"): String {
         val first = grid(cards.take(most), look)
         if (cards.size <= most) return first
@@ -156,13 +150,12 @@ object Cards {
         return Regex("""<([a-zA-Z][\w-]*)([^>]*)>""").find(uncommented)
     }
 
-    /** The live value of an entity, or of one of its attributes as in `light.desk:brightness`, in a format of the page. */
+    /** [source] is an entity, or one of its attributes as in `light.desk:brightness`. */
     fun show(source: String, format: String) = "<span${attr("data-show", "$source $format")}></span>"
 
     /** Text from the home, which never becomes markup or a placeholder. */
     fun escape(text: String) = markupFree(text).replace(BRACES, "{\u200B")
 
-    /** An attribute with its value escaped, bare without one; a value with double quotes, such as JSON, goes in single quotes. */
     fun attr(name: String, value: String?): String = when {
         value == null -> " $name"
         '"' in value -> " $name='${escape(value).replace("'", "&#39;")}'"
@@ -171,7 +164,6 @@ object Cards {
 
     private fun markupFree(text: String) = text.replace("\u0000", "\uFFFD").replace("&", "&amp;").replace("<", "&lt;")
 
-    /** One of the style's tones, the same for the same [key] every time. */
     fun tone(key: String): Int = Math.floorMod(key.hashCode(), TONES) + 1
 
     fun EntityState.deviceClass(): String? = attribute("device_class")
@@ -180,24 +172,19 @@ object Cards {
 
     fun EntityState.groups(): Boolean = features() and GROUPING != 0
 
-    /** The source a player lists for Bluetooth, if it has one. */
-    fun EntityState.bluetooth(): String? = strings("source_list").firstOrNull { it.contains("bluetooth", ignoreCase = true) }
+    fun EntityState.bluetooth(): String? = attributes.texts("source_list").firstOrNull { it.contains("bluetooth", ignoreCase = true) }
 
     /** An air purifier runs all day and says nothing about whether a room is in use. */
     fun EntityState.isPurifier(): Boolean = PURIFIER.containsMatchIn("$entityId $friendlyName ${attribute("icon").orEmpty()}")
 
     fun EntityState.isBattery(): Boolean = domain == "sensor" && deviceClass() == "battery"
 
-    /** The entities a group switches along. */
-    fun EntityState.members(): List<String> = strings("entity_id")
+    fun EntityState.members(): List<String> = attributes.texts("entity_id")
 
     /** A light whose color modes are not known yet is taken to dim. */
-    private fun EntityState.dims(): Boolean = strings("supported_color_modes").let { modes -> modes.isEmpty() || modes.any { it != "onoff" } }
+    private fun EntityState.dims(): Boolean = attributes.texts("supported_color_modes").let { modes -> modes.isEmpty() || modes.any { it != "onoff" } }
 
-    private fun EntityState.features(): Int = (attributes["supported_features"] as? JsonPrimitive)?.intOrNull ?: 0
-
-    private fun EntityState.strings(name: String): List<String> =
-        (attributes[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+    private fun EntityState.features(): Int = attributes["supported_features"].asInt() ?: 0
 
     /** Only what merely switches toggles with a tap; everything else opens its more-info view. */
     private fun actionOf(entity: EntityState): String? =
@@ -293,7 +280,7 @@ object Cards {
     val OPENINGS = setOf("door", "window", "opening", "garage_door")
     private const val VOLUME_SET = 4
     private const val GROUPING = 524288
-    private const val MOST_ITEMS = 8
+    private const val MAX_ITEMS = 8
     private const val SCENES_AT_A_GLANCE = 3
     private const val TONES = 6
     private const val FILL = """<span class="fill"></span>"""

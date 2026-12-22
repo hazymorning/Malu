@@ -1,10 +1,10 @@
 package io.github.hazymorning.malu.content
 
-import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.w3c.dom.Element
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 /** PRIVACY.md is the notice the app shows, word for word, in English; the app shows it in German as well. */
 class PrivacyNoticeTest {

@@ -19,12 +19,11 @@ import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** The login at Home Assistant: which address it goes to, how it is renewed, and how it ends. */
 class Login(
     http: Lazy<OkHttpClient>,
     private val tokens: TokenStore,
     private val servers: ServerStore,
-    private val routing: () -> HomeRouting,
+    private val addresses: ServerAddresses,
 ) : Credentials {
     /** What carries the login goes to the address it was meant for and nowhere else. */
     val client = lazy { http.value.newBuilder().followRedirects(false).followSslRedirects(false).addInterceptor(::upgradeOnly).build() }
@@ -38,7 +37,7 @@ class Login(
         if (!refresh && current.expiresAt - System.currentTimeMillis() > TOKEN_MARGIN) return current.accessToken
         val targets = targets(base, servers.server.value ?: throw AuthRejectedException("signed out"))
         // Only a new login helps where an http address refused this one and no https address is left.
-        if (targets.isEmpty() && routing().refused(base)) throw AuthRejectedException("refused")
+        if (targets.isEmpty() && base in addresses.skipped.value) throw AuthRejectedException("refused")
         var failure: Exception = IOException("no address")
         for ((target, via) in targets) {
             try {
@@ -53,10 +52,9 @@ class Login(
     }
 
     override fun refused(base: HttpUrl) {
-        if (!base.isHttps) routing().refusedOverHttp(base)
+        if (!base.isHttps) addresses.skip(base)
     }
 
-    /** Ends the login that [base] gave: the phone forgets it, and the server too if it can be reached. */
     suspend fun end(base: HttpUrl?) = withContext(Dispatchers.IO) {
         // A login the Keystore cannot open now is not revoked; signing out goes on all the same.
         val stored = runCatching { tokens.load() }.getOrNull()
@@ -77,9 +75,8 @@ class Login(
         tokens.clear()
     }
 
-    /** Where the login that [base] gave may be renewed or revoked from here: https first, at home only for a moment. */
     private fun targets(base: HttpUrl, server: Server): List<Pair<HttpUrl, HaAuth>> {
-        val bases = routing().refreshBases(base, server)
+        val bases = addresses.refreshBases(base, server)
         val fallback = bases.any { !it.isHttps }
         return bases.map { it to if (fallback && it.isHttps) quickAuth else auth }
     }

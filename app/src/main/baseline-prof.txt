@@ -15,8 +15,12 @@ HSPLio/github/hazymorning/malu/ui/*->**(**)**
 Lio/github/hazymorning/malu/ui/dashboard/**;
 HSPLio/github/hazymorning/malu/ui/dashboard/**->**(**)**
 HPLio/github/hazymorning/malu/ui/editor/**->**(**)**
+Lio/github/hazymorning/malu/ui/navigation/**;
+HSPLio/github/hazymorning/malu/ui/navigation/**->**(**)**
 Lio/github/hazymorning/malu/ui/theme/**;
 HSPLio/github/hazymorning/malu/ui/theme/**->**(**)**
+Lio/github/hazymorning/malu/util/**;
+HSPLio/github/hazymorning/malu/util/**->**(**)**
 Lio/github/hazymorning/malu/web/**;
 HSPLio/github/hazymorning/malu/web/**->**(**)**
 Lkotlinx/serialization/**;

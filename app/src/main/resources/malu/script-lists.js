@@ -127,10 +127,11 @@
     const turn = ++list.reads;
     ha.call("todo.get_items", {}, { entity_id: id }).then((answer) => {
       list.items = itemsOf(answer?.[id]?.items);
-      localStorage.setItem(LISTS, JSON.stringify(Object.assign(lists, { [id]: list.items })));
       recovered(`todo ${id}`);
       list.seen = turn;
       settleTodo(id);
+      // Last, as a full storage takes no more.
+      localStorage.setItem(LISTS, JSON.stringify(Object.assign(lists, { [id]: list.items })));
     }, () => {
       list.at = -Infinity;
       failed(`todo ${id}`);

@@ -31,8 +31,8 @@ class HardcodedTextDetectorTest {
         package io.github.hazymorning.malu.ui
 
         class Toaster {
+            fun say(text: Int, vararg values: Any, undo: (() -> Unit)? = null) {}
             fun say(text: String, undo: (() -> Unit)? = null) {}
-            fun say(text: String, action: String, onAction: () -> Unit) {}
             fun problem(text: String) {}
         }
         """,
@@ -112,12 +112,11 @@ class HardcodedTextDetectorTest {
             import io.github.hazymorning.malu.ui.Toaster
 
             fun saved(toaster: Toaster, onUndo: () -> Unit) {
-                toaster.say("Saved")
-                toaster.say(stringResource(1), "Undo", onUndo)
+                toaster.say("Saved", onUndo)
                 toaster.problem("Something went wrong")
             }
             """,
-        ).expectErrorCount(3)
+        ).expectErrorCount(2)
     }
 
     @Test
@@ -129,8 +128,8 @@ class HardcodedTextDetectorTest {
             import io.github.hazymorning.malu.ui.Toaster
 
             fun saved(toaster: Toaster, onUndo: () -> Unit) {
+                toaster.say(1, "light.desk", undo = onUndo)
                 toaster.say(stringResource(1), undo = onUndo)
-                toaster.say(stringResource(1), stringResource(2), onUndo)
                 toaster.problem(stringResource(3))
             }
             """,

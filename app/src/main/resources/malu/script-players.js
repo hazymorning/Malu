@@ -121,7 +121,6 @@
     return word(shown.state);
   };
 
-  // A slider between minus and plus.
   const stepKey = (direction) => `<button class="step-key" data-step="${direction}"`
     + ` aria-label="${esc(direction < 0 ? T.quieter : T.louder)}">${svg(direction < 0 ? "minus" : "plus")}</button>`;
   const levelRow = (options) => `<div class="level-row">${stepKey(-1)}${tileMarkup({ ...options, wide: true })}${stepKey(1)}</div>`;

@@ -1,7 +1,10 @@
 package io.github.hazymorning.malu.ha
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -11,6 +14,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -21,23 +25,18 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
 
-/** Home Assistant as far as the app speaks with it: its login, and its websocket with two lights. */
 internal class FakeHomeAssistant(certificate: HeldCertificate? = null) : Closeable {
     private val states = mapOf("light.kitchen" to "on", "light.hall" to "off")
     private val server = MockWebServer()
 
-    /** The access tokens it takes; each login and each renewal adds one. */
     val valid = CopyOnWriteArraySet(setOf("valid"))
 
-    /** How long an access token lasts, in seconds. */
     @Volatile var lasts = 1800
 
-    /** The forms sent to its login, and the types of the messages to its websocket, in the order they came. */
     val forms = CopyOnWriteArrayList<String>()
     val messages = CopyOnWriteArrayList<String>()
     val subscriptions = CopyOnWriteArrayList<List<String>>()
 
-    /** How many sockets logged in. */
     val logins = MutableStateFlow(0)
 
     /** What it does at a path or with a type of message in place of the usual answer. */
@@ -98,10 +97,17 @@ internal class FakeHomeAssistant(certificate: HeldCertificate? = null) : Closeab
 
     val base: HttpUrl = server.url("/")
 
+    fun connection(
+        scope: CoroutineScope,
+        entities: EntityStore = EntityStore(),
+        credentials: Credentials = Credentials { _, _ -> "valid" },
+    ) = HaConnection(lazyOf(OkHttpClient()), scope, { listOf(base) }, credentials, entities)
+
     override fun close() = server.close()
 }
 
-/** Answers [message] with [result]. */
+internal suspend fun HaConnection.connected() = withTimeout(10_000) { status.first { it is ConnectionStatus.Connected } }
+
 internal fun WebSocket.answer(message: JsonObject, result: String) {
     send("""{"id":${message["id"]},"type":"result","success":true,"result":$result}""")
 }

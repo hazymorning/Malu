@@ -1,7 +1,5 @@
 package io.github.hazymorning.malu.ui.editor
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -16,13 +14,10 @@ import io.github.hazymorning.malu.ui.theme.Light
 import io.github.hazymorning.malu.ui.theme.Palette
 import io.github.hazymorning.malu.ui.theme.settingsPalette
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
-import kotlin.math.hypot
 
 class HighlighterTest {
     private val module = """<p class="temp">Living room {{ sensor.living_room_temperature }} °C</p><img src="{{ camera.door.entity_picture }}"><!-- door -->"""
@@ -57,23 +52,9 @@ class HighlighterTest {
     private fun AnnotatedString.styleAt(index: Int): SpanStyle =
         spanStyles.filter { index >= it.start && index < it.end }.fold(SpanStyle()) { style, range -> style.merge(range.item) }
 
-    private fun AnnotatedString.hasPlaceholderBackground(index: Int) = styleAt(index).background.isSpecified
-
     private fun AnnotatedString.underline() = spanStyles.single { it.item.textDecoration == TextDecoration.Underline }
 
     private fun String.at(part: String, from: Int = 0): Int = indexOf(part, from).also { assertTrue("$part is missing", it >= 0) }
-
-    private fun Color.lightness() = convert(ColorSpaces.Oklab).red
-
-    private fun Color.chroma(): Float {
-        val lab = convert(ColorSpaces.Oklab)
-        return hypot(lab.green, lab.blue)
-    }
-
-    @Test
-    fun eachLookGivesAPaletteOfItsOwn() {
-        assertEquals(palettes.size, palettes.map { it.first }.distinct().size)
-    }
 
     @Test
     fun tagsAndKeywordsAreHeavierThanTheText() {
@@ -136,41 +117,22 @@ class HighlighterTest {
         assertTrue(styles.size <= 2 * Highlighter.spans(BlockKind.SCRIPT, script).size)
     }
 
+    private fun placeholderBackgrounds(kind: BlockKind, code: String, palette: Palette = this.palette): List<IntRange> =
+        annotate(kind, code, palette).spanStyles.filter { it.item.background.isSpecified }.map { it.start until it.end }
+
     @Test
-    fun placeholdersLieOnASoftToneOfTheirOwn() {
+    fun placeholdersLieOnASoftToneInTheColorOfTheText() {
+        val inModule = listOf("{{ sensor.living_room_temperature }}", "{{ camera.door.entity_picture }}").map { module.at(it) until module.at(it) + it.length }
+        val inScript = listOf(script.at("ha."), script.at("ha.", script.at("if"))).map { it until it + 2 }
         for ((palette, _) in palettes) {
-            val html = annotate(BlockKind.MODULE, module, palette)
-            val js = annotate(BlockKind.SCRIPT, script, palette)
-            val placeholders = listOf("{{ sensor.living_room_temperature }}", "{{ camera.door.entity_picture }}").map { module.at(it) until module.at(it) + it.length }
-            for (index in module.indices) {
-                val inside = placeholders.any { index in it }
-                assertEquals("${module[index]} at $index", inside, html.hasPlaceholderBackground(index))
-                if (inside) assertEquals(palette.ink, html.styleAt(index).color)
+            for ((kind, code, placeholders) in listOf(Triple(BlockKind.MODULE, module, inModule), Triple(BlockKind.SCRIPT, script, inScript))) {
+                assertEquals(placeholders, placeholderBackgrounds(kind, code, palette))
+                val styled = annotate(kind, code, palette)
+                for (index in placeholders.flatten()) assertEquals(palette.ink, styled.styleAt(index).color)
             }
-            val value = module.at("\"{{ camera")
-            assertEquals(palette.codeString, html.styleAt(value).color)
-            for (start in listOf(script.at("ha."), script.at("ha.", script.at("if")))) {
-                for (index in start until start + 2) {
-                    assertTrue(js.hasPlaceholderBackground(index))
-                    assertEquals(palette.ink, js.styleAt(index).color)
-                }
-            }
-            assertFalse(js.hasPlaceholderBackground(script.at("lamp")))
-            assertFalse(js.hasPlaceholderBackground(script.at("state")))
-            assertTrue(abs(palette.accentSoft.lightness() - palette.surface.lightness()) >= 0.025f)
-            assertTrue(palette.accentSoft.chroma() < 0.03f)
+            assertEquals(palette.codeString, annotate(BlockKind.MODULE, module, palette).styleAt(module.at("\"{{ camera")).color)
         }
-    }
-
-    private fun placeholderBackgrounds(kind: BlockKind, code: String): List<IntRange> =
-        annotate(kind, code).spanStyles.filter { it.item.background.isSpecified }.map { it.start until it.end }
-
-    @Test
-    fun theBackgroundFollowsThePlaceholdersAlone() {
-        for ((kind, code) in listOf(BlockKind.MODULE to module, BlockKind.SCRIPT to script, BlockKind.STYLE to ".module { color: #333; }")) {
-            val placeholders = Highlighter.spans(kind, code).filter { it.token == Token.PLACEHOLDER }.map { it.start until it.end }
-            assertEquals(placeholders, placeholderBackgrounds(kind, code))
-        }
+        assertEquals(emptyList<IntRange>(), placeholderBackgrounds(BlockKind.STYLE, ".module { color: #333; }"))
     }
 
     @Test

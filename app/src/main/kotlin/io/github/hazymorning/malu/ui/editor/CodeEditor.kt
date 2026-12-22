@@ -15,7 +15,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
-/** Shows [field], its code colored off the main thread and underlined where [checked] found problems. */
 @Composable
 fun CodeEditor(field: CodeField, kind: BlockKind, checked: Checked, placeholder: String, modifier: Modifier = Modifier) {
     val palette = MaluTheme.palette
@@ -38,7 +37,7 @@ fun CodeEditor(field: CodeField, kind: BlockKind, checked: Checked, placeholder:
 
 /** Tab types two spaces, and a new line starts at the indent of the last one, a step deeper after an opening bracket or tag. */
 internal object CodeInput {
-    /** What goes into [text] at [at] for the key [typed], or null where that is the key itself. Pasted text stays as it came. */
+    /** Pasted text stays as it came. */
     fun typed(typed: CharSequence, text: CharSequence, at: Int): String? = when {
         typed.contentEquals("\t") -> INDENT
         typed.contentEquals("\n") -> "\n" + indentAfter(text, at)

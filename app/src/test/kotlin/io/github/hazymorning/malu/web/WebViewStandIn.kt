@@ -20,10 +20,7 @@ import org.robolectric.shadows.ShadowWebView
 import java.lang.reflect.InvocationHandler
 import java.util.concurrent.Callable
 
-/**
- * Robolectric's WebView with the engine's half of the bridge between page and app. A test speaks for the page: it asks for
- * an address with [request], sends the app a message with [say] and finds in [heard] what the app told the page.
- */
+/** Robolectric's WebView with the engine's half of the bridge between page and app: a test speaks for the page. */
 @Implements(WebView::class)
 class WebViewStandIn : ShadowWebView() {
     @RealObject private lateinit var view: WebView
@@ -31,7 +28,6 @@ class WebViewStandIn : ShadowWebView() {
     private var load = 0
     val heard = mutableListOf<JsonObject>()
 
-    /** The app's answer to a renderer that hangs, or that is gone. */
     var renderer: WebViewRenderProcessClient? = null
         private set
 
@@ -40,7 +36,6 @@ class WebViewStandIn : ShadowWebView() {
         renderer = client
     }
 
-    /** Says that the page is drawn, which the app asks for once a page is ready. */
     var drawn: (() -> Unit)? = null
         private set
 
@@ -55,7 +50,6 @@ class WebViewStandIn : ShadowWebView() {
         override fun rendererPriorityAtExit() = WebView.RENDERER_PRIORITY_IMPORTANT
     })
 
-    /** Loads the page as the engine does once the app asked for that, and gives its HTML. */
     fun load(address: String = "${PageBuilder.ORIGIN}/"): String {
         val html = request(address, mainFrame = true)!!.data.reader().readText()
         load = Regex("""name="malu-load" content="(\d+)"""").find(html)!!.groupValues[1].toInt()
@@ -73,13 +67,11 @@ class WebViewStandIn : ShadowWebView() {
             override fun getRequestHeaders() = headers
         })
 
-    /** Sends the app a message of the type [t] from the page it loaded last, with [more] as the page writes it in JSON. */
     fun say(t: String, more: String = "") {
         val text = """{"t":"$t","load":$load${if (more.isEmpty()) "" else ",$more"}}"""
         listener.onPostMessage(view, answers("getData" to { text }, "getPorts" to { emptyArray<InvocationHandler>() }), PageBuilder.ORIGIN.toUri(), true, page)
     }
 
-    /** Each page a WebView loads has its own way of hearing the app. */
     private fun newPage(): InvocationHandler {
         var peer: Any? = null
         return answers(

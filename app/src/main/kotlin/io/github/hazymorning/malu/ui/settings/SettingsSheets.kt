@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,7 +41,7 @@ internal fun ThemeSheet(graph: AppGraph, onDismiss: () -> Unit) {
         title = stringResource(R.string.settings_theme),
         options = ThemeChoice.entries.map { it to stringResource(it.label) },
         selected = settings.theme,
-        onChoose = { choice -> activity?.let { Appearance.setTheme(it, graph, choice) } },
+        onChoose = { choice -> activity?.let { Appearance.setTheme(it, graph.settings, choice) } },
         onDismiss = onDismiss,
     )
 }
@@ -56,12 +55,11 @@ internal fun LanguageSheet(graph: AppGraph, onDismiss: () -> Unit) {
         title = stringResource(R.string.settings_language),
         options = LANGUAGES.map { it to stringResource(it.label) },
         selected = remember(settings) { Appearance.language(context, settings) },
-        onChoose = { choice -> activity?.let { Appearance.setLanguage(it, graph, choice) } },
+        onChoose = { choice -> activity?.let { Appearance.setLanguage(it, graph.settings, choice) } },
         onDismiss = onDismiss,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun UpdatesSheet(graph: AppGraph, onDismiss: () -> Unit) {
     val updates = graph.updates
@@ -114,9 +112,16 @@ internal val UpdateState.busy: Boolean
 
 private const val PERCENT = 100
 
-internal val LANGUAGES = listOf(LanguageChoice.SYSTEM, LanguageChoice.GERMAN, LanguageChoice.ENGLISH)
+internal val ThemeChoice.label: Int
+    get() = when (this) {
+        ThemeChoice.SYSTEM -> R.string.choice_system
+        ThemeChoice.LIGHT -> R.string.choice_light
+        ThemeChoice.DARK -> R.string.choice_dark
+    }
 
-val LanguageChoice.label: Int
+private val LANGUAGES = listOf(LanguageChoice.SYSTEM, LanguageChoice.GERMAN, LanguageChoice.ENGLISH)
+
+internal val LanguageChoice.label: Int
     get() = when (this) {
         LanguageChoice.SYSTEM -> R.string.choice_system
         LanguageChoice.GERMAN -> R.string.language_german

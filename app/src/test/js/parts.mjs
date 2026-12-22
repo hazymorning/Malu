@@ -139,11 +139,28 @@ function engine(window) {
 }
 
 export const NOW = Date.UTC(2026, 11, 15, 9, 30);
+
+export const INFO = `<a href="#home" data-view-link="home">Home</a>
+  <section class="info" data-view="info"><a href="#info" data-view-link="info" hidden></a>
+    <header class="greeting"><p class="info-where"></p><h1 class="info-name"></h1></header><div class="info-body"></div>
+  </section>`;
+
+export async function showInfo(page, ids, kept = {}) {
+  if (page.window.location.hash === "#info") {
+    page.window.location.hash = "#home";
+    await page.tick(40);
+  }
+  page.window.sessionStorage.setItem("malu.info", JSON.stringify({ from: "home", ids, ...kept }));
+  page.window.location.hash = "#info";
+  await page.tick(40);
+}
+
+export const calls = (page) => page.calls().map(({ action, data, target }) => [action, data, target?.entity_id]);
 export const flush = () => new Promise((resolve) => setImmediate(resolve));
 const clocked = new WeakSet();
 
-// A dashboard with the parts loaded where the app loads them: after the start view's modules, before the page appears. Its
-// clock stands still until the test moves it; tick moves it in frames, so that frames and timers come in their order.
+// As the app loads them, the parts come after the start view's modules and before the page appears. The clock stands
+// still until the test moves it; tick moves it in frames, so that frames and timers come in their order.
 export async function board(t, modules, { parts = [style], now = NOW, ...options } = {}) {
   if (!clocked.has(t)) t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now });
   clocked.add(t);
@@ -165,13 +182,13 @@ export async function board(t, modules, { parts = [style], now = NOW, ...options
       await flush();
     }
   };
-  for (let frames = 0; frames < 50 && !loaded.sent.some((message) => message.t === "ready"); frames++) await tick(16);
+  for (let frames = 0; frames < 50 && !loaded.told("ready").length; frames++) await tick(16);
   await tick(64);
   return {
     ...loaded,
     tick,
     scrolls,
-    errors: () => loaded.sent.filter((message) => message.t === "error"),
+    errors: () => loaded.told("error"),
     finger: (type, target, x, y = 100, more = {}) => target.dispatchEvent(new loaded.window.PointerEvent(type, {
       bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0, clientX: x, clientY: y, ...more,
     })),

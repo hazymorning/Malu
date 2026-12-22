@@ -1,7 +1,6 @@
 package io.github.hazymorning.malu
 
 import android.app.Application
-import android.os.Looper
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -12,8 +11,6 @@ import io.github.hazymorning.malu.data.TokenStore
 import io.github.hazymorning.malu.ha.ConnectionStatus
 import io.github.hazymorning.malu.ha.FakeHomeAssistant
 import io.github.hazymorning.malu.ha.NetworkFingerprint
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import mockwebserver3.MockResponse
 import okhttp3.tls.HeldCertificate
@@ -25,7 +22,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
 import java.io.File
@@ -33,9 +29,9 @@ import java.net.ServerSocket
 import java.nio.channels.SocketChannel
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** The app without its screens, from the first login on, against a home that answers over https. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class AppGraphTest {
@@ -56,22 +52,22 @@ class AppGraphTest {
     private fun signIn() {
         graph.trust.accept(home.base, certificate.certificate)
         graph.scope.launch { graph.signIn(home.base, "code") }
-        until("the connection") { graph.connection.status.value is ConnectionStatus.Connected }
+        waitUntil("the connection") { graph.connection.status.value is ConnectionStatus.Connected }
     }
 
     @Test
     fun signingInConnectsAndSigningOutForgetsTheHome() {
         signIn()
         assertTrue(graph.signedIn.value)
-        until("the files") { File(local, ServerStore.FILE).exists() && File(local, "catalog.json").exists() }
+        waitUntil("the files") { File(local, ServerStore.FILE).exists() && File(local, "catalog.json").exists() }
         assertTrue(File(local, TokenStore.FILE).exists())
 
         val out = graph.scope.launch { graph.signOut() }
-        until("the sign-out") { out.isCompleted }
+        waitUntil("the sign-out") { out.isCompleted }
         assertFalse(graph.signedIn.value)
         assertEquals(ConnectionStatus.Idle, graph.connection.status.value)
         assertTrue("the server forgets the login: ${home.forms}", home.forms.last().startsWith("token="))
-        until("the files to go") { local.list().orEmpty().none { it in setOf(ServerStore.FILE, TokenStore.FILE, "catalog.json", "states.json") } }
+        waitUntil("the files to go") { local.list().orEmpty().none { it in setOf(ServerStore.FILE, TokenStore.FILE, "catalog.json", "states.json") } }
     }
 
     @Test
@@ -84,11 +80,11 @@ class AppGraphTest {
             goOn.await()
         }
         val screen = graph.scope.launch { graph.signIn(home.base, "code") }
-        until("the login to be stored") { storing.count == 0L }
+        waitUntil("the login to be stored") { storing.count == 0L }
         screen.cancel()
         goOn.countDown()
-        until("the sign-in") { graph.signedIn.value }
-        until("the connection") { graph.connection.status.value is ConnectionStatus.Connected }
+        waitUntil("the sign-in") { graph.signedIn.value }
+        waitUntil("the connection") { graph.connection.status.value is ConnectionStatus.Connected }
     }
 
     @Test
@@ -102,11 +98,27 @@ class AppGraphTest {
             MockResponse()
         }
         val screen = graph.scope.launch { graph.signOut() }
-        until("the server to hear of it") { asked.count == 0L }
+        waitUntil("the server to hear of it") { asked.count == 0L }
         screen.cancel()
         goOn.countDown()
-        until("the sign-out") { !graph.signedIn.value }
+        waitUntil("the sign-out") { !graph.signedIn.value }
         assertFalse(File(local, TokenStore.FILE).exists())
+    }
+
+    @Test
+    fun aSignOutDoesNotWaitForAServerThatStallsInTheMiddleOfAnAnswer() {
+        signIn()
+        home.valid.clear()
+        home.at["/auth/token"] = { MockResponse.Builder().body("{}").bodyDelay(15, TimeUnit.SECONDS).build() }
+        graph.connection.retry(closeSession = true)
+        waitUntil("the login to be renewed") { home.forms.last().startsWith("grant_type=refresh_token") }
+        // The head of the answer comes at once.
+        Thread.sleep(500)
+        val start = System.nanoTime()
+        val out = graph.scope.launch { graph.signOut() }
+        waitUntil("the sign-out") { out.isCompleted }
+        val waited = (System.nanoTime() - start) / 1_000_000
+        assertTrue("$waited ms", waited < 10_000)
     }
 
     @Test
@@ -115,11 +127,12 @@ class AppGraphTest {
         keystore.asked = { error("Keystore operation failed") }
         var failure: Throwable? = null
         val signIn = graph.scope.launch { failure = runCatching { graph.signIn(home.base, "code") }.exceptionOrNull() }
-        until("the sign-in") { signIn.isCompleted }
+        waitUntil("the sign-in") { signIn.isCompleted }
         assertEquals("Keystore operation failed", failure?.message)
         assertFalse(graph.signedIn.value)
         assertEquals(ConnectionStatus.Idle, graph.connection.status.value)
     }
+
     @Test
     fun afterTheMinuteAwayTheConnectionStartsAnewAlsoWhenThePhoneSleptThroughIt() {
         signIn()
@@ -133,7 +146,7 @@ class AppGraphTest {
         away(Duration.ofSeconds(30))
         assertTrue(graph.connection.status.value is ConnectionStatus.Connected)
         away(Duration.ofMinutes(5))
-        until("a new connection") { home.logins.value == 2 }
+        waitUntil("a new connection") { home.logins.value == 2 }
     }
 
     @Test
@@ -151,12 +164,12 @@ class AppGraphTest {
             silent().use { outside ->
                 graph.routing.onNetwork(NetworkFingerprint.Network("home", NetworkFingerprint.Kind.WIFI, router = true))
                 graph.scope.launch { graph.signIn(local.base, "code") }
-                until("the connection") { local.logins.value == 1 }
+                waitUntil("the connection") { local.logins.value == 1 }
                 graph.servers.update { it?.copy(externalUrl = "https://localhost:${outside.localPort}/", addressesSet = true) }
                 local.valid.clear()
                 val start = System.nanoTime()
                 graph.connection.retry(closeSession = true)
-                until("the renewed login") { local.logins.value == 2 }
+                waitUntil("the renewed login") { local.logins.value == 2 }
                 val waited = (System.nanoTime() - start) / 1_000_000
                 assertTrue("$waited ms", waited in 400 until 2_000)
             }
@@ -167,20 +180,4 @@ class AppGraphTest {
     private fun silent() = ServerSocket(0, 1).also { full ->
         repeat(4) { SocketChannel.open().apply { configureBlocking(false) }.connect(full.localSocketAddress) }
     }
-}
-
-/** Waits for [done] while the main thread goes on. */
-private fun until(what: String, done: () -> Boolean) {
-    val end = System.nanoTime() + 20_000_000_000
-    while (!done()) {
-        shadowOf(Looper.getMainLooper()).idle()
-        check(System.nanoTime() < end) { "waited for $what" }
-        Thread.sleep(5)
-    }
-}
-
-/** Ends all the app does, and waits for it, so that nothing of it reaches into the next test. */
-internal fun AppGraph.end() {
-    scope.cancel()
-    until("the end of the app") { scope.coroutineContext.job.isCompleted }
 }
