@@ -47,7 +47,7 @@ data class Backup(
 )
 
 sealed interface Imported {
-    /** A backup; one made before 0.2.3 names neither [font] nor [favorites]. */
+    /** A backup; one made before 0.3 names neither [font] nor [favorites]. */
     data class Everything(
         val blocks: List<Block>,
         val fonts: List<BackupFont> = emptyList(),
@@ -71,7 +71,7 @@ object Transfer {
     /** Earlier releases take no backup of this one, as they lack the parts of the Malu style and what those ask of the app. */
     const val FORMAT = "malu-backup-2"
 
-    /** What the releases before 0.2.3 write. */
+    /** What the releases before 0.3 write. */
     internal const val EARLIER_FORMAT = "malu-backup"
     const val BACKUP_MIME = "application/json"
     private const val MAX_SIZE = 64L * 1024 * 1024

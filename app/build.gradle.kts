@@ -16,8 +16,8 @@ android {
         minSdk = 29
         // From 37 on, Android 17 lets the app into the home's own network only with a permission it does not ask for yet.
         targetSdk = 36
-        versionName = "0.2.3"
-        // It follows the name, 2003 for 0.2.3, as Android takes only a higher number for an update.
+        versionName = "0.3.0"
+        // It follows the name, 3000 for 0.3.0, as Android takes only a higher number for an update.
         versionCode = versionName!!.split('.').fold(0) { code, part -> code * 1_000 + part.toInt() }
     }
 

@@ -188,7 +188,7 @@
 
   // Until the user chooses favorites, those in the module's data-favorites apply. On the start page the first HOME show.
   const HOME = 6;
-  // Until 0.2.3 the page kept them itself, out of reach of a backup.
+  // Until 0.3 the page kept them itself, out of reach of a backup.
   const KEY = "malu.favorites";
   const before = readJSON(localStorage, KEY, Array.isArray);
   if (before) {
