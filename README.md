@@ -1,12 +1,11 @@
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark-muted.svg"><img src="docs/assets/logo-light.svg" width="200" alt="Malu"></picture>
 
-Malu is a free, open-source Android app that takes a slightly different approach to Home Assistant dashboards.
+Malu is an Android app for Home Assistant dashboards. The idea is that a dashboard should feel like an actual app and load in less than a second. It's open source and (of course) free, with no paid extras.
 
 <a href="https://github.com/hazymorning/Malu/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-dark-aubergine.svg"><img src="docs/assets/download-light.svg" width="236" alt="Download for Android"></picture></a><br>
 <sub>Only needed for the [installation](#installation).</sub>
 
 <br>
-
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens-dark.webp">
@@ -14,13 +13,14 @@ Malu is a free, open-source Android app that takes a slightly different approach
   </picture>
 </p>
 
-The dashboard in the picture builds itself from your areas and devices and shows one of the endless ways to build one.
 
 ## But... Why?
 
-Cards and the companion app work well if you take them as they are, but as soon as you want your own look, your own flow, or simply more speed, you end up working against them. My [Origami](https://github.com/hazymorning/origami) dashboard needs a theme and modules to restyle Bubble Card, another card just to load them, a handful of community cards, and several cards of my own for the cases where no matching solution existed. However clean I tried to keep it, it remained a patchwork, and you could feel it.
+Mostly out of frustration. My old dashboard, [Origami](https://github.com/hazymorning/origami), is a classic Home Assistant dashboard with cards, helpers and so on. I liked how it looked, and in Chrome it was pretty fast, even if not perfect. But I kept thinking damn, this is so slow and feels clunky in the companion app. Unfortunately the app was just in the way of what I wanted. So I tried a few prototypes, and Malu is the one that worked best for my home. In my setup it loads in less than a second and finally feels like a proper app.
 
-The obvious alternative was plain HTML, but that seemed worse, since one big page is hard to maintain, and cards are pieces everyone can share and build on. That argues against one big page, not against HTML. So Malu keeps the pieces: modules of HTML, CSS and JavaScript that can be shared like cards but changed directly, while the app handles the connection to Home Assistant. At least in this home, the dashboard feels much faster and more like a dedicated app.
+## How it works
+
+The dashboard itself is made of small modules that can be edited or shared, kind of like a simple website builder with a code editor. Malu is just the app around it that connects everything to Home Assistant. There is a default dashboard, but every detail can be customized.
 
 ## More
 
@@ -43,7 +43,7 @@ The obvious alternative was plain HTML, but that seemed worse, since one big pag
 
 <br>
 
-A module that shows the kitchen light and toggles it with a tap:
+Modules are just HTML, CSS and JavaScript. This one shows the kitchen light and toggles it with a tap:
 
 ```html
 <button data-entity="light.kitchen" data-action="light.toggle">
@@ -94,7 +94,7 @@ If you find a security problem, please start a [discussion](https://github.com/h
 
 <br>
 
-Malu is built with the help of AI, but the app itself doesn't connect to any AI service. And because a module is just HTML, AI is also pretty good at writing modules, which is what the AI template in the settings is for. The template is only copied to the clipboard when you tap it, and it lists your devices but not their current states.
+Malu is built with the help of AI, which makes coding and research faster and helps improve security and performance.
 
 </details>
 
