@@ -6,13 +6,13 @@ Malu is an Android app for Home Assistant dashboards. The idea is that a dashboa
 <sub>Only needed for the [installation](#installation).</sub>
 
 <br>
-
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens-dark.webp">
     <img src="docs/assets/screens-light.webp" alt="Screenshots: home, a room, all lights, music, the vacuum and the thermostat" width="100%">
   </picture>
 </p>
+
 
 ## But... Why?
 
@@ -22,7 +22,7 @@ So I tried a few prototypes, and Malu is the one that worked best for my home. I
 
 ## How it works
 
-The dashboard itself is made of small modules that can be edited or shared, kind of like a simple website builder with a code editor. Malu is just the app around it that connects everything to Home Assistant, but it still comes with a finished dashboard.
+The dashboard itself is made of small modules that can be edited or shared, kind of like a simple website builder with a code editor. Malu is just the app around it that connects everything to Home Assistant.
 
 ## More
 
