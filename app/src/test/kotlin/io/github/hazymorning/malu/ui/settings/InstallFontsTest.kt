@@ -20,7 +20,7 @@ class InstallFontsTest {
     @Test
     fun theFontsThatCannotComeInAreCounted() = runTest {
         val fonts = FontStore(folder.newFolder("fonts")).apply { load() }
-        val woff2 = "wOF2".encodeToByteArray() + ByteArray(8)
+        val woff2 = "wOF2".encodeToByteArray() + ByteArray(44)
         val backup = Imported.Everything(
             blocks = emptyList(),
             fonts = listOf(

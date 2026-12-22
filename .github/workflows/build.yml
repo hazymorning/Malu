@@ -4,6 +4,7 @@ on:
   push:
     branches: ['**']
     tags: ['v*']
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -83,6 +84,14 @@ jobs:
         run: for attempt in 1 2 3; do ./gradlew -q help ${again:+--refresh-dependencies} && exit 0; again=1; sleep 30; done; exit 1
       - name: Build the release
         run: ./gradlew assembleRelease
+      - name: Put the profile where Android 15 looks for it
+        # Only with it is the app compiled at the install. The build leaves it beside the APK, for stores to deliver.
+        run: |
+          cd app/build/outputs/apk/release
+          newest=$(jq -er '.baselineProfiles[] | select(.maxApi == 2147483647) | .baselineProfiles[0]' output-metadata.json)
+          mkdir -p assets/art-profile
+          unzip -p "$newest" primary.prof > assets/art-profile/baseline.prof
+          zip -X app-release-unsigned.apk assets/art-profile/baseline.prof
       - id: hash
         run: echo "sha256=$(sha256sum app/build/outputs/apk/release/app-release-unsigned.apk | cut -c1-64)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -92,11 +101,41 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # What ships has been shrunk and renamed, which none of the tests sees.
+  start:
+    name: Start on Android 15
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned
+      - name: Check the unsigned APK
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
+        run: echo "$BUILT  app-release-unsigned.apk" | sha256sum -c -
+      - name: Let the emulator use the processor's virtualization
+        run: sudo chmod 666 /dev/kvm
+      - name: Start the app as new and signed in
+        run: testing/emulator/start.sh app-release-unsigned.apk
+      - name: Keep what the screen showed
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screens
+          path: screens
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Only next (the draft release) and version tags are signed.
   sign:
     name: Signing
     if: github.event_name == 'push' && (github.ref == 'refs/heads/next' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [check, build]
+    needs: [check, build, start]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -141,6 +180,10 @@ jobs:
           fi
           tools="$ANDROID_HOME/build-tools/36.0.0"
           version=$("$tools/aapt2" dump badging app-release-unsigned.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME is not the app's version $version."
+            exit 1
+          fi
           apk="Malu-$version.apk"
           "$tools/zipalign" -p -f 4 app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
           key="$RUNNER_TEMP/key"

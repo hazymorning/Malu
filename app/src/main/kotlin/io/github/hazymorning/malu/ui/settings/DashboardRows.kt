@@ -1,10 +1,9 @@
 package io.github.hazymorning.malu.ui.settings
 
-import android.content.res.Resources
 import android.os.Build
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -21,41 +20,23 @@ import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.content.AiTemplate
 import io.github.hazymorning.malu.content.cards
 import io.github.hazymorning.malu.ui.BandRow
-import io.github.hazymorning.malu.ui.QuietButton
+import io.github.hazymorning.malu.ui.Question
 import io.github.hazymorning.malu.ui.Toaster
 import io.github.hazymorning.malu.ui.theme.Icons
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** Puts the Malu dashboard in place and says how that went, with an undo. */
-internal suspend fun loadMaluDashboard(graph: AppGraph, resources: Resources, toaster: Toaster) {
-    val previous = try {
-        graph.onboarding.useExamples() ?: return
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        toaster.say(resources.getString(R.string.examples_failed))
-        return
-    }
-    toaster.say(resources.getString(R.string.examples_done), undo = { graph.library.replaceAll(previous) })
-}
+import kotlin.time.Duration.Companion.minutes
 
 /**
- * Builds the Malu dashboard from the home's rooms and devices. It asks first only when it would replace cards, and the
- * toast that follows can undo it.
+ * Builds the Malu dashboard from the home's rooms and devices. It asks first only when it would replace cards; what came
+ * of it is said wherever the user is by then.
  */
 @Composable
-internal fun LoadMaluDashboardRow(graph: AppGraph, toaster: Toaster) {
-    val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
+internal fun LoadMaluDashboardRow(graph: AppGraph) {
     val building by graph.onboarding.buildingExamples.collectAsStateWithLifecycle()
     var confirming by rememberSaveable { mutableStateOf(false) }
-
-    fun load() {
-        scope.launch { loadMaluDashboard(graph, resources, toaster) }
-    }
+    val load = graph.onboarding::loadExamples
 
     BandRow(
         title = stringResource(R.string.examples_use),
@@ -67,18 +48,17 @@ internal fun LoadMaluDashboardRow(graph: AppGraph, toaster: Toaster) {
     )
 
     if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.examples_title)) },
-            text = { Text(stringResource(R.string.examples_message)) },
-            confirmButton = {
-                QuietButton(stringResource(R.string.examples_confirm), {
-                    confirming = false
-                    load()
-                })
+        Question(
+            title = stringResource(R.string.examples_title),
+            yes = stringResource(R.string.examples_confirm),
+            onYes = {
+                confirming = false
+                load()
             },
-            dismissButton = { QuietButton(stringResource(R.string.action_cancel), { confirming = false }) },
-        )
+            onNo = { confirming = false },
+        ) {
+            Text(stringResource(R.string.examples_message))
+        }
     }
 }
 
@@ -87,6 +67,7 @@ internal fun CopyTemplateRow(graph: AppGraph, toaster: Toaster) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { graph.catalog.refreshIfOlderThan(10.minutes) }
     BandRow(
         title = stringResource(R.string.template_copy),
         state = stringResource(R.string.template_copy_line),

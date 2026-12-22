@@ -63,6 +63,19 @@ class PictureProxyTest {
     }
 
     @Test
+    fun aPictureThatMovedIsFetchedAtHomeOnlyFromAnAddressAnEntityNames() {
+        fun movedTo(path: String) = server.enqueue(MockResponse.Builder().code(302).addHeader("Location", path).build())
+        val cover = server.url("/cover.jpg").toString()
+        val proxy = proxy(entity("media_player.tv", """{"entity_picture":"$cover","art":"${server.url("/art.jpg")}"}"""))
+        movedTo("/relay/0?turn=on")
+        assertEquals(502, (proxy.fetch(cover) as PictureProxy.Answer.Refused).code)
+        assertEquals("nothing asked the relay", 1, server.requestCount)
+        movedTo("/art.jpg")
+        server.enqueue(MockResponse.Builder().addHeader("Content-Type", "image/webp").body("webp").build())
+        assertEquals("webp", (proxy.fetch(cover) as PictureProxy.Answer.Picture).body.use { it.readBytes().decodeToString() })
+    }
+
+    @Test
     fun addressesCountWhereverTheAttributesHoldThemButHomeAssistantsOwnPathsAreForwarded() {
         val own = "/api/media_player_proxy/media_player.tv?token=abc&cache=1"
         val snapshot = EntitySnapshot(

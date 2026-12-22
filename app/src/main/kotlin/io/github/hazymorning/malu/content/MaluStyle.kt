@@ -19,6 +19,12 @@ object MaluStyle {
         VIEWS("style-views", BlockKind.STYLE, "style-views.css", R.string.style_part_views),
         MUSIC("style-music", BlockKind.STYLE, "style-music.css", R.string.style_part_music, music = true),
         CORE("script-core", BlockKind.SCRIPT, "script-core.js", R.string.script_part_core),
+        TOUCH("script-touch", BlockKind.SCRIPT, "script-touch.js", R.string.script_part_touch),
+        DETAILS("script-details", BlockKind.SCRIPT, "script-details.js", R.string.script_part_details),
+        CHARTS("script-charts", BlockKind.SCRIPT, "script-charts.js", R.string.script_part_charts),
+        DIALS("script-dials", BlockKind.SCRIPT, "script-dials.js", R.string.script_part_dials),
+        LISTS("script-lists", BlockKind.SCRIPT, "script-lists.js", R.string.script_part_lists),
+        PLAYERS("script-players", BlockKind.SCRIPT, "script-players.js", R.string.script_part_players),
         SCRIPT_VIEWS("script-views", BlockKind.SCRIPT, "script-views.js", R.string.script_part_views),
         SCRIPT_MUSIC("script-music", BlockKind.SCRIPT, "script-music.js", R.string.script_part_music, music = true),
         ICONS("icons", BlockKind.MODULE, "icons.html", R.string.example_icons),
@@ -75,31 +81,44 @@ object MaluStyle {
 
     /** The music parts a library in parts lacks while a module shows the player: offered, and added only when asked. */
     fun missingMusic(library: Library): List<Part> =
-        if (!needsMusic(library) || library.blocks.none { partOf(it) != null }) emptyList() else Part.entries.filter { part -> part.music && library.blocks.none { it.part == part.key } }
+        if (!needsMusic(library) || library.blocks.none { partOf(it) != null } || library.blocks.any(::isWhole)) emptyList()
+        else Part.entries.filter { part -> part.music && library.blocks.none { it.part == part.key } }
 
-    /** [library] with [parts] added, each right after the part before it, so that the user's own stylesheet stays last. */
+    /** [library] with those of [parts] that it lacks. */
     fun added(library: Library, parts: List<Part>, texts: Cards.Texts): Library {
-        var blocks = library.blocks
-        for (part in parts) {
-            if (blocks.any { it.part == part.key }) continue
-            val earlier = Part.entries.takeWhile { it != part }.filter { it.kind == part.kind }.map { it.key }
-            val at = blocks.indexOfLast { it.part in earlier }
-            blocks = if (at < 0) blocks + part.block(texts) else blocks.take(at + 1) + part.block(texts) + blocks.drop(at + 1)
-        }
+        val blocks = parts.fold(library.blocks) { blocks, part -> if (blocks.any { it.part == part.key }) blocks else placed(blocks, part.block(texts)) }
         return if (blocks == library.blocks) library else library.copy(blocks = blocks)
+    }
+
+    /** [blocks] with [part] right after the parts that come before it, else before all of its kind, so that the user's own rules win. */
+    internal fun placed(blocks: List<Block>, part: Block): List<Block> {
+        val earlier = Part.entries.filter { it.kind == part.kind }.map { it.key }.takeWhile { it != part.part }
+        val after = blocks.indexOfLast { it.part in earlier }
+        val at = if (after >= 0) after + 1 else blocks.indexOfFirst { it.kind == part.kind }.takeIf { it >= 0 } ?: blocks.size
+        return blocks.take(at) + part + blocks.drop(at)
     }
 
     fun partOf(block: Block): Part? = Part.entries.firstOrNull { it.key == block.part && it.kind == block.kind }
 
-    fun changed(block: Block): Boolean = partOf(block) != null && block.base != sha256(block.content)
+    /** How a part stands to the app's release of it: unchanged, changed by the user, or changed from an earlier release. */
+    enum class State { CURRENT, CHANGED, OUTDATED }
 
-    fun update(block: Block): String? {
+    /** Null for a block that is no part of the Malu style. */
+    fun stateOf(block: Block): State? {
         val part = partOf(block) ?: return null
-        return part.content.takeIf { changed(block) && block.base != part.hash && it != block.content }
+        return if (!isChanged(block)) State.CURRENT else if (block.base == part.hash) State.CHANGED else State.OUTDATED
     }
 
-    /** [block] with its part's current release in place of the user's changes; it gets each new release again. */
-    fun taken(block: Block): Block = partOf(block)?.let { block.copy(content = it.content, base = it.hash) } ?: block
+    /** Whether [block] is a part that says neither what the release it came from says nor what the current one does. */
+    private fun isChanged(block: Block): Boolean {
+        val part = partOf(block) ?: return false
+        val hash = sha256(block.content)
+        return hash != block.base && hash != part.hash
+    }
+
+    /** [library] with the current release in place of what the user changed in [block], which gets each new release again. */
+    fun taken(library: Library, block: Block, texts: Cards.Texts): Library =
+        renewed(library.copy(blocks = library.blocks.map { if (it.id == block.id) it.copy(base = sha256(it.content)) else it }), texts)
 
     /** [block] as the user changed it; the notice of the current release goes until the next one. */
     fun kept(block: Block): Block = partOf(block)?.let { block.copy(base = it.hash) } ?: block
@@ -117,16 +136,27 @@ object MaluStyle {
         "9429957bc0bb7407c5bfe1e1c610ddbfa7c25f361a31794e437920c0d0f03d9c", // 0.1.0 and 0.1.1
     )
 
+    // The core of 0.2.0 to 0.2.2 held what these parts hold now, the table of more-info views among it.
+    private val FROM_CORE = listOf(Part.TOUCH, Part.DETAILS, Part.CHARTS, Part.DIALS, Part.LISTS, Part.PLAYERS)
+
+    /** Whether [block] is such a core, as it came or changed by the user. */
+    internal fun isWhole(block: Block): Boolean = partOf(block) == Part.CORE && "const BUILDERS" in block.content
+
     /**
-     * A part the user left unchanged gets the current release, and an unchanged stylesheet, script or icons of 0.1.x
-     * become the parts. Whatever the user changed stays.
+     * A part the user left unchanged gets the current release, and one that says the same as it counts as unchanged from
+     * then on. An unchanged stylesheet, script or icons of 0.1.x become the parts, and so does an unchanged whole core of
+     * 0.2. Whatever the user changed stays; such a core and the scripts that came with it only work with each other, so a
+     * change to one of them keeps their whole release until the user takes the current one.
      */
     fun renewed(library: Library, texts: Cards.Texts): Library {
+        if (library.blocks.any(::isWhole) && library.blocks.any { it.kind == BlockKind.SCRIPT && isChanged(it) }) return library
         val blocks = library.blocks.flatMap { block ->
             val part = partOf(block)
             val hash = sha256(block.content)
             when {
-                part != null -> listOf(if (block.base == hash && hash != part.hash) block.copy(content = part.content, base = part.hash) else block)
+                part != null && isChanged(block) -> listOf(block)
+                part != null -> listOf(block.copy(content = part.content, base = part.hash)) +
+                    if (isWhole(block)) FROM_CORE.map { it.block(texts, block.enabled) } else emptyList()
                 block.part != null -> listOf(block)
                 block.kind == BlockKind.STYLE && hash in EARLIER_STYLESHEETS -> parts(BlockKind.STYLE, texts, block.enabled) + own(texts, block.enabled)
                 block.kind == BlockKind.SCRIPT && hash in EARLIER_SCRIPTS -> parts(BlockKind.SCRIPT, texts, block.enabled)
@@ -150,20 +180,21 @@ fun Library.cards(): List<Block> = enabled(BlockKind.MODULE).filterNot { MaluSty
 
 /**
  * This library with the whole Malu style on, the music parts with a player: a part that is off goes on and a missing
- * one is added. A Malu stylesheet or script without a part key stands in for all the parts of its kind.
+ * one is added. A Malu stylesheet or script without a part key, or a core that held more, stands in for the parts of its
+ * kind that are missing.
  */
 fun Library.withMaluStyle(texts: Cards.Texts): Library {
     var blocks = blocks
-    val whole = { kind: BlockKind -> blocks.filter { it.kind == kind && it.part == null && MaluStyle.isMalu(it) } }
+    val whole = { kind: BlockKind -> blocks.filter { it.kind == kind && (it.part == null && MaluStyle.isMalu(it) || MaluStyle.isWhole(it)) } }
     for (part in MaluStyle.blocks(texts, music = MaluStyle.needsMusic(this))) {
         val present = when {
             part.part == MaluStyle.OWN -> if (whole(BlockKind.STYLE).isNotEmpty()) continue else blocks.filter { it.part == MaluStyle.OWN }
-            else -> blocks.filter { it.kind == part.kind && it.part == part.part } + whole(part.kind)
+            else -> blocks.filter { it.kind == part.kind && it.part == part.part }.ifEmpty { whole(part.kind) }
         }
         blocks = when {
             present.any { it.enabled } -> blocks
             present.isNotEmpty() -> blocks.map { if (it.id == present.first().id) it.copy(enabled = true) else it }
-            else -> blocks + part
+            else -> MaluStyle.placed(blocks, part)
         }
     }
     return if (blocks == this.blocks) this else copy(blocks = blocks)

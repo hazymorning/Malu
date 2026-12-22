@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { SCRIPTS, malu } from "../malu.mjs";
 import { dashboard } from "./page.mjs";
 
 const desk = { "light.desk": { entity_id: "light.desk", state: "off", attributes: {} } };
@@ -9,7 +9,6 @@ const styles = `#under { display: block; width: 200px; height: 80px; margin: 24p
   #sheet { margin: 0; inset: auto 0 0 0; width: 100%; height: 240px; }
   #sheet::backdrop { background: rgb(0 0 0 / 0.3); }`;
 const under = `<button id="under" data-entity="light.desk" data-action="light.toggle">Desk</button>`;
-const malu = (name) => readFileSync(new URL(`../../../main/resources/malu/${name}`, import.meta.url), "utf8");
 
 // What reaches the button under the popups, and whether they are open.
 async function watch(board) {
@@ -30,6 +29,18 @@ async function watch(board) {
     popups: async () => (await board.told("popups")).map((message) => message.open),
     calls: async () => (await board.told("call")).length,
   };
+}
+
+const focused = (board) => board.page.evaluate(() => document.activeElement.id || document.activeElement.dataset.answer || document.activeElement.localName);
+
+// Which of the keys the tab key reaches.
+async function reached(board, ...keys) {
+  const met = new Set();
+  for (let presses = 0; presses < keys.length + 2; presses += 1) {
+    await board.page.keyboard.press("Tab");
+    met.add(await focused(board));
+  }
+  return keys.filter((key) => met.has(key));
 }
 
 for (const touch of [true, false]) {
@@ -85,7 +96,7 @@ test("a question nested in a sheet closes with a tap on the dimmed sheet, and th
     </div>`], {
     states: { ...desk, "input_boolean.motion": { entity_id: "input_boolean.motion", state: "off", attributes: {} } },
     styles: `${["style-basics.css", "style-parts.css"].map(malu).join("\n")} #under { display: block; width: 200px; height: 80px; }`,
-    parts: [malu("script-core.js"), "(window.maluStyle ??= []).push(({ ASK }) => { ASK.everywhere = true; });"],
+    parts: [...SCRIPTS.map(malu), "(window.maluStyle ??= []).push(({ ASK }) => { ASK.everywhere = true; });"],
     reducedMotion: "reduce",
   });
   const page = await watch(board);
@@ -106,6 +117,30 @@ test("a question nested in a sheet closes with a tap on the dimmed sheet, and th
   await board.frames();
   assert.deepEqual(await page.heard(), ["pointerdown", "pointerup", "click"], "the sheet takes the next tap at once");
   assert.equal(await page.calls(), 1);
+});
+
+test("while a question stands in a sheet, no key around it can be reached, and its answer gives the focus back to its tile", async () => {
+  const board = await dashboard([`<button id="open" popovertarget="remote">Remote</button>
+    <div class="sheet" id="remote" popover><button id="other">Other</button>
+      <button class="tile" id="motion" data-entity="input_boolean.motion" data-action="input_boolean.toggle"><span class="name">Motion</span></button>
+    </div>`], {
+    states: { "input_boolean.motion": { entity_id: "input_boolean.motion", state: "off", attributes: {} } },
+    styles: ["style-basics.css", "style-parts.css"].map(malu).join("\n"),
+    parts: [...SCRIPTS.map(malu), "(window.maluStyle ??= []).push(({ ASK }) => { ASK.everywhere = true; });"],
+    reducedMotion: "reduce",
+  });
+  const keys = ["other", "motion", "no", "yes"];
+  await board.page.click("#open");
+  await board.page.focus("#motion");
+  await board.page.keyboard.press("Enter");
+  await board.page.waitForFunction(() => document.querySelector("#remote > #malu-ask:popover-open"));
+  assert.deepEqual(await reached(board, ...keys), ["no", "yes"], "the keyboard goes around in the question alone");
+  await board.page.focus('#malu-ask [data-answer="no"]');
+  await board.page.waitForTimeout(450);
+  await board.page.keyboard.press("Enter");
+  await board.frames();
+  assert.equal(await focused(board), "motion");
+  assert.deepEqual(await reached(board, ...keys), ["other", "motion"], "and in the sheet again once it is answered");
 });
 
 test("a popup that stays until it is closed lets every tap through, and the app's back key closes it", async () => {

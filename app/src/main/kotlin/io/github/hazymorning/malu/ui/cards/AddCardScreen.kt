@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -46,13 +48,16 @@ import io.github.hazymorning.malu.ui.BandRow
 import io.github.hazymorning.malu.ui.Field
 import io.github.hazymorning.malu.ui.GroupedPage
 import io.github.hazymorning.malu.ui.LazyBand
-import io.github.hazymorning.malu.ui.NameDialog
+import io.github.hazymorning.malu.ui.NameQuestion
 import io.github.hazymorning.malu.ui.PageHeader
 import io.github.hazymorning.malu.ui.SettingsGroup
 import io.github.hazymorning.malu.ui.Toasts
+import io.github.hazymorning.malu.ui.blocks.MaluStyleRow
+import io.github.hazymorning.malu.ui.groupGap
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
+import kotlin.time.Duration.Companion.minutes
 
 enum class CardKind(val title: Int, val hint: Int, val icon: ImageVector, val domains: Set<String>) {
     LIGHT(R.string.card_light, R.string.card_light_hint, Icons.Lightbulb, setOf("light")),
@@ -78,6 +83,7 @@ fun AddCardScreen(graph: AppGraph, after: String?, onBack: () -> Unit, onAdded: 
     val query = rememberTextFieldState()
     var naming by rememberSaveable { mutableStateOf<CardKind?>(null) }
     val entities = catalog?.entities.orEmpty()
+    LaunchedEffect(Unit) { graph.catalog.refreshIfOlderThan(1.minutes) }
 
     fun inPlace(content: String): String {
         val views = after?.let { library[it] }?.let { Cards.viewsOf(it.content) }.orEmpty()
@@ -107,25 +113,8 @@ fun AddCardScreen(graph: AppGraph, after: String?, onBack: () -> Unit, onAdded: 
             val styles = library.of(BlockKind.STYLE)
             // A dashboard with stylesheets of its own is asked, never changed behind its back.
             val asked = styles.isNotEmpty() && !MaluStyle.isOn(library)
-            val switchedOff = MaluStyle.isIn(library)
             GroupedPage(title = stringResource(R.string.card_add), hint = stringResource(R.string.card_add_hint), onBack = onBack) {
-                if (asked) {
-                    SettingsGroup {
-                        band {
-                            BandRow(
-                                title = stringResource(if (switchedOff) R.string.card_style_enable else R.string.card_style_add),
-                                state = stringResource(R.string.card_style_missing),
-                                glyph = Icons.Palette,
-                                onClick = {
-                                    graph.library.update { it.withMaluStyle(Cards.Texts(context)) }
-                                    val done = if (switchedOff) R.string.card_style_enabled else R.string.card_style_added
-                                    toaster.say(resources.getString(done))
-                                },
-                                modifier = Modifier.testTag("card-style"),
-                            )
-                        }
-                    }
-                }
+                if (asked) SettingsGroup { band { MaluStyleRow(graph, library, toaster, state = stringResource(R.string.card_style_missing)) } }
                 SettingsGroup {
                     CardKind.entries.forEach { option ->
                         val count = entities.count { it.domain in option.domains }
@@ -151,6 +140,7 @@ fun AddCardScreen(graph: AppGraph, after: String?, onBack: () -> Unit, onAdded: 
                 val words = typed.trim().lowercase().split(' ').filter { it.isNotEmpty() }
                 candidates.filter { (entity, name) -> words.all { name.contains(it) || entity.entityId.contains(it) } }.map { it.first }
             }
+            val keyboard = LocalSoftwareKeyboardController.current
             LazyColumn(
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
                 contentPadding = PaddingValues(start = Spacing.edge, end = Spacing.edge, bottom = Spacing.foot),
@@ -169,6 +159,8 @@ fun AddCardScreen(graph: AppGraph, after: String?, onBack: () -> Unit, onAdded: 
                             state = query,
                             label = stringResource(R.string.card_search),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            // The list follows each letter, so the search key only makes room for it.
+                            onKeyboardAction = { keyboard?.hide() },
                         )
                     }
                 }
@@ -190,6 +182,7 @@ fun AddCardScreen(graph: AppGraph, after: String?, onBack: () -> Unit, onAdded: 
                         }
                     }
                 }
+                if (found.isNotEmpty()) groupGap()
                 itemsIndexed(found, key = { _, entity -> entity.entityId }) { index, entity ->
                     LazyBand(index, found.size) {
                         BandRow(
@@ -207,7 +200,7 @@ fun AddCardScreen(graph: AppGraph, after: String?, onBack: () -> Unit, onAdded: 
     }
 
     naming?.let { option ->
-        NameDialog(
+        NameQuestion(
             title = stringResource(option.title),
             confirm = stringResource(R.string.action_create),
             initial = if (option == CardKind.OWN) stringResource(R.string.modules_default_name, library.of(BlockKind.MODULE).size + 1) else "",

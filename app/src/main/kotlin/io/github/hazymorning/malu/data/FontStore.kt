@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
-import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -21,6 +20,8 @@ data class FontFile(
     val format: String,
     /** The file's SHA-256, so that the same font is not added twice. */
     val hash: String,
+    /** Whether it draws every weight itself, not only [weight]. */
+    val variable: Boolean = false,
 )
 
 sealed interface FontAdded {
@@ -52,18 +53,10 @@ class FontStore(private val dir: File) {
     fun add(bytes: ByteArray, fileName: String?, known: FontInfo.Face? = null): FontAdded {
         if (bytes.size > MAX_SIZE) return FontAdded.TooLarge
         val face = FontInfo.read(bytes, fileName, known) ?: return FontAdded.Unreadable
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
         state.value.firstOrNull { it.hash == hash }?.let { return FontAdded.Known(it) }
-        val font = FontFile(UUID.randomUUID().toString(), face.family, face.weight, face.italic, face.format, hash)
-        val file = AtomicFile(file(font))
-        val stream = file.startWrite()
-        try {
-            stream.write(bytes)
-            file.finishWrite(stream)
-        } catch (e: IOException) {
-            file.failWrite(stream)
-            throw e
-        }
+        val font = FontFile(UUID.randomUUID().toString(), face.family, face.weight, face.italic, face.format, hash, face.variable)
+        AtomicFile(file(font)).write(bytes)
         save(state.value + font)
         return FontAdded.New(font)
     }

@@ -7,8 +7,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -21,10 +19,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -149,6 +147,13 @@ private fun SignedIn(
         settingsAsked.value = false
     }
     val screens = rememberSaveableStateHolder()
+    // Each screen is one content that moves, with all the user left in it, when the window turns to two panes or back.
+    val contents = remember { mutableMapOf<Route, @Composable (Moves) -> Unit>() }
+    val page: @Composable (Route, Moves) -> Unit = { route, moves ->
+        contents.getOrPut(route) {
+            movableContentOf { its -> screens.SaveableStateProvider(route.encode()) { Page(graph, route, its) } }
+        }(moves)
+    }
     val navigate: (Route) -> Unit = { stack.add(it) }
     val back: () -> Unit = {
         if (stack.isNotEmpty()) {
@@ -209,7 +214,7 @@ private fun SignedIn(
     val top = stack.lastOrNull()
     val beside = if (top != null && LocalWindowInfo.current.containerDpSize.width >= Sizes.twoPanes) pageBeside(stack) else null
     BackHandler(enabled = beside != null, onBack = closeSettings)
-    // A change between one pane and two shows the new layout at once.
+    // A change between one pane and two shows the new layout at once, with the same screens in it.
     val screen = key(beside != null) { updateTransition(top?.let { Shown(it, beside) }) }
     val layer = updateTransition(shownSetup)
     val covered = top != null || shownSetup != null
@@ -251,11 +256,10 @@ private fun SignedIn(
                 screen.AnimatedContent(transitionSpec = { fade() }, contentKey = { it?.key }) { shown ->
                     if (shown != null) {
                         Surface(Modifier.fillMaxSize(), color = MaluTheme.palette.canvas) {
-                            val page = shown.beside
-                            if (page == null) {
-                                screens.SaveableStateProvider(shown.route.encode()) { Screen(graph, shown.route, moves) }
-                            } else {
-                                Panes(graph, page, screens, guard, moves, close = closeSettings, show = showBeside)
+                            when {
+                                shown.beside != null -> Panes(shown.beside, page, guard, moves, close = closeSettings, show = showBeside)
+                                shown.route is Route.Editor -> page(shown.route, moves)
+                                else -> ReadingColumn { page(shown.route, moves) }
                             }
                         }
                     }
@@ -264,9 +268,10 @@ private fun SignedIn(
         }
         AnimatedVisibility(
             visible = saveFailed,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = Spacing.float),
+            enter = Motion.show(),
+            exit = Motion.hide(),
+            // Below the bar, whose keys lead out of the page.
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = Spacing.belowBar),
         ) {
             SaveFailedNotice()
         }
@@ -285,9 +290,8 @@ private fun SaveFailedNotice() {
 
 @Composable
 private fun Panes(
-    graph: AppGraph,
-    page: Route,
-    screens: SaveableStateHolder,
+    beside: Route,
+    page: @Composable (Route, Moves) -> Unit,
     guard: LeaveGuard,
     moves: Moves,
     close: () -> Unit,
@@ -295,27 +299,25 @@ private fun Panes(
 ) {
     SettingsPanes(
         list = {
-            screens.SaveableStateProvider(Route.Settings.encode()) {
-                SettingsScreen(
-                    graph,
-                    onBack = { guard.leave(close) },
-                    onNavigate = { route -> if (route != page) guard.leave { show(route) } },
-                    onEditDashboard = { guard.leave(moves.editDashboard) },
-                    selected = page,
-                )
-            }
+            page(
+                Route.Settings,
+                moves.copy(
+                    navigate = { route -> if (route != beside) guard.leave { show(route) } },
+                    back = { guard.leave(close) },
+                    editDashboard = { guard.leave(moves.editDashboard) },
+                    beside = beside,
+                ),
+            )
         },
         page = {
             CompositionLocalProvider(LocalLeaveGuard provides guard) {
-                AnimatedContent(page, transitionSpec = { fade() }, contentKey = Route::encode) { shown ->
-                    screens.SaveableStateProvider(shown.encode()) { Page(graph, shown, moves.copy(back = close)) }
-                }
+                AnimatedContent(beside, transitionSpec = { fade() }, contentKey = Route::encode) { shown -> page(shown, moves.copy(back = close)) }
             }
         },
     )
 }
 
-private fun <S> AnimatedContentTransitionScope<S>.fade(): ContentTransform = (fadeIn(Motion.enter()) togetherWith fadeOut(Motion.exit())) using null
+private fun <S> AnimatedContentTransitionScope<S>.fade(): ContentTransform = (Motion.show() togetherWith Motion.hide()) using null
 
 /** Whether a screen is all the way over the dashboard: it has come in, and is not on its way out. */
 private fun Transition<*>.covers() = currentState != null && targetState != null
@@ -324,24 +326,20 @@ private data class Shown(val route: Route, val beside: Route?) {
     val key: String get() = if (beside != null) "panes" else route.encode()
 }
 
-/** Where a screen can go from where it shows. */
+/** Where a screen can go from where it shows, and the page that shows beside the settings. */
 private data class Moves(
     val navigate: (Route) -> Unit,
     val back: () -> Unit,
     val editDashboard: () -> Unit,
     val cardAdded: (Block) -> Unit,
     val ownCard: (Block) -> Unit,
+    val beside: Route? = null,
 )
-
-@Composable
-private fun Screen(graph: AppGraph, route: Route, moves: Moves) {
-    if (route is Route.Editor) Page(graph, route, moves) else ReadingColumn { Page(graph, route, moves) }
-}
 
 @Composable
 private fun Page(graph: AppGraph, route: Route, moves: Moves) {
     when (route) {
-        Route.Settings -> SettingsScreen(graph, onBack = moves.back, onNavigate = moves.navigate, onEditDashboard = moves.editDashboard)
+        Route.Settings -> SettingsScreen(graph, moves.back, moves.navigate, moves.editDashboard, selected = moves.beside)
         Route.Backup -> BackupScreen(graph, onBack = moves.back)
         is Route.Blocks -> BlocksScreen(
             graph,

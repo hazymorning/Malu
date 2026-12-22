@@ -15,7 +15,6 @@ data class Insets(
     val right: Int = 0,
     val bottom: Int = 0,
     val left: Int = 0,
-    val bar: Int = 0,
     val room: Int = 0,
     val edgeLeft: Int = 0,
     val edgeRight: Int = 0,
@@ -31,6 +30,8 @@ class Page internal constructor(
     private val end: String,
     /** The scripts by the path each is served at. */
     internal val scripts: Map<String, Block>,
+    /** The favorites it was built with; the user may choose others on it. */
+    internal val favorites: List<String>?,
     internal val snapshot: EntitySnapshot,
     internal val insets: Insets,
     private val source: PageSource,
@@ -38,19 +39,25 @@ class Page internal constructor(
     val preview: Boolean,
 ) {
     /** Names what the page shows, the same across starts while its blocks, language and fonts stay. */
-    val key: String = address(HaJson.encodeToString(PageSource.serializer(), source))
+    val key: String by lazy { address(HaJson.encodeToString(PageSource.serializer(), source)) }
 
-    private val moduleIds: List<String> get() = source.modules.map { it.id }
+    /** The IDs of the cards with their names, in their order. */
+    internal val cards: List<Pair<String, String>> get() = source.modules.map { it.id to it.name }
 
-    /** Whether this page shows what [shown] does, or the same in the order of [arranged], as the user moved them there. */
-    internal fun sameAs(shown: Page, arranged: List<String>?): Boolean =
-        source == shown.source || arranged == moduleIds && source.unordered() == shown.source.unordered()
+    /** Whether all this page shows is on [shown], which so becomes it by moving, renaming or taking away cards alone. */
+    internal fun isWithin(shown: Page): Boolean {
+        val there = shown.source.modules.associate { it.id to it.content }
+        return source.copy(modules = emptyList()) == shown.source.copy(modules = emptyList()) && source.modules.all { there[it.id] == it.content }
+    }
 
     /** The page for its [load], which its messages carry, with the app's [runtime] and [base] stylesheet. */
     internal fun html(load: Int, opening: Boolean, runtime: String, base: String): String =
         buildString(start.length + middle.length + end.length + 256) {
             append(start)
-            append("<meta name=\"malu-load\" content=\"").append(load).append(if (opening) "\" data-opening>\n" else "\">\n")
+            append("<meta name=\"malu-load\" content=\"").append(load).append('"')
+            if (opening) append(" data-opening")
+            if (preview) append(" data-preview")
+            append(">\n")
             append("<link rel=\"stylesheet\" href=\"").append(base).append("\">\n")
             append(middle)
             append("<script src=\"").append(runtime).append("\"></script>\n")
@@ -67,8 +74,6 @@ internal data class PageSource(
     val language: String,
     val fonts: String,
 ) {
-    fun unordered() = copy(modules = modules.sortedBy { it.id })
-
     @Serializable
     data class Shown(val id: String, val name: String, val content: String)
 }
@@ -98,6 +103,7 @@ object PageBuilder {
         styles = library.enabled(BlockKind.STYLE),
         modules = library.enabled(BlockKind.MODULE),
         scripts = library.enabled(BlockKind.SCRIPT),
+        favorites = library.favorites,
         snapshot = snapshot,
         insets = insets,
         language = language,
@@ -115,13 +121,14 @@ object PageBuilder {
             }
         val modules = list(BlockKind.MODULE)
         val focus = modules.indexOfFirst { it.id == draft.id }.takeIf { draft.kind == BlockKind.MODULE && it >= 0 }
-        return build(list(BlockKind.STYLE), modules, list(BlockKind.SCRIPT), snapshot, Insets(), language, true, fonts, focus)
+        return build(list(BlockKind.STYLE), modules, list(BlockKind.SCRIPT), library.favorites, snapshot, Insets(), language, true, fonts, focus)
     }
 
     private fun build(
         styles: List<Block>,
         modules: List<Block>,
         scripts: List<Block>,
+        favorites: List<String>?,
         snapshot: EntitySnapshot,
         insets: Insets,
         language: String,
@@ -133,7 +140,7 @@ object PageBuilder {
         val served = scripts.map { SCRIPT_PATH + address(it.content) + ".js" to it }
         val boot = HaJson.encodeToString(
             Boot.serializer(),
-            Boot(snapshot.entities, snapshot.missing.sorted(), modules.map { it.content }, focus),
+            Boot(snapshot.entities, snapshot.missing.sorted(), modules.map { it.content }, favorites, focus),
         ).replace("<", "\\u003c")
         val start = buildString {
             append("<!doctype html>\n<html lang=\"").append(escape(language))
@@ -154,8 +161,9 @@ object PageBuilder {
             append("<script id=\"malu-boot\" type=\"application/json\">").append(boot).append("</script>\n")
         }
         val end = buildString {
+            // Nobody sees the page before its scripts ran, so the engine need not draw it before.
             for ((path, script) in served) {
-                append("<script defer src=\"").append(path).append("\" data-script=\"").append(escape(script.name))
+                append("<script defer blocking=\"render\" src=\"").append(path).append("\" data-script=\"").append(escape(script.name))
                     .append("\"></script>\n")
             }
             append("</head>\n<body>\n<main class=\"board\" data-malu-root>\n")
@@ -171,6 +179,7 @@ object PageBuilder {
             middle = middle,
             end = end,
             scripts = served.toMap(),
+            favorites = favorites,
             snapshot = snapshot,
             insets = insets,
             source = PageSource(shown(styles), shown(modules), shown(scripts), language, fontsCss),
@@ -190,7 +199,7 @@ object PageBuilder {
         for (face in fonts.faces) {
             append("@font-face{font-family:").append(cssString(face.family))
                 .append(";src:url(\"").append(fontPath(face))
-                .append("\") format(\"").append(FORMATS[face.format] ?: face.format).append("\");font-weight:").append(face.weight)
+                .append("\") format(\"").append(FORMATS[face.format] ?: face.format).append("\");font-weight:").append(if (face.variable) "1 1000" else face.weight)
                 .append(";font-style:").append(if (face.italic) "italic" else "normal").append(";font-display:block}")
         }
         fonts.chosen?.let { family ->
@@ -222,7 +231,7 @@ object PageBuilder {
     // Popups keep no room for the settings button, which steps aside while one is open.
     fun insetsCss(insets: Insets) =
         ":root{--malu-inset-top:${insets.top}px;--malu-inset-right:${insets.right}px;" +
-            "--malu-inset-bottom:${insets.bottom}px;--malu-inset-left:${insets.left}px;--malu-bar-bottom:${insets.bar}px;" +
+            "--malu-inset-bottom:${insets.bottom}px;--malu-inset-left:${insets.left}px;" +
             "--malu-edge-left:${insets.edgeLeft}px;--malu-edge-right:${insets.edgeRight}px}" +
             "[popover]{--malu-inset-bottom:${insets.bottom - insets.room}px}"
 
@@ -235,6 +244,7 @@ object PageBuilder {
         val states: Map<String, EntityState>,
         val missing: List<String>,
         val modules: List<String>,
+        val favorites: List<String>?,
         /** The index of the card a preview is of. */
         val focus: Int? = null,
     )

@@ -223,38 +223,43 @@ test("a page that declares no look says so, which clears an earlier one", async 
   assert.deepEqual(page.sent.filter((message) => message.t === "look"), [{ t: "look", dark: false, look: null, load: 1 }]);
 });
 
-test("what the first render and the first live values change shows at once, while the board fades in", async () => {
+// Transitions of the board and of the card, which note when the page ends them.
+const transitions = (finished) => (window) => {
+  window.CSSTransition = class {
+    constructor(target) {
+      this.effect = { target };
+    }
+
+    finish() {
+      finished.push(this.effect.target.id || this.effect.target.localName);
+    }
+  };
+  window.document.getAnimations = () => [...window.document.querySelectorAll("main, #card")].map((target) => new window.CSSTransition(target));
+};
+
+test("the page appears with the states the app answers its hello with: they stand still, while the board fades in", async () => {
   const finished = [];
   const page = await dashboard([`<p id="card">{{ light.kitchen }}</p>`], {
     states: { "light.kitchen": light("off", 0) },
-    stub: (window) => {
-      window.CSSTransition = class {
-        constructor(target) {
-          this.effect = { target };
-        }
-
-        finish() {
-          finished.push(this.effect.target.id || this.effect.target.localName);
-        }
-      };
-      window.document.getAnimations = () =>
-        [...window.document.querySelectorAll("main, #card")].map((target) => new window.CSSTransition(target));
-    },
+    answer: null,
+    hidden: true,
+    stub: transitions(finished),
   });
-  await wait(50);
+  await wait(30);
+  assert.ok(!appeared(page), "the page waits for the app");
+
+  page.push({ changed: { "light.kitchen": light("on", 255) } });
+  await settle();
+  assert.ok(appeared(page));
+  assert.equal(page.$("#card").textContent, "on");
   assert.ok(finished.includes("card"));
   assert.ok(!finished.includes("main"), "the board's fade plays on");
 
-  finished.length = 0;
-  page.push({ changed: { "light.kitchen": light("on", 255) } });
   await wait(50);
-  assert.ok(finished.includes("card"), "the first live values replace the last known ones without a transition");
-
   finished.length = 0;
-  await wait(1500);
   page.push({ changed: { "light.kitchen": light("off", 0) } });
   await wait(50);
-  assert.deepEqual(finished, [], "a later change plays");
+  assert.deepEqual(finished, [], "what comes later glides into place");
 });
 
 test("the page the app opens with appears whole and at once: its board does not fade in", async () => {
@@ -262,24 +267,14 @@ test("the page the app opens with appears whole and at once: its board does not 
   await dashboard([`<p id="card">{{ light.kitchen }}</p>`], {
     states: { "light.kitchen": light("off", 0) },
     opening: true,
-    stub: (window) => {
-      window.CSSTransition = class {
-        constructor(target) {
-          this.effect = { target };
-        }
-
-        finish() {
-          finished.push(this.effect.target.id || this.effect.target.localName);
-        }
-      };
-      window.document.getAnimations = () =>
-        [...window.document.querySelectorAll("main, #card")].map((target) => new window.CSSTransition(target));
-    },
+    stub: transitions(finished),
   });
   await wait(50);
   assert.ok(finished.includes("card"));
   assert.ok(finished.includes("main"), "the system's start screen uncovers the page, so its first frame is the whole of it");
 });
+
+const appeared = (page) => page.document.documentElement.classList.contains("malu-ready");
 
 function pictures(window) {
   Object.defineProperty(window.HTMLImageElement.prototype, "complete", {
@@ -298,8 +293,6 @@ function arrive(page, selector, type = "load") {
   picture.dataset.arrived = "";
   picture.dispatchEvent(new page.window.Event(type));
 }
-
-const appeared = (page) => page.document.documentElement.classList.contains("malu-ready");
 
 test("a page appears with the pictures in sight, and does not wait for those out of sight or without an address", async () => {
   const page = await dashboard(
@@ -353,4 +346,25 @@ test("a page whose pictures are there appears at once", async () => {
   });
   await wait(30);
   assert.ok(appeared(page));
+});
+
+test("a preview reads what the dashboard keeps on the phone and changes nothing of it, the dashboard itself does", async () => {
+  for (const preview of [true, false]) {
+    let kept = null;
+    const page = await dashboard([`<p>Rooms</p>`], {
+      preview,
+      stub(window) {
+        kept = window.localStorage;
+        kept.setItem("malu.rooms", "[1]");
+      },
+    });
+    const { localStorage } = page.window;
+    assert.equal(localStorage.getItem("malu.rooms"), "[1]");
+    localStorage.setItem("malu.rooms", "[2]");
+    localStorage.setItem("other", "new");
+    assert.deepEqual([localStorage.getItem("malu.rooms"), localStorage.length], ["[2]", 2], "the page finds its own changes");
+    assert.deepEqual([kept.getItem("malu.rooms"), kept.length], preview ? ["[1]", 1] : ["[2]", 2]);
+    localStorage.clear();
+    assert.equal(kept.length, preview ? 1 : 0);
+  }
 });

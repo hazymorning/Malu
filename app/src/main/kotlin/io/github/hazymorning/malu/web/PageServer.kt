@@ -32,15 +32,16 @@ internal class PageServer(private val context: Context, private val graph: AppGr
 
     fun respond(request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
-        // Only the page is ever shown: a form that a script sends elsewhere does not take its place.
-        if (!url.isPage()) return if (request.isForMainFrame && url.scheme in WEB) status(403, "Forbidden") else null
-        if (request.method != "GET") return status(405, "Method Not Allowed")
+        val reads = request.method == "GET"
+        // Only the page is ever shown, whatever address a script gave it. A form that a script sends leaves it as it is.
+        if (request.isForMainFrame) return page?.takeIf { url.isPage() && reads }?.let(::serve) ?: status(204, "No Content")
+        if (!url.isPage()) return null
+        if (!reads) return status(405, "Method Not Allowed")
         val path = url.path.orEmpty()
         val encodedPath = url.encodedPath.orEmpty()
         val files = appFiles(context.assets)
         val current = loaded?.page
         return when {
-            path == "/" -> if (request.isForMainFrame) page?.let(::serve) ?: status(404, "Not Found") else status(403, "Forbidden")
             path == files.runtime.path -> files.runtime.response()
             path == files.base.path -> files.base.response()
             path == PageBuilder.CABIN_PATH ->
@@ -49,7 +50,7 @@ internal class PageServer(private val context: Context, private val graph: AppGr
             path.startsWith(PageBuilder.SCRIPT_PATH) ->
                 current?.scripts?.get(path)?.let { bytes("text/javascript", it.content.encodeToByteArray(), LONG_CACHE) }
                     ?: status(404, "Not Found")
-            // The preview's code may only have been pasted to look at: the app fetches nothing for it.
+            // The preview's code may only have been pasted to look at: the app asks no server but the home for it.
             path == IMAGE_PATH -> if (current?.preview == false) picture(url.getQueryParameter("url")) else status(403, "Forbidden")
             path.startsWith("/_malu/") -> status(404, "Not Found")
             forwarded(encodedPath) -> forward(request, encodedPath)
@@ -66,9 +67,11 @@ internal class PageServer(private val context: Context, private val graph: AppGr
 
     private fun font(path: String): WebResourceResponse {
         val face = graph.fonts.fonts.value.firstOrNull { PageBuilder.fontPath(it) == path } ?: return status(404, "Not Found")
-        val file = graph.fonts.file(face)
-        if (!file.exists()) return status(404, "Not Found")
-        return WebResourceResponse("font/${face.format}", null, 200, "OK", LONG_CACHE, file.inputStream())
+        return try {
+            WebResourceResponse("font/${face.format}", null, 200, "OK", LONG_CACHE, graph.fonts.file(face).inputStream())
+        } catch (e: IOException) {
+            status(404, "Not Found")
+        }
     }
 
     private fun forward(request: WebResourceRequest, path: String): WebResourceResponse {
@@ -76,7 +79,8 @@ internal class PageServer(private val context: Context, private val graph: AppGr
         val target = base.newBuilder().encodedPath(path).encodedQuery(request.url.encodedQuery).build()
         val builder = Request.Builder().url(target)
         for (name in FORWARDED_REQUEST_HEADERS) {
-            request.requestHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }
+            // A script may ask with any text, and OkHttp throws at one that no server takes.
+            request.requestHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) && it.value.all { char -> char in ' '..'~' } }
                 ?.let { builder.header(name, it.value) }
         }
         return try {
@@ -89,8 +93,8 @@ internal class PageServer(private val context: Context, private val graph: AppGr
                 response.close()
                 response = forwardHttp.newCall(builder.url(next).build()).execute()
             }
-            // A WebResourceResponse cannot redirect.
-            val code = if (response.code in 300..399) 502 else response.code
+            // A WebResourceResponse throws at a redirect, at a status beyond the known ones and at some servers' words for it.
+            val code = response.code.takeIf { it in 200..299 || it in 400..599 } ?: 502
             val type = response.body.contentType()
             val headers = response.headers.names()
                 .filter { it.lowercase() in FORWARDED_RESPONSE_HEADERS }
@@ -99,7 +103,7 @@ internal class PageServer(private val context: Context, private val graph: AppGr
                 type?.let { "${it.type}/${it.subtype}" } ?: "application/octet-stream",
                 type?.charset()?.name(),
                 code,
-                response.message.ifBlank { if (code in 200..299) "OK" else "Error" },
+                if (code < 300) "OK" else "Error",
                 headers,
                 response.body.byteStream(),
             )
@@ -129,7 +133,6 @@ internal class PageServer(private val context: Context, private val graph: AppGr
     private companion object {
         const val IMAGE_PATH = "/_malu/image"
         const val MOST_REDIRECTS = 3
-        val WEB = setOf("http", "https")
         val NO_STORE = mapOf("Cache-Control" to "no-store")
         val LONG_CACHE = mapOf("Cache-Control" to "max-age=31536000, immutable")
         // Keeps the preview's code on the app's origin; Chromium leaves WebRTC outside any policy.

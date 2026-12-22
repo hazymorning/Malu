@@ -5,14 +5,13 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.hazymorning.malu.graph
+import io.github.hazymorning.malu.AppGraph
 
 @Composable
-fun UpdateMessages(host: SnackbarHostState) {
-    val updates = LocalContext.current.graph.updates
+fun UpdateMessages(graph: AppGraph, host: SnackbarHostState) {
+    val updates = graph.updates
     val resources = LocalResources.current
     val pending by updates.messages.collectAsStateWithLifecycle()
     val message = pending.firstOrNull() ?: return

@@ -46,6 +46,11 @@ class NetworkFingerprintTest {
     }
 
     @Test
+    fun aNetworkKeepsTheIdUnderWhichItWasConfirmedAsHome() {
+        assertEquals("db61125e90b50b9321671b42", id(listOf(router, ip("fe80::3681:c4ff:fe12:3456")), listOf(router)))
+    }
+
+    @Test
     fun aNetworkWithNothingToTellItByHasNoFingerprint() {
         assertNull(NetworkFingerprint.id("wifi", NetworkFingerprint.parts(emptyList(), emptyList(), emptyList(), null)))
     }

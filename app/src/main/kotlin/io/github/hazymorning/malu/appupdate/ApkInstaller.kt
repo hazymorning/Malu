@@ -1,13 +1,11 @@
 package io.github.hazymorning.malu.appupdate
 
 import android.content.Context
-import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.CERT_INPUT_RAW_X509
-import android.content.pm.PackageManager.PackageInfoFlags
-import android.os.Build
 import androidx.annotation.StringRes
+import io.github.hazymorning.malu.BuildConfig
 import io.github.hazymorning.malu.R
 import java.io.File
 import java.io.IOException
@@ -19,32 +17,14 @@ class ApkInstaller(private val app: Context) {
         val pm = app.packageManager
         // Android 10 to 12 read an archive's signers only with GET_SIGNATURES.
         @Suppress("DEPRECATION")
-        val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
-        val info = archive(apk, flags)
+        val info = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES)
         val signers = info?.signingInfo?.run { if (hasMultipleSigners()) apkContentsSigners else signingCertificateHistory }
         val ours = info?.packageName == app.packageName &&
             signers.orEmpty().any { pm.hasSigningCertificate(app.packageName, it.toByteArray(), CERT_INPUT_RAW_X509) }
-        val installed =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(app.packageName, PackageInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageInfo(app.packageName, 0)
-            }
         return when {
             info == null || !ours -> R.string.update_not_ours
-            info.longVersionCode <= installed.longVersionCode -> R.string.update_not_newer
+            info.longVersionCode <= BuildConfig.VERSION_CODE -> R.string.update_not_newer
             else -> null
-        }
-    }
-
-    private fun archive(apk: File, flags: Int): PackageInfo? {
-        val pm = app.packageManager
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getPackageArchiveInfo(apk.path, PackageInfoFlags.of(flags.toLong()))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.getPackageArchiveInfo(apk.path, flags)
         }
     }
 

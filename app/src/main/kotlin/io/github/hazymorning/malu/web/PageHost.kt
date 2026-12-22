@@ -17,6 +17,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewRenderProcess
+import android.webkit.WebViewRenderProcessClient
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.webkit.JavaScriptReplyProxy
@@ -41,7 +43,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -71,9 +75,15 @@ data class PageProblem(
     val line: Int = 0,
 )
 
-/** A WebView that shows a [Page]. The page reaches the app only through messages, so the login never reaches it. */
+/**
+ * Shows a [Page] in a WebView, and in a new one when its renderer is gone. The page reaches the app only through messages,
+ * so the login never reaches it.
+ */
 @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
-class PageHost private constructor(private val view: PageView, private val graph: AppGraph, private val listener: Listener) {
+class PageHost(private val context: Context, private val graph: AppGraph, private val listener: Listener) {
+    /** Why no page shows: there is no WebView, or only one too old for it, or the page itself keeps stopping. */
+    enum class Trouble { MISSING, OUTDATED, STOPPING }
+
     interface Listener {
         fun opening(): Boolean = false
         fun onReady() {}
@@ -96,51 +106,87 @@ class PageHost private constructor(private val view: PageView, private val graph
         fun covered(): Boolean = false
     }
 
-    /** A loaded page that reported ready, and the states it has. */
-    private class Ready(val proxy: JavaScriptReplyProxy, var sent: EntitySnapshot)
+    /** A page that said hello, and so can be told something, with the states it was [built] with. */
+    private class Greeted(val proxy: JavaScriptReplyProxy, val built: EntitySnapshot)
 
-    val webView: WebView get() = view
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val server = PageServer(view.context, graph, listener::opening)
+    private val server = PageServer(context, graph, listener::opening)
     private val name = "page-${hosts.incrementAndGet()}"
-    private val input = view.input
+    // elapsedRealtime goes on in deep sleep, so a touch from before the screen went off is old once it is on again.
+    private val input = InputGate(SystemClock::elapsedRealtime)
     private val taps = OncePerInput(input)
     private val dialogs = OncePerInput(input)
     private val edits = OncePerInput(input)
-    private val budget = MessageBudget(MOST_MESSAGES_PER_SECOND, LEAST_MESSAGE)
-    private val ready = MutableStateFlow<Ready?>(null)
-    private var lastReady = 0
-    private var followed = 0
+    private var speaker: JavaScriptReplyProxy? = null
+    private var budget = MessageBudget(MOST_MESSAGES_PER_SECOND, LEAST_MESSAGE)
+    private val greeted = MutableStateFlow<Greeted?>(null)
     private var insets = Insets()
+    /** The favorites the page shows: those it was built with, or what the user chose on it since. */
+    private var favorites: List<String>? = null
     private var editing = false
     private var selected: String? = null
-    private var arranged: List<String>? = null
-    private var scrollTop = 0
     private var changes = 0
+    private var view: PageView? = null
+    private var stopped: Long? = null
+    private val troubleState = MutableStateFlow<Trouble?>(null)
+    val trouble: StateFlow<Trouble?> = troubleState.asStateFlow()
+    private val lossesState = MutableStateFlow(0)
+    /** Counts the WebViews that went with their renderer. After each, the page needs a new frame to [fill]. */
+    val losses: StateFlow<Int> = lossesState.asStateFlow()
+
+    val webView: WebView? get() = view
 
     init {
-        configure()
-        scope.launch {
-            combine(ready, graph.entities.snapshot) { page, snapshot -> page to snapshot }
-                .collect { (page, snapshot) -> if (page != null) push(page, snapshot) }
+        scope.launch { greeted.collectLatest { page -> if (page != null) tellStates(page) } }
+    }
+
+    /** Puts the page into [frame], and where it has no WebView yet, builds one. */
+    fun fill(frame: ViewGroup) {
+        val shown = view ?: open() ?: return
+        (shown.parent as? ViewGroup)?.removeView(shown)
+        frame.addView(shown, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        if (shown.url == null && server.page != null) load()
+    }
+
+    private fun open(): PageView? {
+        if (outdated()) {
+            troubleState.value = Trouble.OUTDATED
+            return null
         }
+        val opened = try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) PageView(context, input) else null
+        } catch (e: Exception) {
+            // There is no WebView, or it updates right now.
+            null
+        }
+        if (opened == null) troubleState.value = Trouble.MISSING else configure(opened)
+        view = opened
+        return opened
     }
 
     /** Shows [next] and tells whether that loads the page anew. */
     fun show(next: Page): Boolean {
         val current = server.page
         server.page = next
-        val moved = arranged
-        arranged = null
-        if (current != null && next.sameAs(current, moved)) return false
+        if (view != null && current != null && next.isWithin(current) && next.favorites == favorites) {
+            if (next.cards != current.cards) send(cardsMessage(next))
+            return false
+        }
+        retry()
         load()
         return true
+    }
+
+    /** Lets a page that kept stopping start over. */
+    fun retry() {
+        stopped = null
+        troubleState.compareAndSet(Trouble.STOPPING, null)
     }
 
     fun setInsets(next: Insets) {
         if (next == insets) return
         insets = next
-        if (ready.value != null) applyInsets()
+        send(insetsMessage())
     }
 
     /** Frames the modules, one of them [selected]; a tap on a frame selects its module instead of reaching the page. */
@@ -171,23 +217,40 @@ class PageHost private constructor(private val view: PageView, private val graph
 
     fun destroy() {
         scope.cancel()
-        ready.value = null
         graph.following.pageUses(name, emptySet(), replace = true)
-        view.stopLoading()
-        (view.parent as? ViewGroup)?.removeView(view)
-        view.destroy()
+        close()
     }
 
+    private fun close() {
+        greeted.value = null
+        val closed = view ?: return
+        view = null
+        closed.stopLoading()
+        (closed.parent as? ViewGroup)?.removeView(closed)
+        closed.destroy()
+    }
+
+    /** Gives up a WebView whose renderer is gone. If it was in sight twice in a row, that is the page's doing, and none follows. */
+    private fun lose(gone: WebView) {
+        val inSight = gone.isShown && gone.windowVisibility == View.VISIBLE
+        val now = SystemClock.elapsedRealtime()
+        val again = inSight && stopped?.let { now - it < SOON } == true
+        if (inSight) stopped = now
+        close()
+        listener.onGone()
+        if (again) troubleState.value = Trouble.STOPPING else lossesState.value++
+    }
+
+    /** Loads the page anew, which keeps its view and where it is scrolled to. A WebView still to come loads it itself. */
     private fun load() {
-        if (ready.value != null) scrollTop = (view.scrollY / view.resources.displayMetrics.density).roundToInt()
-        ready.value = null
-        // A rebuilt dashboard opens in the view it showed.
-        val address = rebuiltAddress(view.url)
-        if (address != null) view.loadUrl(address) else view.reload()
+        greeted.value = null
+        favorites = server.page?.favorites
+        val view = view ?: return
+        if (view.url == null) view.loadUrl("${PageBuilder.ORIGIN}/") else view.reload()
     }
 
     private fun send(message: JsonObject) {
-        ready.value?.proxy?.let { post(it, message.toString()) }
+        greeted.value?.let { post(it.proxy, message.toString()) }
     }
 
     private fun post(proxy: JavaScriptReplyProxy, text: String) {
@@ -201,31 +264,29 @@ class PageHost private constructor(private val view: PageView, private val graph
         selected?.let { put("selected", it) }
     }
 
-    private fun applyInsets() {
-        changes++
-        val css = HaJson.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(PageBuilder.insetsCss(insets)))
-        view.evaluateJavascript(
-            "(()=>{const s=document.getElementById('malu-insets');if(s)s.textContent=$css;" +
-                "document.documentElement.classList.toggle('keyboard',${insets.keyboard})})()",
-            null,
-        )
+    private fun cardsMessage(page: Page) = buildJsonObject {
+        put("t", "cards")
+        put("cards", JsonArray(page.cards.map { (id, name) -> JsonArray(listOf(JsonPrimitive(id), JsonPrimitive(name))) }))
     }
 
-    private suspend fun push(page: Ready, snapshot: EntitySnapshot) {
-        val sent = page.sent
-        val text = withContext(Dispatchers.Default) { statesMessage(snapshot, sent) } ?: return
-        if (ready.value !== page) return
-        post(page.proxy, text)
-        page.sent = snapshot
+    private fun insetsMessage() = buildJsonObject {
+        put("t", "insets")
+        put("css", PageBuilder.insetsCss(insets))
+        put("keyboard", insets.keyboard)
     }
 
-    /** Follows [ids] for the page of [load]; the first of a load replaces what the loads before it used. */
-    private fun follow(load: Int, ids: Set<String>) {
-        graph.following.pageUses(name, ids, replace = followed != load)
-        followed = load
+    /** Tells [page] what it lacks of the home's states. It appears with the first answer, which so goes out even if it lacks nothing. */
+    private suspend fun tellStates(page: Greeted) {
+        var told: EntitySnapshot? = null
+        graph.entities.snapshot.collect { snapshot ->
+            val lacks = withContext(Dispatchers.Default) { statesMessage(snapshot, told ?: page.built) }
+            if (lacks != null || told == null) post(page.proxy, lacks ?: NOTHING_NEW)
+            told = snapshot
+        }
     }
 
-    private fun configure() {
+    private fun configure(view: PageView) {
+        warmUpRenderer(view)
         with(view.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -242,7 +303,7 @@ class PageHost private constructor(private val view: PageView, private val graph
         view.setBackgroundColor(Color.TRANSPARENT)
         view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         // A page's console may name the home's states, so only a debug build logs it.
-        val debuggable = view.context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         view.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: ConsoleMessage): Boolean = !debuggable
 
@@ -266,6 +327,14 @@ class PageHost private constructor(private val view: PageView, private val graph
             }
         }
         view.webViewClient = Client()
+        view.webViewRenderProcessClient = object : WebViewRenderProcessClient() {
+            /** A touch or a load got no answer for five seconds, after which Android takes an app for hung as well. */
+            override fun onRenderProcessUnresponsive(view: WebView, renderer: WebViewRenderProcess?) {
+                renderer?.terminate()
+            }
+
+            override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) = Unit
+        }
         WebViewCompat.addWebMessageListener(view, BRIDGE, setOf(PageBuilder.ORIGIN)) { _, message, _, isMainFrame, proxy ->
             val data = message.data
             if (isMainFrame && data != null) receive(data, proxy)
@@ -279,35 +348,31 @@ class PageHost private constructor(private val view: PageView, private val graph
     }
 
     private fun receive(data: String, proxy: JavaScriptReplyProxy) {
+        // Each page has a budget of its own, or one that floods the app would keep the next from saying hello.
+        if (proxy != speaker) {
+            speaker = proxy
+            budget = MessageBudget(MOST_MESSAGES_PER_SECOND, LEAST_MESSAGE)
+        }
         if (!scope.isActive || data.length > MOST_MESSAGE || !budget.take(data.length, SystemClock.elapsedRealtime())) return
         val message = runCatching { HaJson.parseToJsonElement(data) as? JsonObject }.getOrNull() ?: return
         val loaded = server.loaded ?: return
         if ((message["load"] as? JsonPrimitive)?.intOrNull != loaded.number) return
         when (message.text("t")) {
+            "hello" -> {
+                graph.following.pageUses(name, message.texts("ids").toSet(), replace = true)
+                if (insets != loaded.page.insets) post(proxy, insetsMessage().toString())
+                server.page?.takeIf { it.cards != loaded.page.cards }?.let { post(proxy, cardsMessage(it).toString()) }
+                greeted.value = Greeted(proxy, loaded.page.snapshot)
+            }
             "ready" -> {
-                if (loaded.number == lastReady) return
-                lastReady = loaded.number
-                changes++
-                ready.value = Ready(proxy, loaded.page.snapshot)
-                if (insets != loaded.page.insets) applyInsets()
-                if (scrollTop > 0) {
-                    send(
-                        buildJsonObject {
-                            put("t", "scroll")
-                            put("top", scrollTop)
-                        },
-                    )
-                }
-                scrollTop = 0
                 if (editing) send(editingMessage())
-                follow(loaded.number, emptySet())
                 graph.following.pageReady()
                 listener.onOwnSettings(message.flag("settings"))
                 listener.onReady()
                 listener.onView(message.flag("away"))
                 whenDrawn(loaded.number)
             }
-            "need" -> follow(loaded.number, message.texts("ids").toSet())
+            "need" -> graph.following.pageUses(name, message.texts("ids").toSet(), replace = false)
             "call" -> call(message, proxy, loaded.page.preview)
             "read" -> answer(message, proxy) { read(message) }
             "settings" -> when {
@@ -325,7 +390,7 @@ class PageHost private constructor(private val view: PageView, private val graph
                     line = (message["line"] as? JsonPrimitive)?.intOrNull ?: 0,
                 ),
             )
-            "tap" -> if (taps.allow()) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            "tap" -> if (taps.allow()) view?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             "module" -> message.text("id")?.let { id ->
                 if (editing && edits.allow()) listener.onModule(id, message.texts("leads"))
             }
@@ -337,49 +402,36 @@ class PageHost private constructor(private val view: PageView, private val graph
                 val phase = message.text("phase").orEmpty()
                 dragOverBin(phase, message.flag("bin"), editing, input.recent())?.let { bin -> listener.onDrag(phase, bin) }
             }
-            "order" -> if (editing) {
-                val ids = message.texts("ids")
-                arranged = ids
-                listener.onOrder(ids)
+            "order" -> if (editing && edits.allow()) listener.onOrder(message.texts("ids"))
+            "favorites" -> if (!loaded.page.preview) {
+                favorites = message.texts("ids")
+                graph.library.setFavorites(message.texts("ids"))
             }
             "remove" -> message.text("id")?.let { id -> if (editing && edits.allow()) listener.onRemove(id) }
         }
     }
 
-    private fun whenDrawn(load: Int) {
-        var told = false
-        val tell = Runnable {
-            if (!told && scope.isActive && server.loaded?.number == load) {
-                told = true
-                listener.onDrawn()
-            }
+    /** Tells once the next frame would show the page as it is now, also while another screen hides it. */
+    private fun whenDrawn(load: Int) = view?.postVisualStateCallback(load.toLong(), object : WebView.VisualStateCallback() {
+        override fun onComplete(requestId: Long) {
+            if (scope.isActive && server.loaded?.number == load) listener.onDrawn()
         }
-        view.postVisualStateCallback(load.toLong(), object : WebView.VisualStateCallback() {
-            override fun onComplete(requestId: Long) = tell.run()
-        })
-        // The callback waits for the WebView to be visible, which it may not be yet.
-        view.postDelayed(tell, DRAWN_LIMIT)
-    }
+    })
 
     private fun call(message: JsonObject, proxy: JavaScriptReplyProxy, preview: Boolean) {
         val action = message.text("action").orEmpty()
-        var data = message["data"] as? JsonObject ?: JsonObject(emptyMap())
-        var target = message["target"] as? JsonObject
-        if (target == null && data["target"] is JsonObject) {
-            target = data["target"] as JsonObject
-            data = JsonObject(data - "target")
-        }
+        val data = message["data"] as? JsonObject ?: JsonObject(emptyMap())
         val refused = when {
             mayRun(action, preview, input.recent()) -> null
-            preview -> HaError("preview", view.context.getString(R.string.problem_preview, action))
-            else -> HaError("touch", view.context.getString(R.string.problem_touch))
+            preview -> HaError("preview", context.getString(R.string.problem_preview, action))
+            else -> HaError("touch", context.getString(R.string.problem_touch))
         }
         answer(message, proxy) {
             if (refused != null) throw refused
             val parts = action.split('.')
             if (parts.size != 2) throw HaError("invalid_format", action)
             val responds = graph.catalog.catalog.value?.action(action)?.responds == true
-            (graph.connection.callService(parts[0], parts[1], data, target, responds) as? JsonObject)?.get("response")
+            (graph.connection.callService(parts[0], parts[1], data, message["target"] as? JsonObject, responds) as? JsonObject)?.get("response")
         }
     }
 
@@ -431,8 +483,8 @@ class PageHost private constructor(private val view: PageView, private val graph
     private fun failure(id: Int, e: Exception): JsonObject {
         val (code, error) = when (e) {
             is HaError -> e.code to (e.message ?: e.code)
-            is NotConnectedException -> "not_connected" to view.context.getString(R.string.problem_not_connected)
-            else -> "no_answer" to view.context.getString(R.string.problem_no_answer)
+            is NotConnectedException -> "not_connected" to context.getString(R.string.problem_not_connected)
+            else -> "no_answer" to context.getString(R.string.problem_no_answer)
         }
         return buildJsonObject {
             put("t", "result")
@@ -468,18 +520,19 @@ class PageHost private constructor(private val view: PageView, private val graph
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            ready.value = null
-            listener.onGone()
+            lose(view)
             return true
         }
     }
 
     companion object {
         private const val BRIDGE = "maluNative"
+        private const val NOTHING_NEW = """{"t":"states"}"""
         private const val DEFAULT_HOURS = 24
         private val ATTRIBUTE_NAME = Regex("^[\\w -]{1,64}$")
         private const val SCENE_WAIT = 10_000L
-        private const val DRAWN_LIMIT = 250L
+        /** A page that stops again this soon after it stopped would go on so. */
+        private const val SOON = 30_000L
         private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto", "tel", "sms", "geo")
         private const val MOST_MESSAGE = 1 shl 20
         private const val MOST_MESSAGES_PER_SECOND = 4 shl 20
@@ -489,21 +542,9 @@ class PageHost private constructor(private val view: PageView, private val graph
         private const val LEAST_CHROMIUM = 117
 
         /** Whether the installed WebView is older than the page needs; one whose version cannot be read is taken as new. */
-        fun outdated(): Boolean {
+        private fun outdated(): Boolean {
             val version = WebView.getCurrentWebViewPackage()?.versionName ?: return false
             return (version.substringBefore('.').toIntOrNull() ?: return false) < LEAST_CHROMIUM
-        }
-
-        fun create(context: Context, graph: AppGraph, listener: Listener): PageHost? {
-            // Without a WebView, or while it updates, there is no page to host.
-            val view = try {
-                if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return null
-                PageView(context)
-            } catch (e: Exception) {
-                return null
-            }
-            warmUpRenderer(view)
-            return PageHost(view, graph, listener)
         }
 
         @OptIn(Profile.ExperimentalWarmUpRendererProcess::class)
@@ -602,14 +643,5 @@ internal class MessageBudget(private val perSecond: Int, private val least: Int)
         }
         spent += cost
         return true
-    }
-}
-
-internal fun rebuiltAddress(shown: String?): String? {
-    val view = shown?.substringAfter('#', "").orEmpty()
-    return when {
-        view.isEmpty() -> "${PageBuilder.ORIGIN}/"
-        shown?.substringBefore('#') == "${PageBuilder.ORIGIN}/" -> null
-        else -> "${PageBuilder.ORIGIN}/#$view"
     }
 }

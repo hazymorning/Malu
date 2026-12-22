@@ -1,6 +1,8 @@
 package io.github.hazymorning.malu.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.MapSerializer
@@ -22,9 +24,11 @@ class DraftStoreTest {
 
     private fun onDisk() = JsonFile(file, MapSerializer(String.serializer(), String.serializer())).read()
 
+    private fun TestScope.store() = DraftStore(file, this).apply { load() }
+
     @Test
     fun aDraftReachesTheNextReaderAtOnceAndTheDiskAMomentLater() = runTest {
-        val drafts = DraftStore(file, this)
+        val drafts = store()
         drafts.put("a", "typed")
         drafts.put("b", "more")
         assertEquals("typed", drafts.get("a"))
@@ -38,19 +42,31 @@ class DraftStoreTest {
     }
 
     @Test
-    fun aDraftIsThereBeforeTheStoreWasLoaded() = runTest {
-        DraftStore(file, this).apply { put("a", "kept") }.flush()
-        assertEquals("kept", DraftStore(file, this).get("a"))
+    fun aDraftIsThereAtTheNextStart() = runTest {
+        store().apply { put("a", "kept") }.flush()
+        assertEquals("kept", store().get("a"))
     }
 
     @Test
-    fun aDraftKeptBeforeTheLoadLeavesTheOthersOnTheDisk() = runTest {
-        DraftStore(file, this).apply { put("a", "earlier") }.flush()
-        val drafts = DraftStore(file, this)
-        drafts.put("b", "now")
-        drafts.load()
+    fun typingWritesTheDiskOnlyEveryOtherSecond() = runTest {
+        val drafts = store()
+        val written = (1..100).map {
+            delay(100)
+            drafts.put("a", "typed $it")
+            onDisk()
+        }.distinct()
+        assertEquals("the disk in ten seconds: $written", 5, written.size)
+    }
+
+    @Test
+    fun leavingTheAppWithoutADraftWritesNothing() = runTest {
+        val drafts = store()
         drafts.flush()
-        assertEquals("earlier", drafts.get("a"))
-        assertEquals(mapOf("a" to "earlier", "b" to "now"), onDisk())
+        assertFalse(file.exists())
+        drafts.put("a", "typed")
+        drafts.flush()
+        drafts.remove("a")
+        drafts.flush()
+        assertFalse(file.exists())
     }
 }

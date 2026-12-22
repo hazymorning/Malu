@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { light, plain, scriptPart, style } from "./page.mjs";
+import { SCRIPTS, malu } from "./malu.mjs";
+import { light, native, plain, style } from "./page.mjs";
 import { NOW, board } from "./parts.mjs";
 
 const entity = (id, state, attributes = {}) => ({ entity_id: id, state, attributes });
@@ -11,18 +12,46 @@ const INFO = `<a href="#home" data-view-link="home">Home</a>
   </section>`;
 const calls = (page) => page.calls().map(({ action, data, target }) => [action, data, target?.entity_id]);
 
-test("the parts of the Malu script work in either order: a part that comes before the core waits for it", async (t) => {
+test("the parts of the Malu script work with the core before or after them: a part that comes before it waits", async (t) => {
   const day = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long" }).format(NOW);
-  for (const order of [["script-core.js", "script-views.js"], ["script-views.js", "script-core.js"]]) {
+  for (const order of [SCRIPTS, [...SCRIPTS.slice(1), SCRIPTS[0]]]) {
     const page = await board(t,
       [`<header class="greeting"><p data-today="calendar.none"></p></header>
         <div class="grid"><button class="tile" id="lamp" data-entity="light.desk"><span class="status"><span data-show="light.desk light"></span></span></button></div>`],
-      { parts: order.map(scriptPart), states: { "light.desk": lamp("light.desk", 255) } },
+      { parts: order.map(malu), states: { "light.desk": lamp("light.desk", 255) } },
     );
     assert.equal(page.$("#lamp .status").textContent, "100 %", `the core draws the values, ${order.join(" then ")}`);
     assert.equal(page.$("[data-today]").textContent, day, `the views write the day, ${order.join(" then ")}`);
     assert.deepEqual(page.errors(), []);
   }
+});
+
+test("each part of the Malu script takes only what a part before it shares, and says every word in both languages", async (t) => {
+  const probe = "(window.maluStyle ??= []).push((style) => { (window.shared ??= []).push(Object.keys(style)); window.words = style.T; });";
+  const words = {};
+  const spoken = {};
+  for (const lang of ["de", "en"]) {
+    const page = await board(t, [""], { parts: SCRIPTS.flatMap((name) => [malu(name), probe]), lang });
+    SCRIPTS.slice(1).forEach((name, before) => {
+      const [, taken] = malu(name).match(/^  const \{\n(.*?)\n  \} = style;$/ms);
+      const missing = taken.split(",").map((each) => each.split(":")[0].trim()).filter((each) => each && !page.window.shared[before].includes(each));
+      assert.deepEqual(missing, [], name);
+    });
+    const paths = (texts, at = "") => Object.entries(texts).flatMap(([key, text]) => (text?.constructor?.name === "Object" ? paths(text, `${at}${key}.`) : `${at}${key}`));
+    words[lang] = paths(page.window.words).sort();
+    spoken[lang] = page.window.words.today;
+    assert.deepEqual(page.errors(), []);
+  }
+  assert.deepEqual(words.de, words.en);
+  const said = SCRIPTS.flatMap((name) => [...malu(name).matchAll(/\bT\.(\w+)/g)].map(([, word]) => word));
+  assert.deepEqual(said.filter((word) => !words.en.some((path) => path.split(".")[0] === word)), []);
+  assert.deepEqual(spoken, { de: "Heute", en: "Today" });
+});
+
+test("what a script moves goes as the stylesheet has everything else go", async (t) => {
+  const page = await board(t, [""], { parts: [style, "(window.maluStyle ??= []).push(({ MOVE }) => { window.move = MOVE; });"] });
+  const declared = (name) => malu("style-basics.css").match(new RegExp(`${name}: ([^;]+);`))[1];
+  assert.deepEqual({ ...page.window.move }, { duration: parseFloat(declared("--time-move")) * 1000, easing: declared("--ease-enter") });
 });
 
 test("a change from Home Assistant draws again what shows that entity, and what was never drawn", async (t) => {
@@ -47,9 +76,82 @@ test("a change from Home Assistant draws again what shows that entity, and what 
   assert.equal(page.$("#hall").textContent, "100 %");
   assert.equal(page.$("#lit").textContent, "2 on", "a count is drawn again when an entity it counts changes");
   page.$(".grid").insertAdjacentHTML("beforeend", `<span id="late" data-show="light.desk light"></span>`);
-  page.push({ changed: { "light.hall": lamp("light.hall") } });
+  await page.tick();
+  assert.equal(page.$("#late").textContent, "50 %", "what a script puts into the page is drawn at once");
+  page.$("#late").dataset.show = "light.hall light";
+  await page.tick();
+  assert.equal(page.$("#late").textContent, "100 %", "and drawn anew when it is to show another entity");
+});
+
+// Notes each value it draws, and shows the sum of two sensors, of which the markup names only one.
+const SUM = `(window.maluStyle ??= []).push(({ FORMATS }) => {
+  window.drawn = [];
+  FORMATS.sum = (entity) => {
+    window.drawn.push(document.documentElement.dataset.view);
+    return String(Number(entity.state) + Number(ha.state("sensor.b")));
+  };
+});`;
+const sensors = (a, b) => ({ "sensor.a": entity("sensor.a", String(a)), "sensor.b": entity("sensor.b", String(b)) });
+
+test("a value is drawn again for every entity its format read, though nothing names them, and for no other", async (t) => {
+  const page = await board(t, [`<p id="sum" data-show="sensor.a sum"></p>`], { parts: [style, SUM], states: { ...sensors(1, 2), "light.desk": lamp("light.desk") } });
+  assert.equal(page.$("#sum").textContent, "3");
+  assert.equal(page.window.drawn.length, 1, "once before the page appears");
+  page.push({ changed: { "sensor.b": entity("sensor.b", "5") } });
   await page.tick(20);
-  assert.equal(page.$("#late").textContent, "50 %");
+  assert.equal(page.$("#sum").textContent, "6");
+  page.push({ changed: { "light.desk": lamp("light.desk", 255) } });
+  await page.tick(20);
+  assert.equal(page.window.drawn.length, 2);
+});
+
+test("a script written for Malu 0.2 still draws its steps: at the start, as an entity it read changes, as a view opens, and for nothing else", async (t) => {
+  const old = `(window.maluStyle ??= []).push(({ all, drawing, setText, step }) => {
+    const due = drawing();
+    window.runs = [];
+    step((only) => {
+      window.runs.push(only);
+      for (const card of all("[data-dinner]")) if (due(card, only, [card.dataset.dinner])) setText(card, ha.state(card.dataset.dinner));
+    }, "views");
+    // One that makes its elements anew each time does not draw itself on and on.
+    step(() => document.querySelector("#made").innerHTML = "<b>" + ha.state("sensor.dinner") + "</b>", "last");
+  });`;
+  const page = await board(t,
+    [`<a href="#home" data-view-link="home">Home</a><a href="#kitchen" data-view-link="kitchen">Kitchen</a><p id="made"></p>`,
+      `<section data-view="kitchen"><p id="dinner" data-dinner="sensor.dinner"></p></section>`],
+    { parts: [style, old], states: { "sensor.dinner": entity("sensor.dinner", "Soup"), "light.desk": lamp("light.desk") } });
+  const shown = () => ["#dinner", "#made"].map((id) => page.$(id).textContent);
+  assert.deepEqual([plain(page.window.runs), shown()], [[null], ["", "Soup"]], "once at the start, before the kitchen's card is in the page");
+  page.push({ changed: { "light.desk": lamp("light.desk", 255) } });
+  await page.tick(100);
+  assert.equal(page.window.runs.length, 1);
+  page.window.location.hash = "#kitchen";
+  await page.tick(100);
+  assert.deepEqual([page.window.runs.length, shown()], [2, ["Soup", "Soup"]]);
+  page.push({ changed: { "sensor.dinner": entity("sensor.dinner", "Pasta") } });
+  await page.tick(100);
+  assert.deepEqual([plain(page.window.runs), shown()], [[null, null, null], ["Pasta", "Pasta"]], "with null, for everything");
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a view is drawn once as it opens, before the transition takes its picture", async (t) => {
+  const page = await board(t,
+    [`<a href="#home" data-view-link="home">Home</a><a href="#cellar" data-view-link="cellar">Cellar</a>`,
+      `<section data-view="cellar"><p id="sum" data-show="sensor.a sum"></p></section>`],
+    { parts: [style, SUM], states: sensors(1, 2) });
+  const pictures = [];
+  const { document } = page.window;
+  const start = document.startViewTransition;
+  document.startViewTransition = (update) => {
+    const transition = start(update);
+    transition.updateCallbackDone.then(() => pictures.push(page.$("#sum").textContent));
+    return transition;
+  };
+  assert.deepEqual(plain(page.window.drawn), [], "nothing is drawn while another view shows");
+  page.window.location.hash = "#cellar";
+  await page.tick(100);
+  assert.deepEqual(pictures, ["3"]);
+  assert.deepEqual(plain(page.window.drawn), ["cellar"]);
 });
 
 test("entities joined by commas show as one number, their mean or with low or high their lowest or highest; one without a number does not count", async (t) => {
@@ -66,6 +168,27 @@ test("entities joined by commas show as one number, their mean or with low or hi
   page.push({ changed: { "sensor.c": sensor("sensor.c", "26") } });
   await page.tick(20);
   assert.deepEqual(shown(), ["23°", "20°", "26°", "26"], "a change of any of them draws it again");
+});
+
+test("a value whose entity Home Assistant does not know names it, one that is only late waits, and spaces and line breaks may part its words", async (t) => {
+  const page = await board(t,
+    [`<p id="typo" data-show="light.kichen light"></p><p id="wrong" data-show="Kitchen light"></p><p id="late" data-show="light.late light">…</p>
+      <p id="loose" data-show="  light.hall
+        light "></p><p id="one" data-show="light.hall,light.gone light"></p>`],
+    { states: { "light.hall": lamp("light.hall", 255) } },
+  );
+  const shown = () => ["typo", "wrong", "late", "loose", "one"].map((id) => page.$(`#${id}`).textContent);
+  assert.deepEqual(shown(), ["", "⚠ Kitchen", "…", "100 %", "100 %"], "until Home Assistant has told which entities it knows");
+  page.push({ missing: ["light.kichen", "light.gone"] });
+  await page.tick(20);
+  assert.deepEqual(shown(), ["⚠ light.kichen", "⚠ Kitchen", "…", "100 %", "100 %"]);
+  page.push({ removed: ["light.hall"], missing: ["light.kichen", "light.gone", "light.hall"] });
+  await page.tick(20);
+  assert.deepEqual(shown().slice(3), ["⚠ light.hall", "⚠ light.hall"], "a lamp that left Home Assistant does not go on shining");
+  page.push({ changed: { "light.kichen": lamp("light.kichen"), "light.hall": lamp("light.hall", 128) }, missing: [] });
+  await page.tick(20);
+  assert.deepEqual(shown().slice(0, 4), ["Off", "⚠ Kitchen", "…", "50 %"]);
+  assert.deepEqual(page.errors(), []);
 });
 
 test("values and counts in a view that does not show wait for it, and show what holds once it does", async (t) => {
@@ -86,34 +209,33 @@ test("values and counts in a view that does not show wait for it, and show what 
   assert.deepEqual([page.$("#there").textContent, page.$("#lit").textContent], ["50 %", "1 on"]);
 });
 
-test("what says how long ago something was moves on with the clock, while other values wait for their entity", async (t) => {
-  const page = await board(t,
-    [`<p id="ago"><span data-show="sensor.door_opened ago"></span></p><p id="desk"><span data-show="light.desk light"></span></p>`],
-    { states: { "sensor.door_opened": entity("sensor.door_opened", new Date(NOW - 10 * 6e4).toISOString()), "light.desk": lamp("light.desk", 255) } },
-  );
-  assert.equal(page.$("#ago").textContent, "10 min ago");
-  page.$("#desk span").textContent = "untouched";
-  await page.tick(5 * 6e4, 1000);
-  assert.equal(page.$("#ago").textContent, "15 min ago");
-  assert.equal(page.$("#desk span").textContent, "untouched");
-});
-
-test("a format of a part moves on with the clock once the part names it among the TIMED ones", async (t) => {
-  const part = `(window.maluStyle ??= []).push(({ FORMATS, TIMED, moment }) => {
+test("what says how long ago something was moves on with the clock, in a format of a part as well", async (t) => {
+  const part = `(window.maluStyle ??= []).push(({ FORMATS, moment }) => {
     FORMATS.minutes = (entity, value) => \`\${Math.round((Date.now() - moment(value)) / 6e4)} min\`;
-    FORMATS.frozen = FORMATS.minutes;
-    TIMED.add("minutes");
-  });`;
+  });
+  // As Malu 0.2 wanted it.
+  (window.maluStyle ??= []).push(({ FORMATS, TIMED }) => { FORMATS.tea = FORMATS.minutes; TIMED.add("tea"); });`;
   const page = await board(t,
-    [`<p id="timed"><span data-show="sensor.door_opened minutes"></span></p><p id="still"><span data-show="sensor.door_opened frozen"></span></p>`],
+    [["ago", "minutes", "tea"].map((format) => `<p id="${format}" data-show="sensor.door_opened ${format}"></p>`).join("")],
     { parts: [style, part], states: { "sensor.door_opened": entity("sensor.door_opened", new Date(NOW - 10 * 6e4).toISOString()) } },
   );
-  assert.equal(page.$("#timed").textContent, "10 min");
-  assert.equal(page.$("#still").textContent, "10 min");
+  const shown = () => ["ago", "minutes", "tea"].map((id) => page.$(`#${id}`).textContent);
+  assert.deepEqual(shown(), ["10 min ago", "10 min", "10 min"]);
   await page.tick(5 * 6e4, 1000);
-  assert.equal(page.$("#timed").textContent, "15 min", "the format it named moves on");
-  assert.equal(page.$("#still").textContent, "10 min", "another waits for its entity");
+  assert.deepEqual(shown(), ["15 min ago", "15 min", "15 min"]);
   assert.deepEqual(page.errors(), []);
+});
+
+test("a binary sensor says what on and off mean for its kind", async (t) => {
+  const kinds = ["window", "motion", "connectivity", "lock", "battery", "moisture", "problem", undefined];
+  const sensor = (kind, state) => entity(`binary_sensor.${kind ?? "plain"}`, state, kind ? { device_class: kind } : {});
+  const all = (state) => Object.fromEntries(kinds.map((kind) => sensor(kind, state)).map((each) => [each.entity_id, each]));
+  const page = await board(t, [Object.keys(all("on")).map((id) => `<p class="kind" data-show="${id} binary"></p>`).join("")], { states: all("on") });
+  const said = () => [...page.document.querySelectorAll(".kind")].map((line) => line.textContent);
+  assert.deepEqual(said(), ["Open", "Detected", "Connected", "Unlocked", "Low", "Wet", "Problem", "On"]);
+  page.push({ changed: all("off") });
+  await page.tick(20);
+  assert.deepEqual(said(), ["Closed", "Clear", "Disconnected", "Locked", "Normal", "Dry", "OK", "Off"]);
 });
 
 test("a robot's status shows how far it got while it cleans or pauses, else its battery, from the sensors its card lists", async (t) => {
@@ -146,21 +268,20 @@ test("a robot's status shows how far it got while it cleans or pauses, else its 
   assert.deepEqual(page.errors(), []);
 });
 
-test("a step of a part that fails is reported to the app, and the other steps of the pass still draw", async (t) => {
-  const broken = `(window.maluStyle ??= []).push((style) => style.step(() => { throw new Error("broken step"); }, "views"));`;
+test("a part whose drawing fails is reported to the app, while everything else is still drawn", async (t) => {
+  const broken = `(window.maluStyle ??= []).push(({ draw }) => draw(".tile", (tile) => { ha.state(tile.dataset.entity); throw new Error("broken"); }));`;
   const page = await board(t,
     [`<div class="grid"><div class="tile" id="desk" data-entity="light.desk" data-drag="light"><span class="fill"></span>
       <span class="status"><span data-show="light.desk light"></span></span></div></div>`],
     { parts: [style, broken], states: { "light.desk": lamp("light.desk", 128) } },
   );
   const failures = () => page.errors().map((error) => error.message);
-  assert.ok(failures().length > 0 && failures().every((message) => message === "broken step"), failures().join());
-  const before = failures().length;
+  assert.deepEqual(failures(), ["broken"]);
   page.push({ changed: { "light.desk": lamp("light.desk", 255) } });
   await page.tick(20);
   assert.equal(page.$("#desk .status").textContent, "100 %", "the values before it");
   assert.equal(page.$("#desk .fill").style.getPropertyValue("--level"), "255", "and the levels after it");
-  assert.equal(failures().length, before + 1, "it fails again in the next pass, and says so again");
+  assert.deepEqual(failures(), ["broken", "broken"], "it tries again once what it read has changed");
 });
 
 test("a slider says its status as it shows it, braces and all, after each change, and reads no entity they name", async (t) => {
@@ -228,7 +349,7 @@ test("minus and plus beside a volume step it by a percent at once and bring back
 });
 
 test("minus and plus without an entity step the slider beside them, as its entity's level or as its part sets it", async (t) => {
-  const own = `(window.maluStyle ??= []).push((style) => style.dragAs("all", { set: (share, slider, last) => (window.set ??= []).push([share, last]) }));`;
+  const own = `(window.maluStyle ??= []).push((style) => style.dragAs("all", { level: () => 0.5, set: (share, slider, last) => (window.set ??= []).push([share, last]) }));`;
   const speaker = (level) => entity("media_player.tv", "on", { volume_level: level, is_volume_muted: false, supported_features: 4 });
   const page = await board(t,
     [`<div class="level" id="tv"><button class="round key" data-step="-1"></button>
@@ -236,7 +357,7 @@ test("minus and plus without an entity step the slider beside them, as its entit
           <span class="text"><span class="name">TV</span><span class="status"><span data-show="media_player.tv volume"></span></span></span></div>
         <button class="round key" data-step="1"></button></div>
       <div class="level" id="all"><button class="round key" data-step="-1"></button>
-        <div class="tile meter media wide" data-drag="all" role="slider"><span class="fill" style="--level: 0.5; --max: 1"></span>
+        <div class="tile meter media wide" data-drag="all" role="slider"><span class="fill"></span>
           <span class="text"><span class="name">All</span><span class="status"></span></span></div>
         <button class="round key" data-step="1"></button></div>
       <div class="level" id="none"><div class="tile meter" data-drag="nothing"><span class="fill"></span></div>
@@ -255,6 +376,7 @@ test("minus and plus without an entity step the slider beside them, as its entit
   key("all", -1).click();
   await page.tick(20);
   assert.deepEqual(plain(page.window.set), [[0.49, true]], "a slider without an entity steps as its part sets it");
+  assert.equal(page.$("#all .fill").style.getPropertyValue("--level"), "0.5", "and shows the level its part tells");
   assert.equal(page.$("#all .status").textContent, "49 %");
   assert.equal(calls(page).length, 2, "and nothing goes to Home Assistant on its own");
 
@@ -480,6 +602,46 @@ test("with ASK.everywhere on, a tile that switches or starts something asks in a
   assert.deepEqual(page.errors(), []);
 });
 
+test("a rule of a part says which tiles ask first, before the page's own; a lamp it lets go switches with a tap and opens as it is held", async (t) => {
+  const rule = `(window.maluStyle ??= []).push(({ asks }) => asks((tile, does) => {
+    if (tile.matches(".lamp")) return false;
+    if (does !== "run") return true;
+  }));`;
+  const tile = (id, tint, entity, more) => `<button class="tile ${tint}" id="${id}" data-entity="${entity}" ${more}>
+    <span class="text"><span class="name">${id}</span><span class="status"></span></span></button>`;
+  const page = await board(t, [INFO, `<a href="#home" data-view-link="home">Home</a>`, `<div class="grid" data-view="home">
+      ${tile("lamp", "lamp", "light.desk", `data-action="light.toggle" data-info="sensor.power"`)}
+      ${tile("plug", "life", "switch.plug", `data-action="switch.toggle"`)}
+      ${tile("station", "life", "vacuum.rover", `data-action="vacuum.return_to_base" data-match='{"state": "docked"}'`)}
+      ${tile("left", "media", "", `data-action="remote.send_command" data-params='{"entity_id": "remote.tv"}'`)}</div>`], {
+    parts: [style, rule],
+    states: { "light.desk": lamp("light.desk", 255), "switch.plug": entity("switch.plug", "on"), "vacuum.rover": entity("vacuum.rover", "cleaning"),
+      "remote.tv": entity("remote.tv", "on"), "sensor.power": entity("sensor.power", "9", { unit_of_measurement: "W" }) },
+  });
+  const actions = () => page.calls().map((call) => call.action);
+  page.$("#lamp").click();
+  assert.deepEqual(actions(), ["light.toggle"], "on the start page as well");
+  assert.equal(page.document.documentElement.dataset.view, "home", "with data-info beside its action, the tap acts");
+  page.$("#plug").click();
+  await page.tick(20);
+  assert.equal(page.$("#malu-ask .yes").textContent, "Turn off");
+  assert.ok(page.$("#malu-ask .sign").classList.contains("on"));
+  page.$("#station").click();
+  await page.tick(20);
+  assert.ok(!page.$("#malu-ask .sign").classList.contains("on"), "a robot on its way is lit by its state, but not a station it is not at");
+  page.$("#malu-ask").hidePopover();
+  page.$("#left").click();
+  assert.deepEqual(actions(), ["light.toggle"], "for what it says nothing of, the page's own rule holds");
+
+  page.finger("pointerdown", page.$("#lamp"), 100);
+  await page.tick(500);
+  page.finger("pointerup", page.$("#lamp"), 100);
+  await page.tick(40);
+  assert.equal(page.document.documentElement.dataset.view, "info");
+  assert.deepEqual(JSON.parse(page.window.sessionStorage.getItem("malu.info")).ids, ["light.desk", "sensor.power"], "holding it opens what data-info names");
+  assert.deepEqual(page.errors(), []);
+});
+
 test("a key in the menu bar keeps its name beside its count; one without a name of its own is named by what it holds", async (t) => {
   const page = await board(t,
     [`<nav class="menu-bar">
@@ -529,7 +691,7 @@ test("a level tile's fill shows its entity's level as a share of the most it can
   assert.deepEqual(level("volume"), ["0.5", "1"]);
 });
 
-// A blind's tile 200 pixels wide, filled half, under a finger at its middle; the level follows the finger from there. Home
+// A blind's tile 200 pixels wide, under a finger at its middle; the level follows the finger from where the blind is. Home
 // Assistant reports what a blind does as it moves, with no state expected ahead of it.
 async function slider(t) {
   const blind = (position) => entity("cover.blind", "open", { current_position: position });
@@ -540,7 +702,6 @@ async function slider(t) {
   );
   const tile = page.$("#blind");
   Object.defineProperty(tile, "offsetWidth", { value: 200 });
-  Object.defineProperty(tile.querySelector(".fill"), "offsetWidth", { value: 100 });
   await page.tick(300);
   const sent = () => calls(page).map(([action, data]) => `${action} ${data.position}`);
   return { page, tile, sent, blind };
@@ -573,6 +734,71 @@ test("a drag sets a level from where it stood, shows it until a moment after the
   page.push({ changed: { "cover.blind": blind(75) } });
   await page.tick(20);
   assert.equal(tile.querySelector(".status").textContent, "Open · 75 %");
+});
+
+test("a finger that rests on a level has it sent, and lifts without sending it again; the next drag goes on from there", async (t) => {
+  const { page, tile, sent } = await slider(t);
+  page.finger("pointerdown", tile, 100);
+  page.finger("pointermove", tile, 120);
+  page.finger("pointermove", tile, 180);
+  assert.deepEqual(sent(), ["cover.set_cover_position 60"]);
+  await page.tick(260);
+  assert.deepEqual(sent().slice(1), ["cover.set_cover_position 90"], "the blind follows a finger that holds still");
+  page.finger("pointerup", tile, 180);
+  assert.equal(sent().length, 2);
+
+  await page.tick(420);
+  page.finger("pointerdown", tile, 180);
+  page.finger("pointermove", tile, 160);
+  page.finger("pointerup", tile, 160);
+  assert.equal(sent().at(-1), "cover.set_cover_position 80", "though Home Assistant still reports a half");
+  native(page, { t: "result", id: page.calls().at(-1).id, ok: false, error: "jammed" });
+  await page.tick(20);
+  assert.equal(tile.dataset.error, "failed", "a level Home Assistant refuses shakes the tile");
+});
+
+test("a second finger on the screen leaves the level to the first", async (t) => {
+  const { page, tile, sent } = await slider(t);
+  const second = { pointerId: 2, isPrimary: false };
+  page.finger("pointerdown", tile, 100);
+  page.finger("pointermove", tile, 120);
+  page.finger("pointerdown", tile, 20, 100, second);
+  page.finger("pointermove", tile, 40, 100, second);
+  page.finger("pointerup", tile, 40, 100, second);
+  assert.equal(tile.style.getPropertyValue("--drag"), "0.6");
+  page.finger("pointermove", tile, 140);
+  page.finger("pointerup", tile, 140);
+  assert.deepEqual(sent(), ["cover.set_cover_position 60", "cover.set_cover_position 70"]);
+  await page.tick(1600);
+  assert.deepEqual([tile.style.getPropertyValue("--drag"), tile.classList.contains("sliding")], ["", false]);
+});
+
+test("minus and plus move a fan by its speeds, in the percentages Home Assistant gives them", async (t) => {
+  const fan = (speeds, percentage) => entity("fan.hall", percentage ? "on" : "off", { percentage, percentage_step: 100 / speeds });
+  const page = await board(t,
+    [INFO, `<div class="level-row"><button id="slower" data-step="-1"></button><div class="tile" data-entity="fan.hall" data-drag="fan"><span class="fill"></span>
+      <span class="status"><span data-show="fan.hall fan"></span></span></div><button id="faster" data-step="1"></button></div>`],
+    { states: { "fan.hall": fan(3, 33) } });
+  const tap = async (key, speeds, percentage) => {
+    // Until the page no longer expects what the tap before sent.
+    await page.tick(6000, 100);
+    page.push({ changed: { "fan.hall": fan(speeds, percentage) } });
+    await page.tick(20);
+    page.$(key).click();
+    return calls(page).at(-1)[1].percentage;
+  };
+  assert.deepEqual([await tap("#faster", 3, 33), await tap("#faster", 3, 66), await tap("#slower", 3, 66)], [66, 100, 33]);
+  assert.deepEqual([await tap("#faster", 4, 50), await tap("#slower", 4, 50), await tap("#slower", 4, 25)], [75, 25, 0]);
+  assert.deepEqual([await tap("#faster", 100, 41), await tap("#slower", 100, 41)], [42, 40], "one without speeds by a percent");
+
+  await page.tick(6000, 100);
+  page.push({ changed: { "fan.hall": fan(3, 66) } });
+  page.window.sessionStorage.setItem("malu.info", JSON.stringify({ from: "home", ids: ["fan.hall"] }));
+  page.window.location.hash = "#info";
+  await page.tick(40);
+  const speeds = [...page.document.querySelectorAll(".info [data-block='speed'] .chip")];
+  assert.deepEqual(speeds.map((chip) => JSON.parse(chip.dataset.params).percentage), [33, 66, 100], "and so do the keys of its details");
+  assert.deepEqual(speeds.map((chip) => chip.classList.contains("on")), [false, true, false]);
 });
 
 test("a drag the system cancels sends the level where the finger was, and settles as one that ends", async (t) => {
@@ -693,6 +919,48 @@ test("a picture that fails to load is asked for again only after its wait", asyn
   assert.equal(image.getAttribute("src"), "/api/image/serve/ada/512x512", "after it, the next full pass asks again");
 });
 
+test("a camera that cannot be reached is asked after 30 seconds, then 5 and 15 minutes, and once it is back every ten seconds", async (t) => {
+  const camera = (token) => entity("camera.door", "idle", { entity_picture: `/api/camera_proxy/camera.door?token=${token}` });
+  const page = await board(t, [`<figure><img data-camera="camera.door" alt=""></figure>`], { states: { "camera.door": camera("a") } });
+  const image = page.$("img");
+  // What the engine makes of each address: an error, or a picture.
+  let reachable = false;
+  const asked = [];
+  Object.defineProperty(image, "complete", { get: () => true });
+  const watch = async (minutes) => {
+    asked.length = 0;
+    let last = null;
+    for (let second = 0; second < minutes * 60; second += 1) {
+      const source = image.getAttribute("src");
+      if (source && source !== last) {
+        asked.push(source);
+        image.dispatchEvent(new page.window.Event(reachable ? "load" : "error"));
+      }
+      last = image.getAttribute("src");
+      // Home Assistant gives a camera a new token now and then.
+      if (second % 240 === 0) page.push({ changed: { "camera.door": camera(`b${second}`) } });
+      await page.tick(1000, 1000);
+    }
+    return asked.length;
+  };
+  assert.equal(await watch(10), 3, "in ten minutes");
+  reachable = true;
+  assert.ok(await watch(20) > 20);
+  reachable = false;
+  await watch(1);
+  assert.equal(asked.length, 2, "after a picture that came, the waits begin anew");
+});
+
+test("a picture that a card binds itself stays the card's when it fails", async (t) => {
+  const page = await board(t, [`<img id="own" src="https://pictures.example/{{ sensor.pet }}.png" alt="">`], { states: { "sensor.pet": entity("sensor.pet", "cat") } });
+  const image = page.$("#own");
+  image.dispatchEvent(new page.window.Event("error"));
+  assert.equal(image.getAttribute("src"), "https://pictures.example/cat.png");
+  page.push({ changed: { "sensor.pet": entity("sensor.pet", "dog") } });
+  await page.tick(20);
+  assert.equal(image.getAttribute("src"), "https://pictures.example/dog.png");
+});
+
 test("the first picture from the states the phone kept shows who is home, and a camera once the live states come", async (t) => {
   const camera = (token) => entity("camera.front_door", "idle", {
     friendly_name: "Front Door", access_token: token, entity_picture: token && `/api/camera_proxy/camera.front_door?token=${token}`,
@@ -719,6 +987,33 @@ test("the first picture from the states the phone kept shows who is home, and a 
   page.push({ changed: { "camera.front_door": camera("fresh") } });
   await page.tick(20);
   assert.match(page.$("[data-camera]").getAttribute("src"), /^\/api\/camera_proxy\/camera\.front_door\?token=fresh&t=\d+$/);
+});
+
+test("a forecast shows at once at the next start, from what the phone kept, and is asked for again once it is an hour old", async (t) => {
+  const home = entity("weather.home", "sunny", { supported_features: 1, wind_speed_unit: "km/h" });
+  const days = [0, 1, 2].map((ahead) => ({ datetime: new Date(NOW + ahead * 864e5).toISOString(), condition: "sunny", temperature: 3 - ahead, templow: -2 }));
+  let kept = null;
+  const start = (states = { "weather.home": home }) => board(t, [`<div class="days" data-forecast="weather.home"></div>`], {
+    states, stub(window) {
+      if (kept) window.localStorage.setItem("malu.forecasts", kept);
+    },
+  });
+  const shown = (page) => [...page.document.querySelectorAll(".day .label")].map((label) => label.textContent);
+  const asked = (page) => page.calls().filter((call) => call.action === "weather.get_forecasts");
+
+  const first = await start();
+  assert.deepEqual(shown(first), []);
+  native(first, { t: "result", id: asked(first)[0].id, ok: true, response: { "weather.home": { forecast: days } } });
+  await first.tick(20);
+  assert.deepEqual(shown(first), ["Today", "Tomorrow", "Thu"]);
+  kept = first.window.localStorage.getItem("malu.forecasts");
+
+  await first.tick(30 * 6e4, 3e4);
+  const second = await start();
+  assert.deepEqual([shown(second), asked(second).length], [["Today", "Tomorrow", "Thu"], 0]);
+  await second.tick(31 * 6e4, 3e4);
+  assert.equal(asked(second).length, 1);
+  assert.deepEqual(shown(await start({ "weather.home": entity("weather.home", "unavailable") })), ["Today", "Tomorrow", "Thu"], "also while its service rests");
 });
 
 test("a key with data-match is on wherever it stands while its entity is as the match says, in any case, and says so", async (t) => {
@@ -780,23 +1075,76 @@ test("a key with data-match is on wherever it stands while its entity is as the 
   assert.deepEqual(page.errors(), []);
 });
 
-test("the keys of a choice stand one, two or three to a row as text chips do, the chosen one lit and pressed", async (t) => {
+test("a key on a card that opens its details acts, and anywhere else the card opens", async (t) => {
+  const page = await board(t, [INFO, `<div class="grid"><div class="tile" id="heater" data-entity="climate.hall" data-info>
+      <span class="text"><span class="name">Hall</span></span>
+      <button id="cooler" data-entity="climate.hall" data-action="climate.set_temperature" data-params='{"temperature": 20}'><svg class="icon"></svg></button></div></div>`],
+    { states: { "climate.hall": entity("climate.hall", "heat", { temperature: 21 }) } });
+  const view = () => page.document.documentElement.dataset.view;
+  page.$("#cooler .icon").dispatchEvent(new page.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  await page.tick(40);
+  assert.deepEqual([calls(page), view()], [[["climate.set_temperature", { temperature: 20 }, "climate.hall"]], "home"]);
+  page.$("#heater .name").click();
+  await page.tick(40);
+  assert.equal(view(), "info");
+});
+
+test("a match may ask for a state, a value and a number near it at once, or for any of a list, in whatever state", async (t) => {
+  const key = (id, of, match) => `<button class="chip" id="${id}" data-entity="${of}" data-match='${JSON.stringify(match)}'><span class="label">${id}</span></button>`;
+  const page = await board(t, [`<div class="chips">
+      ${key("half", "cover.blind", { attribute: "current_position", value: 50, near: 5 })}
+      ${key("quiet", "fan.hall", { state: "on", attribute: "percentage", value: 25, near: 10 })}
+      ${key("warms", "climate.hall", { attribute: "hvac_action", value: ["heating", "preheating"] })}
+      ${key("busy", "vacuum.rover", { state: ["cleaning", "returning"] })}
+      ${key("ends", "cover.blind", { attribute: "current_position", value: [0, 100], near: 2 })}
+      ${key("empty", "fan.hall", {})}
+    </div>`], {
+    states: {
+      "cover.blind": entity("cover.blind", "open", { current_position: 52 }), "fan.hall": entity("fan.hall", "off", { percentage: 25 }),
+      "climate.hall": entity("climate.hall", "heat", { hvac_action: "preheating" }), "vacuum.rover": entity("vacuum.rover", "returning"),
+    },
+  });
+  const lit = () => [...page.document.querySelectorAll(".chip.on")].map(({ id }) => id);
+  assert.deepEqual(lit(), ["half", "warms", "busy"], "a fan that is off runs at no speed, and a match that asks for nothing never holds");
+  page.push({ changed: {
+    "cover.blind": entity("cover.blind", "closed", { current_position: 0 }), "fan.hall": entity("fan.hall", "on", { percentage: 25 }),
+    "climate.hall": entity("climate.hall", "heat", { hvac_action: "idle" }), "vacuum.rover": entity("vacuum.rover", "docked"),
+  } });
+  await page.tick(20);
+  assert.deepEqual(lit(), ["quiet", "ends"]);
+});
+
+test("a tile that opens its details, lit by data-match, asks nothing and is not called pressed", async (t) => {
+  const page = await board(t, [INFO, `<div class="grid"><button class="tile heat" id="heater" data-entity="climate.hall" data-info
+      data-match='{"attribute": "hvac_action", "value": "heating"}'><span class="text"><span class="name">Hall</span></span></button></div>`],
+    { states: { "climate.hall": entity("climate.hall", "heat", { hvac_action: "heating", temperature: 21 }) } });
+  const heater = page.$("#heater");
+  assert.ok(heater.classList.contains("on"));
+  assert.equal(heater.getAttribute("aria-pressed"), null);
+  heater.click();
+  await page.tick(40);
+  assert.equal(page.$("#malu-ask"), null, "on the start page too");
+  assert.equal(page.document.documentElement.dataset.view, "info");
+});
+
+test("a choice has a key for each option its entity offers, the chosen one lit and pressed", async (t) => {
   const mode = (state, options) => entity("input_select.mode", state, { options });
   const page = await board(t,
-    [`<div class="chips three" id="row" data-options="input_select.mode"></div>`],
+    [`<div class="chips" id="row" data-options="input_select.mode"></div>`],
     { states: { "input_select.mode": mode("Away", ["Home", "Away"]) } },
   );
-  const row = page.$("#row");
-  const keys = () => [...row.children].map((key) => [key.textContent, key.classList.contains("on"), key.getAttribute("aria-pressed")]);
+  const keys = () => [...page.$("#row").children].map((key) => [key.textContent, key.classList.contains("on"), key.getAttribute("aria-pressed")]);
   assert.deepEqual(keys(), [["Home", false, "false"], ["Away", true, "true"]]);
-  assert.equal(row.className, "chips two", "two stand two to a row, whatever the markup said");
-  page.push({ changed: { "input_select.mode": mode("Night", ["Home", "Away", "Night"]) } });
+  const [home] = page.$("#row").children;
+  page.push({ changed: { "input_select.mode": mode("Home", ["Home", "Away"]) } });
   await page.tick(20);
-  assert.deepEqual(keys(), [["Home", false, "false"], ["Away", false, "false"], ["Night", true, "true"]]);
-  assert.equal(row.className, "chips three");
-  page.push({ changed: { "input_select.mode": mode("Home", ["Home"]) } });
+  assert.equal(page.$("#row").firstElementChild, home, "the same keys while the options stay");
+  assert.deepEqual(keys(), [["Home", true, "true"], ["Away", false, "false"]]);
+  page.push({ changed: { "input_select.mode": mode("Night \"8\"", ["Home", "Night \"8\""]) } });
   await page.tick(20);
-  assert.equal(row.className, "chips one", "one alone takes the whole row");
+  assert.deepEqual(keys(), [["Home", false, "false"], ["Night \"8\"", true, "true"]]);
+  page.$("#row").firstElementChild.click();
+  assert.deepEqual(calls(page), [["input_select.select_option", { option: "Home" }, "input_select.mode"]]);
   assert.deepEqual(page.errors(), []);
 });
 
@@ -806,7 +1154,7 @@ test("a part builds a chip with attributes of its own and marks it chosen as the
     row.innerHTML = chip({ label: "Kitchen", extra: { "data-room": "kitchen" } });
     showChosen(row.firstElementChild, true);
   });`;
-  const page = await board(t, [`<div class="chips one" id="row"></div>`], { parts: [style, own] });
+  const page = await board(t, [`<div class="chips" id="row"></div>`], { parts: [style, own] });
   const key = page.$("#row .chip");
   assert.equal(key.getAttribute("data-room"), "kitchen");
   assert.ok(key.classList.contains("on"));
@@ -872,6 +1220,37 @@ test("a picture a part names among STAND_INS, such as a logo sent where a title 
   assert.equal(art(), "/api/media_player_proxy/media_player.hall?token=a&cache=5f1d0c2a9be47e31", "a cover of its own shows");
 });
 
+test("a function among STAND_INS looks at each cover once it has loaded, and one it knows for a stand-in shows no more", async (t) => {
+  const stand = `(window.maluStyle ??= []).push(({ STAND_INS }) => STAND_INS.push((image) => {
+    (window.seen ??= []).push(image.getAttribute("src"));
+    return image.naturalWidth === 256;
+  }));`;
+  const speaker = (token, cache) => entity("media_player.hall", "playing", {
+    friendly_name: "Hall", entity_picture: `/api/media_player_proxy/media_player.hall?token=${token}&cache=${cache}`,
+  });
+  const page = await board(t,
+    [`<div class="grid"><button class="tile media" id="hall" data-entity="media_player.hall" data-info><svg class="icon"><use href="#music"/></svg>
+      <span class="text"><span class="name">Hall</span></span></button></div>`],
+    { parts: [style, stand], states: { "media_player.hall": speaker("a", "logo") } });
+  const image = () => page.$("#hall > .thumb img");
+  const load = async (width) => {
+    Object.defineProperty(image(), "naturalWidth", { value: width, configurable: true });
+    image().dispatchEvent(new page.window.Event("load"));
+    await page.tick(20);
+  };
+  await load(256);
+  assert.equal(image().getAttribute("src"), null, "the logo");
+  page.push({ changed: { "media_player.hall": speaker("b", "logo") } });
+  await page.tick(20);
+  assert.equal(image().getAttribute("src"), null, "also with a new token");
+  page.push({ changed: { "media_player.hall": speaker("b", "song") } });
+  await page.tick(20);
+  await load(640);
+  await load(640);
+  assert.match(image().getAttribute("src"), /cache=song/);
+  assert.equal(page.window.seen.length, 2, "each picture is looked at once");
+});
+
 test("an app a player reports by its package goes by its name: a known one as it calls itself, a part of Google TV by what it is", async (t) => {
   const box = (app) => entity("media_player.box", "playing", { friendly_name: "Box", app_name: app });
   const page = await board(t, [`<p id="box" data-show="media_player.box media"></p>`], { states: { "media_player.box": box("com.netflix.ninja") } });
@@ -886,10 +1265,22 @@ test("an app a player reports by its package goes by its name: a known one as it
   assert.equal(await said("de.example.fancyplayer"), "Playing · Fancyplayer", "any other by the last word of its package that says something");
 });
 
-test("a group's leader reports group_role master, and a speaker's twin is what plays while it plays from its queue", async (t) => {
+test("a speaker's tile says what its twin plays as the page appears, though the card that names the twin is in another view", async (t) => {
+  const page = await board(t, [`<a href="#home" data-view-link="home">Home</a><a href="#music" data-view-link="music">Music</a>`,
+    `<div class="grid" data-view="home"><button class="tile media" id="hall" data-entity="media_player.hall" data-info><span class="text"><span class="name">Hall</span>
+      <span class="status" data-show="media_player.hall media"></span></span></button></div>`,
+    `<div data-view="music"><button class="tile media" data-speaker="media_player.hall" data-twin="media_player.hall_ma"></button></div>`,
+    `<p data-view="music" id="other"></p>`], {
+    states: { "media_player.hall": entity("media_player.hall", "idle"), "media_player.hall_ma": entity("media_player.hall_ma", "playing", { media_title: "Holocene" }) },
+    stub: (window) => { window.requestIdleCallback = () => {}; },
+  });
+  assert.equal(page.$("#hall .status").textContent, "Holocene");
+  assert.equal(page.$("#other"), null, "other cards of that view come once the page is idle");
+});
+
+test("a speaker's twin is what plays while it plays from its queue", async (t) => {
   const expose = "(window.maluStyle ??= []).push((style) => { window.core = style; });";
   const speaker = (id, state, more = {}) => entity(id, state, { friendly_name: id, ...more });
-  const members = { group_members: ["media_player.den", "media_player.hall", "media_player.attic"] };
   const page = await board(t,
     [`<div class="sheet" id="speakers" popover><div class="grid">
         <button class="tile media" data-speaker="media_player.hall" data-twin="media_player.hall_ma"><span class="text"><span class="name">Hall</span></span></button>
@@ -898,23 +1289,14 @@ test("a group's leader reports group_role master, and a speaker's twin is what p
     {
       parts: [style, expose],
       states: {
-        "media_player.den": speaker("media_player.den", "playing", members),
-        "media_player.hall": speaker("media_player.hall", "playing", { ...members, group_role: "Master" }),
+        "media_player.den": speaker("media_player.den", "playing"),
+        "media_player.hall": speaker("media_player.hall", "playing"),
         "media_player.hall_ma": speaker("media_player.hall_ma", "idle"),
       },
-      missing: ["media_player.attic"],
     },
   );
   const { core } = page.window;
-  assert.equal(core.leaderOf("media_player.den"), "media_player.hall", "the member that reports master leads, wherever it stands");
-  assert.equal(core.leaderOf("media_player.hall_ma"), "media_player.hall_ma", "a player alone leads itself");
-  page.push({ changed: { "media_player.hall": speaker("media_player.hall", "playing", members) } });
-  await page.tick(20);
-  assert.equal(core.leaderOf("media_player.hall"), "media_player.den", "without a master, the first member there is");
-
-  assert.equal(core.twinOf("media_player.hall"), "media_player.hall_ma");
   assert.equal(core.deviceOf("media_player.hall_ma"), "media_player.hall");
-  assert.equal(core.twinOf("media_player.den"), null);
   assert.equal(core.deviceOf("media_player.den"), "media_player.den");
   const plays = async (state, more) => {
     page.push({ changed: { "media_player.hall_ma": speaker("media_player.hall_ma", state, more) } });

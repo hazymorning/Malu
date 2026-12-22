@@ -37,6 +37,7 @@ import io.github.hazymorning.malu.ui.GroupedPage
 import io.github.hazymorning.malu.ui.QuietBrandMark
 import io.github.hazymorning.malu.ui.Route
 import io.github.hazymorning.malu.ui.SettingsGroup
+import io.github.hazymorning.malu.ui.StartNotices
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.theme.Appearance
 import io.github.hazymorning.malu.ui.theme.Icons
@@ -56,12 +57,14 @@ fun SettingsScreen(
     val library by graph.library.library.collectAsStateWithLifecycle()
     val ready by graph.ready.collectAsStateWithLifecycle()
     val status by graph.connection.status.collectAsStateWithLifecycle()
+    val localRefused by graph.routing.localRefused.collectAsStateWithLifecycle(false)
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     val update by graph.updates.state.collectAsStateWithLifecycle()
     val palette = MaluTheme.palette
     val toaster = rememberToaster()
     var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
-    UpdateMessages(toaster.state)
+    UpdateMessages(graph, toaster.state)
+    StartNotices(graph, toaster, onEdit = onEditDashboard)
 
     GroupedPage(
         title = stringResource(R.string.settings_title),
@@ -73,9 +76,9 @@ fun SettingsScreen(
             band {
                 BandRow(
                     title = stringResource(R.string.settings_server),
-                    state = statusText(status),
-                    stateColor = when (status) {
-                        ConnectionStatus.LoginRequired, is ConnectionStatus.CertificateChanged -> palette.danger
+                    state = statusText(status, localRefused),
+                    stateColor = when {
+                        localRefused || status == ConnectionStatus.LoginRequired || status is ConnectionStatus.CertificateChanged -> palette.danger
                         else -> Color.Unspecified
                     },
                     glyph = Icons.Home,
@@ -111,7 +114,7 @@ fun SettingsScreen(
                     onClick = { onNavigate(Route.Backup) },
                 )
             }
-            band { LoadMaluDashboardRow(graph, toaster) }
+            band { LoadMaluDashboardRow(graph) }
         }
         SettingsGroup(label = stringResource(R.string.settings_group_code)) {
             listOf(BlockKind.MODULE, BlockKind.STYLE, BlockKind.SCRIPT).forEach { kind ->
@@ -198,8 +201,16 @@ val ThemeChoice.label: Int
         ThemeChoice.DARK -> R.string.choice_dark
     }
 
+/** How the connection is, in words; [localRefused] says that only a new login brings it back. */
 @Composable
-fun statusText(status: ConnectionStatus): String = when (status) {
+fun statusText(status: ConnectionStatus, localRefused: Boolean): String = if (localRefused) {
+    stringResource(R.string.connection_local_refused)
+} else {
+    statusText(status)
+}
+
+@Composable
+private fun statusText(status: ConnectionStatus): String = when (status) {
     is ConnectionStatus.Connected -> stringResource(R.string.status_connected, breakable(status.baseUrl.host))
     is ConnectionStatus.CertificateChanged -> stringResource(R.string.status_certificate_changed, breakable(status.host))
     ConnectionStatus.Connecting -> stringResource(R.string.status_connecting)

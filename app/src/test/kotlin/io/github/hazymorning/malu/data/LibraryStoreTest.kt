@@ -11,6 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlin.concurrent.thread
 
 class LibraryStoreTest {
     @get:Rule
@@ -27,6 +28,17 @@ class LibraryStoreTest {
         assertEquals(listOf("numbers.json"), file.parentFile?.list()?.toList())
         json.delete()
         assertFalse(file.exists())
+    }
+
+    @Test
+    fun aReadBesideTheWritesLosesNoneOfThem() {
+        val file = File(folder.root, "numbers.json")
+        val json = JsonFile(file, Int.serializer())
+        val reader = thread { while (!Thread.interrupted()) json.read() }
+        val lost = (1..60).filterNot { json.tryWrite(it) && file.readText() == "$it" }
+        reader.interrupt()
+        reader.join()
+        assertEquals(emptyList<Int>(), lost)
     }
 
     @Test
@@ -65,7 +77,7 @@ class LibraryStoreTest {
     }
 
     @Test
-    fun anUnreadableLibraryStartsEmptyAndSaysSo() = runTest {
+    fun anUnreadableLibraryStartsEmptySaysSoAndIsKept() = runTest {
         val file = folder.newFile("library.json").apply { writeText("{ broken") }
         val library = LibraryStore(file, this).apply { load() }
         assertTrue(library.loadFailed.value)
@@ -75,5 +87,7 @@ class LibraryStoreTest {
         library.add(BlockKind.MODULE, "Lights", "<p></p>")
         library.flush()
         assertEquals(listOf("Lights"), HaJson.decodeFromString(Library.serializer(), file.readText()).blocks.map { it.name })
+        LibraryStore(file, this).load()
+        assertEquals("{ broken", File(folder.root, "library.unreadable.json").readText())
     }
 }

@@ -19,11 +19,9 @@
   border-radius: 50%;
   background: var(--avatar);
   color: var(--avatar-figure);
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: 600;
+  font: var(--type-title);
   overflow: hidden;
-  transition: filter .3s, opacity .3s;
+  transition: filter var(--time-state), opacity var(--time-state);
 }
 
 .face + .face {
@@ -34,7 +32,7 @@
 .face:not(:last-child) {
   --cut: radial-gradient(circle at calc(1.5 * var(--face-size) - var(--face-overlap)) 50%,
     transparent calc(var(--face-size) / 2 + 3px), #000 calc(var(--face-size) / 2 + 3.5px));
-  padding-right: 8px;
+  padding-right: calc(var(--face-overlap) / 2);
   -webkit-mask-image: var(--cut);
   mask-image: var(--cut);
 }
@@ -44,7 +42,8 @@
   opacity: .5;
 }
 
-.face img {
+/* A picture fills what holds it. One whose load failed keeps the broken-image icon after its src is dropped, alt="" or not. */
+:is(.face, .portrait, .room .picture, .now .cover) img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -52,23 +51,18 @@
   object-fit: cover;
 }
 
-/* A picture whose load failed keeps the broken-image icon after its src is dropped, alt="" or not. */
-.face img:not([src]), .room .picture img:not([src]), .now .cover img:not([src]), .portrait img:not([src]) {
+:is(.face, .portrait, .room .picture, .now .cover) img:not([src]) {
   display: none;
 }
 
 .greeting p {
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
+  font: var(--type-hint);
   color: var(--ink-muted);
 }
 
 .greeting h1 {
-  margin-top: 8px;
-  font-size: 34px;
-  line-height: 40px;
-  font-weight: 600;
+  margin-top: var(--space-tight);
+  font: var(--type-heading);
   letter-spacing: -0.02em;
 }
 
@@ -89,8 +83,8 @@
 .rooms, .scenes, .days {
   display: flex;
   gap: var(--gap);
-  margin: -4px calc(var(--edge) * -1) -20px;
-  padding: 4px var(--edge) 20px;
+  margin: calc(-1 * var(--space-line)) calc(-1 * var(--edge)) calc(-1 * var(--shadow-room));
+  padding: var(--space-line) var(--edge) var(--shadow-room);
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scroll-padding-left: var(--edge);
@@ -101,9 +95,28 @@
   display: none;
 }
 
+/* The shades of a room glide as it goes on or off, for which the browser has to know them as colors. They belong to the one
+   layer that shows them, so that nothing else in the room is styled anew meanwhile. */
+@property --shade {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --halo {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+@property --haze {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
 /* A room's card is its picture, with its name on a soft shade over the picture's lower part. */
 .room {
-  --shade: var(--tone-shade);
   position: relative;
   isolation: isolate;
   display: flex;
@@ -113,8 +126,10 @@
   width: 156px;
   height: 170px;
   border-radius: var(--radius);
+  box-shadow: var(--shadow-off);
   overflow: hidden;
   scroll-snap-align: start;
+  transition: box-shadow var(--time-picture), scale var(--time-press) var(--ease-enter);
 }
 
 .room.on {
@@ -129,24 +144,39 @@
 }
 
 .room .picture img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
   filter: var(--picture-filter);
+  transition: filter var(--time-picture);
 }
 
+.room:not(.on) .picture img {
+  filter: var(--rest-filter);
+}
+
+/* The shade runs out so softly that no edge shows. */
 .room::after {
+  --shade: var(--tone-shade);
   content: "";
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: linear-gradient(to top, var(--shade), transparent 55%);
+  background: linear-gradient(to top, var(--shade) 27%, color-mix(in srgb, var(--shade) 79%, transparent) 40%,
+    color-mix(in srgb, var(--shade) 30%, transparent) 56%, var(--haze) 78%);
+  transition: --shade var(--time-picture), --haze var(--time-picture);
 }
 
-.room:has(.picture img[src]) {
+.room:has(.picture img[src])::after {
   --shade: var(--photo-shade);
+  --haze: var(--photo-haze);
+}
+
+.room:not(.on):has(.picture img[src])::after {
+  --shade: var(--rest-shade);
+  --haze: var(--rest-haze);
+}
+
+/* The tone behind a photo would shine through along the card's round edge. */
+.room .picture:has(img[src]) {
+  background: none;
 }
 
 .room:has(.picture img[src]) .text {
@@ -156,7 +186,7 @@
 
 .room .text {
   display: block;
-  padding: 12px 14px 14px;
+  padding: 0 var(--space-small) var(--space-row);
 }
 
 .camera {
@@ -178,11 +208,7 @@
 }
 
 .camera figcaption {
-  padding: 12px 16px 14px;
-}
-
-.camera + .camera {
-  margin-top: var(--gap);
+  padding: var(--space-row) var(--space-inset);
 }
 
 .map {
@@ -198,59 +224,38 @@
   height: auto;
 }
 
-/* Without a picture neither the map nor its title shows. */
-.block:has(> .map img:not([src])) {
+/* A forecast, a chart or a map with nothing to show takes its title along. */
+:is(.days, .chart):empty, .map:has(> img:not([src])),
+h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
+.block:has(> :is(.days, .chart):empty, > .map > img:not([src])) {
   display: none;
-}
-
-/* Without a forecast neither the row nor its title shows. */
-h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
-  display: none;
-}
-
-/* A phone shows this many days, the last one cut to tell that the row goes on. */
-.days {
-  --days-visible: 3.4;
 }
 
 .day {
   display: flex;
   flex: none;
   flex-direction: column;
-  width: max(104px, calc((100vw - var(--edge)) / var(--days-visible) - var(--gap)));
-  padding: 16px 16px 18px;
-  border-radius: var(--radius);
-  outline: 1px solid var(--hairline);
-  outline-offset: -1px;
+  width: 128px;
+  padding: var(--space-inset);
   scroll-snap-align: start;
 }
 
-@media (max-width: 389px) {
-  .days {
-    --days-visible: 2.75;
-  }
-}
-
 .day .label {
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
+  font: var(--type-name);
   white-space: nowrap;
 }
 
 .day > .icon {
   width: 28px;
   height: 28px;
-  margin: 14px 0 12px;
+  margin: var(--space-row) 0;
   color: var(--ink-muted);
 }
 
 .day .temps {
   display: flex;
-  gap: 8px;
-  font-size: 17px;
-  line-height: 22px;
-  font-weight: 600;
+  gap: var(--space-tight);
+  font: var(--type-title);
 }
 
 .day .temps span + span {
@@ -260,11 +265,9 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 
 .day .facts {
   display: grid;
-  gap: 8px;
-  margin-top: 16px;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 500;
+  gap: var(--space-tight);
+  margin-top: var(--space-row);
+  font: var(--type-status);
   color: var(--ink-muted);
   white-space: nowrap;
 }
@@ -272,7 +275,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 .day .facts > span {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-tight);
 }
 
 .day .facts .icon {
@@ -300,27 +303,17 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 .todo-item {
   display: flex;
   align-items: center;
-  gap: 12px;
   min-height: 56px;
-  padding: 4px 20px 4px 4px;
-  border-radius: var(--radius);
-  outline: 1px solid var(--hairline);
-  outline-offset: -1px;
+  padding: 0 var(--space-inset) 0 calc(var(--space-inset) - var(--space-reach));
 }
 
 /* While its text is edited, an item shows its text and its delete key. */
-.todo-item.editing {
-  background: var(--on);
-  box-shadow: var(--shadow-on);
-  outline-color: transparent;
-}
-
 .todo-item.editing .check {
   visibility: hidden;
 }
 
 .todo-item:has(.round) {
-  padding-right: 4px;
+  padding-right: calc(var(--space-inset) - var(--space-reach));
 }
 
 .todo-item .round {
@@ -328,11 +321,11 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 }
 
 .todo-item .name {
-  padding: 14px 0;
+  padding: var(--space-row) 0;
   font-weight: 500;
   white-space: normal;
   overflow-wrap: anywhere;
-  transition: color .2s;
+  transition: color var(--time-state);
 }
 
 .todo-item .check {
@@ -344,19 +337,21 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   border-radius: 50%;
 }
 
-/* The round check of a to-do and of any .tick icon; each context fills it when it is on. */
+/* The round check of a to-do and of any .tick icon is a line; each context fills it when it is on. */
 .icon.tick, .todo-item .check .icon {
-  width: 28px;
-  height: 28px;
-  padding: 5px;
+  width: 24px;
+  height: 24px;
+  padding: 4px;
   border-radius: 50%;
-  background: var(--raised);
+  outline: 1.5px solid color-mix(in srgb, var(--ink-muted) 64%, transparent);
+  outline-offset: -1.5px;
   color: transparent;
   stroke-width: 2.4;
-  transition: background-color .2s, color .2s;
+  transition: background-color var(--time-state), color var(--time-state);
 }
 
 .todo-item.done .check .icon {
+  outline: none;
   background: var(--life);
   color: var(--on-media);
 }
@@ -370,50 +365,36 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   opacity: .6;
 }
 
-.todo-done h3 {
-  margin: 16px 0 0;
-}
-
-/* Its text starts where the names of the items start. */
+/* Its text starts where the names of the items start, and the room it takes for touches is no distance. */
 .todo-more {
-  min-height: 56px;
-  padding: 0 20px 0 calc(4px + var(--check) + 12px);
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 500;
+  margin-block: calc(-1 * var(--space-reach));
+  padding: var(--space-reach) var(--space-inset) var(--space-reach) calc(var(--space-inset) - var(--space-reach) + var(--check));
+  font: var(--type-hint);
+  line-height: 24px;
   color: var(--ink-muted);
   text-align: left;
 }
 
 .todo .search {
-  gap: 24px;
   margin: 0;
-  padding-left: 16px;
+}
+
+/* Its cards stand in two columns, however wide the window is. */
+.info {
+  --card: 100%;
 }
 
 .info, .info-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 32px;
+  gap: var(--space-section);
   min-width: 0;
-}
-
-.info .hint, .todo .hint {
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--ink-muted);
-}
-
-.info .block > :not(.section-head) + .chips, .info .block > :not(.section-head) + .hint,
-.info .block > :not(.section-head) + .grid, .info .block > :not(.section-head) + .chart {
-  margin-top: 16px;
 }
 
 .now {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: var(--space-row);
   min-width: 0;
 }
 
@@ -424,7 +405,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   flex: none;
   width: 104px;
   height: 104px;
-  border-radius: 20px;
+  border-radius: var(--radius);
   background: var(--off);
   color: var(--ink-muted);
   overflow: hidden;
@@ -433,14 +414,6 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 .now .cover .icon {
   width: 32px;
   height: 32px;
-}
-
-.now .cover img, .portrait img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .now .text {
@@ -452,13 +425,11 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: 600;
+  font: var(--type-title);
 }
 
 .now .status {
-  margin-top: 6px;
+  margin-top: var(--space-line);
   white-space: normal;
 }
 
@@ -466,8 +437,8 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 28px;
-  margin-top: 28px;
+  gap: var(--space-section);
+  margin-top: var(--space-section);
 }
 
 .now ~ .transport .round {
@@ -482,8 +453,8 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 
 .progress {
   height: 4px;
-  margin-top: 28px;
-  border-radius: 2px;
+  margin-top: var(--space-section);
+  border-radius: 999px;
   background: var(--track);
   overflow: hidden;
 }
@@ -503,10 +474,8 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 .times {
   display: flex;
   justify-content: space-between;
-  margin-top: 8px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
+  margin-top: var(--space-tight);
+  font: var(--type-small);
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -528,15 +497,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 
 .chart {
   --bar-tone: color-mix(in srgb, var(--tint, var(--media)) 30%, transparent);
-  padding: 18px 18px 14px;
-  border-radius: var(--radius);
-  outline: 1px solid var(--hairline);
-  outline-offset: -1px;
-}
-
-/* A holder on a page shows once its entity is there to fill it. */
-.chart:not(:has(> *)) {
-  display: none;
+  padding: var(--space-inset);
 }
 
 .chart .head {
@@ -545,21 +506,19 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: 6px 12px;
+  gap: var(--space-line) var(--space-inline);
 }
 
-.chart .value {
+.chart :is(.value, .at-value) {
   min-width: 0;
-  font-size: 22px;
-  line-height: 28px;
-  font-weight: 600;
+  font: var(--type-value);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: break-word;
 }
 
-.chart .range {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 500;
+.chart :is(.range, .at-time) {
+  font: var(--type-status);
+  font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
   white-space: nowrap;
 }
@@ -581,7 +540,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 
 .chart[data-kind="line"] > svg {
   height: 104px;
-  margin-top: 18px;
+  margin-top: var(--space-heading);
   touch-action: pan-y;
 }
 
@@ -613,8 +572,8 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 
 .chart .band {
   height: 14px;
-  margin-top: 16px;
-  border-radius: 7px;
+  margin-top: var(--space-heading);
+  border-radius: 999px;
   background: var(--track);
   overflow: hidden;
 }
@@ -631,37 +590,35 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 .chart .axis {
   display: flex;
   justify-content: space-between;
-  margin-top: 10px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
+  margin-top: var(--space-inline);
+  font: var(--type-small);
   color: var(--ink-muted);
 }
 
+/* Its line is there before the words are, which come with the past of the entity. */
 .chart .changes, .chart .note {
-  margin-top: 14px;
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
+  min-height: 1lh;
+  margin-top: var(--space-row);
+  font: var(--type-hint);
   color: var(--ink-muted);
 }
 
 .chart .note {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-tight);
 }
 
 .chart .note .key {
   flex: none;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: 30%;
   background: var(--bar-tone);
 }
 
 .chart .value, .chart .range {
-  transition: opacity .15s ease-out;
+  transition: opacity var(--time-press);
 }
 
 .chart .scrub {
@@ -670,25 +627,10 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 12px;
+  gap: var(--space-inline);
   opacity: 0;
   pointer-events: none;
-  transition: opacity .15s ease-out;
-}
-
-.chart .at-value {
-  font-size: 22px;
-  line-height: 28px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.chart .at-time {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 500;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
+  transition: opacity var(--time-press);
 }
 
 .chart.scrubbing .value, .chart.scrubbing .range {
@@ -707,7 +649,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   background: color-mix(in srgb, var(--ink) 30%, transparent);
   opacity: 0;
   pointer-events: none;
-  transition: opacity .15s ease-out;
+  transition: opacity var(--time-press);
 }
 
 .chart.scrubbing .scrub-line {
@@ -740,34 +682,70 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   overflow: visible;
 }
 
+/* The knob lies at the top of a layer that turns about the ring's middle. */
 .dial-knob {
-  transform-box: view-box;
-  transform-origin: 50% 50%;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
 .dial.placed .dial-knob {
-  transition: transform .3s cubic-bezier(.2, 0, 0, 1), opacity .2s ease-out;
+  transition: rotate var(--time-move) var(--ease-enter), opacity var(--time-state), visibility var(--time-state);
 }
 
 .dial.placed.turning .dial-knob {
-  transition: opacity .2s ease-out;
+  transition: opacity var(--time-state), visibility var(--time-state);
 }
 
-.dial-knob .dot {
-  fill: var(--media);
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / .28));
+.dial-grip {
+  position: absolute;
+  top: 6.25%;
+  left: 50%;
+  width: 56px;
+  height: 56px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
 }
 
-.dial-knob .halo {
-  fill: var(--halo, color-mix(in srgb, var(--ink) 12%, transparent));
-  filter: blur(5px);
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: scale .3s cubic-bezier(.2, 0, 0, 1), fill .3s ease-out;
+.dial.turning .dial-grip {
+  cursor: grabbing;
 }
 
-.dial.turning .dial-knob .halo {
+.dial-grip:focus-visible {
+  outline: 2px solid var(--ink-muted);
+  outline-offset: -6px;
+}
+
+/* A knob is a dot in a halo, which grows under a finger. */
+:is(.dial-grip, .dimmer-knob)::before,
+:is(.dial-grip, .dimmer-knob)::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+}
+
+:is(.dial-grip, .dimmer-knob)::before {
+  --halo: color-mix(in srgb, var(--ink) 12%, transparent);
+  inset: calc(50% - 28px);
+  background: radial-gradient(closest-side, var(--halo) 40%, transparent);
+  transition: scale var(--time-move) var(--ease-enter), --halo var(--time-state);
+}
+
+:is(.dial-grip, .dimmer-knob)::after {
+  inset: calc(50% - 10px);
+  background: var(--media);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .28);
+}
+
+:is(.dial, .dimmer).turning :is(.dial-grip, .dimmer-knob)::before {
   scale: 1.3;
+}
+
+.dial.warming .dial-grip::before {
+  --halo: color-mix(in srgb, var(--tint) 34%, transparent);
 }
 
 .dial-face {
@@ -783,8 +761,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 }
 
 .dial-label {
-  font-size: 12px;
-  line-height: 16px;
+  font: var(--type-small);
   font-weight: 700;
   letter-spacing: .1em;
   text-transform: uppercase;
@@ -799,7 +776,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  margin-top: 4px;
+  margin-top: var(--space-line);
   font-size: 64px;
   line-height: 72px;
   font-weight: 600;
@@ -817,34 +794,13 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 }
 
 .dial-note {
-  margin-top: 4px;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 500;
+  margin-top: var(--space-line);
+  font: var(--type-hint);
   color: var(--ink-muted);
 }
 
 .dial-note:empty {
   display: none;
-}
-
-.dial-grip {
-  position: absolute;
-  width: 56px;
-  height: 56px;
-  translate: -50% -50%;
-  border-radius: 50%;
-  touch-action: none;
-  cursor: grab;
-}
-
-.dial.turning .dial-grip {
-  cursor: grabbing;
-}
-
-.dial-grip:focus-visible {
-  outline: 2px solid var(--ink-muted);
-  outline-offset: -6px;
 }
 
 .dial-keys {
@@ -877,20 +833,13 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   display: none;
 }
 
-.dial.resting .dial-knob, .dial.resting .dial-keys {
+.dial.resting :is(.dial-knob, .dial-keys) {
   opacity: 0;
-}
-
-.dial.resting .dial-grip, .dial.resting .dial-keys {
   visibility: hidden;
 }
 
 .dial.heat.cool {
   --tint: var(--air);
-}
-
-.dial.heat.warming {
-  --halo: color-mix(in srgb, var(--tint) 34%, transparent);
 }
 
 /* --mix: how strongly a tick shows its tone, set by the script from its distance to the knob. */
@@ -901,7 +850,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 }
 
 .dial.placed .dial-ticks line {
-  transition: stroke .3s ease-out, opacity .25s ease-out;
+  transition: stroke var(--time-move), opacity var(--time-move);
 }
 
 .dial-ticks line.lit {
@@ -936,12 +885,13 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 }
 
 .dial.placed .dial-room {
-  transition: cx .3s ease-out, cy .3s ease-out, opacity .25s ease-out;
+  transition: cx var(--time-move), cy var(--time-move), fill var(--time-state);
 }
 
-/* On the room's own temperature the knob marks the room itself. */
+/* On the room's own temperature the knob marks the room itself. The dot goes by its color: faded as a whole, it would become
+   a layer of its own and part the drawing around it into layers as well. */
 .dial-room.under {
-  opacity: 0;
+  fill: transparent;
 }
 
 .dial.heat .dial-face::before {
@@ -952,7 +902,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   border-radius: 50%;
   background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 13%, transparent), transparent);
   opacity: 0;
-  transition: opacity .6s ease-out;
+  transition: opacity var(--time-picture);
 }
 
 .dial.heat.warming .dial-face::before {
@@ -980,7 +930,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 }
 
 .dial.placed .dial-fill {
-  transition: stroke-dashoffset .3s cubic-bezier(.2, 0, 0, 1);
+  transition: stroke-dashoffset var(--time-move) var(--ease-enter);
 }
 
 .dial-marks circle {
@@ -1044,7 +994,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 
 .dimmer-scale {
   align-self: stretch;
-  margin-top: 20px;
+  margin-top: var(--space-action);
   padding: 0 10px;
   touch-action: pan-y;
   cursor: pointer;
@@ -1054,7 +1004,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 .dimmer-scale:focus-visible {
   outline: 2px solid var(--ink-muted);
   outline-offset: 2px;
-  border-radius: 12px;
+  border-radius: var(--radius-inner);
 }
 
 .dimmer-ticks {
@@ -1069,7 +1019,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   flex: none;
   width: 2.5px;
   height: 12px;
-  border-radius: 2px;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--ink-muted) var(--mix, 20%), transparent);
 }
 
@@ -1078,7 +1028,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 }
 
 .dimmer.placed .dimmer-ticks i {
-  transition: height .3s cubic-bezier(.2, 0, 0, 1), background-color .3s ease-out, opacity .25s ease-out;
+  transition: height var(--time-move) var(--ease-enter), background-color var(--time-move), opacity var(--time-move);
 }
 
 .dimmer.placed.turning .dimmer-ticks i {
@@ -1100,36 +1050,12 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   opacity: 1;
 }
 
-.dimmer-knob::before,
-.dimmer-knob::after {
-  content: "";
-  position: absolute;
-  border-radius: 50%;
-}
-
-.dimmer-knob::before {
-  inset: 0;
-  background: color-mix(in srgb, var(--ink) 12%, transparent);
-  filter: blur(5px);
-  transition: scale .3s cubic-bezier(.2, 0, 0, 1);
-}
-
-.dimmer-knob::after {
-  inset: 10px;
-  background: var(--media);
-  box-shadow: 0 1px 2px rgb(0 0 0 / .28);
-}
-
-.dimmer.turning .dimmer-knob::before {
-  scale: 1.3;
-}
-
 .dimmer.placed .dimmer-knob {
-  transition: left .3s cubic-bezier(.2, 0, 0, 1), opacity .2s ease-out;
+  transition: left var(--time-move) var(--ease-enter), opacity var(--time-state);
 }
 
 .dimmer.placed.turning .dimmer-knob {
-  transition: opacity .2s ease-out;
+  transition: opacity var(--time-state);
 }
 
 .dimmer-keys {
@@ -1137,11 +1063,7 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
   align-items: center;
   justify-content: center;
   gap: calc(2 * var(--edge));
-  margin-top: 20px;
-}
-
-.dimmer.plain .dimmer-keys {
-  margin-top: 24px;
+  margin-top: var(--space-action);
 }
 
 .dimmer.resting .dimmer-keys {
@@ -1170,33 +1092,18 @@ h3:has(+ .days:empty), .days:empty, .block:has(> .days:empty) {
 }
 
 .tone-value {
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
+  font: var(--type-hint);
   color: var(--ink-muted);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dial.placed .dial-knob, .dial.placed .dial-ticks line, .dial.placed .dial-fill, .dial.placed .dial-room,
-  .dial-knob .halo, .dimmer.placed .dimmer-knob, .dimmer.placed .dimmer-ticks i, .dimmer-knob::before {
-    transition: none;
-  }
-
   .dial.warming .dial-ticks line.due {
     animation: none;
   }
 }
 
 @media (min-width: 600px) {
-  .day {
-    width: 120px;
-  }
-
   .todo, .camera, .chart, .info {
     max-width: 720px;
-  }
-
-  .info .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

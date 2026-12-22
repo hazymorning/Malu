@@ -144,8 +144,8 @@ const clocked = new WeakSet();
 
 // A dashboard with the parts loaded where the app loads them: after the start view's modules, before the page appears. Its
 // clock stands still until the test moves it; tick moves it in frames, so that frames and timers come in their order.
-export async function board(t, modules, { parts = [style], ...options } = {}) {
-  if (!clocked.has(t)) t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: NOW });
+export async function board(t, modules, { parts = [style], now = NOW, ...options } = {}) {
+  if (!clocked.has(t)) t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now });
   clocked.add(t);
   let scrolls = null;
   const loaded = await dashboard(modules, {
@@ -154,7 +154,8 @@ export async function board(t, modules, { parts = [style], ...options } = {}) {
     stub(window) {
       scrolls = engine(window);
       options.stub?.(window);
-      window.document.addEventListener("DOMContentLoaded", () => parts.forEach((part) => window.eval(part)), { once: true });
+      // As deferred scripts do, the parts run before any listener of the document hears that it is ready.
+      window.addEventListener("DOMContentLoaded", () => parts.forEach((part) => window.eval(part)), { capture: true, once: true });
     },
   });
   const tick = async (ms = 0, frame = 16) => {

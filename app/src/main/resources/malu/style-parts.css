@@ -5,7 +5,7 @@
 body {
   background: var(--page);
   color: var(--ink);
-  font-family: var(--malu-font, Cabin), system-ui, sans-serif;
+  font-family: var(--font);
 }
 
 h1, h2, h3, p, figure {
@@ -56,15 +56,17 @@ button {
 }
 
 .name {
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
+  font: var(--type-name);
 }
 
 .status {
   margin-top: 2px;
-  font-size: 13px;
-  line-height: 18px;
+  font: var(--type-status);
+  color: var(--ink-muted);
+}
+
+.hint {
+  font: var(--type-hint);
   color: var(--ink-muted);
 }
 
@@ -86,8 +88,8 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) {
 
 .tile, .scene, .chip, .room, .round, .people, .section-head button, .menu-bar a, .menu-bar button, .search .clear,
 .todo .check, .todo-more, .ask .answer, .step-key, :where([data-press], [data-press] button) {
-  transition: background-color .2s, box-shadow .2s, outline-color .2s, color .2s, opacity .2s var(--pending-delay, 0s),
-    scale var(--press-speed, .16s) cubic-bezier(.2, 0, 0, 1), filter var(--press-speed, .16s) ease-out;
+  transition: background-color var(--time-state), box-shadow var(--time-state), outline-color var(--time-state), color var(--time-state),
+    opacity var(--time-state) var(--pending-delay, 0s), scale var(--time-press) var(--ease-enter), filter var(--time-press);
 }
 
 [data-pending] {
@@ -101,7 +103,7 @@ button.scene:active, button.chip:active, .room:active, .round:active, .people:ac
 .tile .keys button:active, .menu-bar a:active, .menu-bar button:active, .search .clear:active, .todo .check:active,
 .todo-more:active, .ask .answer:active, .step-key:active,
 :where([data-press]:not(:has(button:active)), [data-press] button):active {
-  --press-speed: .1s;
+  --time-press: .1s;
   scale: var(--press-scale);
   filter: var(--press-filter);
 }
@@ -111,17 +113,15 @@ html.malu-editing {
   --press-filter: none;
 }
 
-/* The height the menu bar takes at the bottom of a phone. */
-:root {
-  --menu-height: 92px;
-}
-
+/* The page keeps free what lies fixed over it: --menu-height below it on a phone, --menu-width beside it in a wide window,
+   and --mini for the mini player. */
 .board {
-  --board-gap: 32px;
+  --menu-height: 0px;
+  --menu-width: 0px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--board-gap);
-  padding: 24px var(--edge) calc(var(--menu-height) + var(--mini, 0px) + 2 * var(--edge));
+  gap: var(--space-section);
+  padding: var(--edge) var(--edge) calc(var(--menu-height) + var(--mini, 0px) + 2 * var(--edge)) calc(var(--menu-width) + var(--edge));
 }
 
 .board > .module {
@@ -134,19 +134,19 @@ html.malu-editing {
 
 /* A module that holds only a head lies as close to the next module as a head to its own content. */
 .board > .module > .section-head:only-child {
-  margin-bottom: calc(14px - var(--board-gap));
+  margin-bottom: calc(var(--space-heading) - var(--space-section));
 }
 
 html::view-transition-old(root),
 html::view-transition-new(root) {
-  animation-duration: .3s;
-  animation-timing-function: cubic-bezier(.4, 0, .2, 1);
+  animation-duration: var(--time-move);
+  animation-timing-function: var(--ease-enter);
 }
 
 /* With less motion there is no view transition; the new view's modules fade in instead. */
 @media (prefers-reduced-motion: reduce) {
   html.navigated:not(.malu-editing) [data-malu-root] > [data-module]:has(> [data-view]) {
-    transition: opacity .3s cubic-bezier(.4, 0, .2, 1);
+    transition: opacity var(--time-state);
   }
 
   @starting-style {
@@ -163,7 +163,6 @@ html::view-transition-new(root) {
 }
 
 .round {
-  --at: 7px;
   position: relative;
   display: grid;
   place-items: center;
@@ -173,10 +172,9 @@ html::view-transition-new(root) {
   border-radius: 50%;
 }
 
-/* Inner corners follow their holder's: --corner is its radius, --inset (a bare number of px, as CSS cannot divide a
-   length by a length) its padding. They override .round, so they come after it. */
-.inner, .tile .keys button, .menu-bar a, .menu-bar button, .search .clear {
-  border-radius: calc(var(--corner) * 48 / (48 + 2 * var(--inset)));
+/* A round key inside a card has the corners of what lies in one. */
+.inner, .tile .keys button {
+  border-radius: var(--radius-inner);
 }
 
 .round.key {
@@ -195,7 +193,7 @@ html::view-transition-new(root) {
   stroke-width: 2;
 }
 
-.round:disabled, .step-key:disabled, .sheet .keys button:disabled {
+.round:disabled, .step-key:disabled, .sheet .keys [aria-disabled="true"] {
   opacity: .32;
 }
 
@@ -203,26 +201,34 @@ html::view-transition-new(root) {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  height: 24px;
-  margin-bottom: 14px;
+  margin-bottom: var(--space-heading);
 }
 
-.section-head h2 {
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: 600;
+/* The title of a section, and of one further down in the same module */
+.section-head h2, h3 {
+  font: var(--type-title);
   letter-spacing: -0.01em;
 }
 
+h3 {
+  margin: var(--space-section) 0 var(--space-heading);
+}
+
+/* What follows cards under the same title keeps the distance of cards. */
+section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart, .camera, .hint) {
+  margin-top: var(--gap);
+}
+
+/* The room a word takes for touches is no distance: it reaches into the distances around it. */
 .section-head a, .section-head button {
-  padding: 12px 0 12px 12px;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
+  margin-block: calc(-1 * var(--space-reach));
+  padding: var(--space-reach) 0 var(--space-reach) var(--space-reach);
+  font: var(--type-hint);
   color: var(--ink-muted);
 }
 
 .section-head .round {
+  margin-block: 0;
   padding: 0;
 }
 
@@ -231,77 +237,85 @@ html::view-transition-new(root) {
   display: none;
 }
 
-h3 {
-  margin: 28px 0 12px;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
-  color: var(--ink-muted);
-}
-
+/* At least two cards stand side by side, or three small ones, and as many more as the window has room for. */
 .grid {
+  --columns: 2;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--card), 100% / var(--columns) - var(--gap)), 1fr));
   gap: var(--gap);
 }
 
-.tile {
-  --share: 20%;
-  --corner: var(--radius);
-  --inset: 12;
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 72px;
-  padding: 0 calc(var(--inset) * 1px) 0 16px;
-  border-radius: var(--corner);
-  outline: 1px solid var(--hairline);
-  outline-offset: -1px;
-  overflow: hidden;
-  text-align: left;
-  touch-action: pan-y;
+.grid.three {
+  --card: 128px;
+  --columns: 3;
 }
 
-/* A tile with data-match is on only while its match holds, whatever the state of its entity. */
-.tile:where(.on, [data-active]:not([data-match])) {
+.grid > :is(.wide, .level-row) {
+  grid-column: span 2;
+}
+
+/* Every card looks the same at rest. */
+.tile, .scene, .chip, .day, .chart, .todo-item, .search, .sign, .step-key {
+  --glyph: var(--ink-muted);
+  border-radius: var(--radius);
+  background: var(--rest);
+  box-shadow: var(--shadow-off);
+  outline: 1px solid var(--hairline);
+  outline-offset: -1px;
+}
+
+/* And every card looks the same while it is on, a field while it is written in. A tile with data-match is on only while its
+   match holds, whatever the state of its entity. */
+.tile:where(.on, [data-active]:not([data-match])), :is(.scene, .chip, .sign):where(.on), .todo-item:where(.editing), .search:where(:focus-within) {
   --glyph: var(--glow);
+  --ink-muted: var(--ink-lit);
   background: var(--on);
   box-shadow: var(--shadow-on);
   outline-color: transparent;
 }
 
-.tile .icon {
-  color: var(--glyph, var(--ink-muted));
-  transition: color .2s;
+:is(.tile, .scene, .chip, .sign) .icon {
+  color: var(--glyph);
+  transition: color var(--time-state);
 }
 
-.tile .round .icon {
-  color: var(--ink);
+/* One that is on and can do nothing right now, such as a robot's station while he stands at it, stays as it is. */
+:is(.tile, .scene, .chip):disabled:where(:not(.on)) {
+  opacity: .5;
 }
 
+.tile {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  min-height: 72px;
+  padding: 0 var(--space-row) 0 var(--space-inset);
+  overflow: hidden;
+  text-align: left;
+  touch-action: pan-y;
+}
+
+/* The words hold the distance above and below, so that a .press beside keys reaches from edge to edge. */
 .tile .text {
   min-width: 0;
-  padding-right: 8px;
+  padding-block: var(--space-row);
 }
 
-.tile.wide {
-  grid-column: 1 / -1;
-}
-
-/* Tiles keep one line; only the thermostats among the small tiles may take two. */
-.tile.heat[data-entity^="climate."]:not(.wide) {
-  height: auto;
-  min-height: 72px;
-  padding-block: 14px;
-}
-
-.tile.heat[data-entity^="climate."]:not(.wide) .name {
+/* A name takes a second line where it needs one, and the whole row grows with it. Only a long word is parted, and not close
+   to its ends: to balance the two lines the browser would part any. */
+.tile .name, :is(.scene, .chip) .label {
   display: -webkit-box;
-  white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
+  hyphens: auto;
+  hyphenate-limit-chars: 10 4 4;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tile.busy {
@@ -313,18 +327,26 @@ h3 {
   flex: 1;
   align-items: center;
   align-self: stretch;
-  gap: 12px;
+  gap: var(--space-inline);
   min-width: 0;
   text-align: left;
 }
 
+/* The level of a card, behind its words: a layer over the whole card that paints its share, up to a sharp edge. */
 .tile .fill {
   display: none;
   position: absolute;
   z-index: -1;
-  inset: 0 auto 0 0;
-  width: calc(var(--drag, calc(var(--level, 0) / var(--max, 255))) * 100%);
-  background: color-mix(in srgb, var(--lamp) var(--share), var(--on));
+  inset: 0;
+  background: linear-gradient(to right, var(--fill) calc(var(--drag, var(--level, 0) / var(--max, 255)) * 100%), transparent 0);
+}
+
+/* At rest a card has a line, and its level keeps clear of it all around. */
+.tile:where(:not(.on, [data-active]:not([data-match]))) > .fill {
+  --rim: 5px;
+  --fill: var(--fill-rest);
+  inset: var(--rim);
+  border-radius: calc(var(--radius) - var(--rim));
 }
 
 .tile:is(.on, .meter, [data-active]) > .fill {
@@ -333,7 +355,7 @@ h3 {
 
 .tile .keys {
   display: flex;
-  gap: 8px;
+  gap: var(--space-tight);
   margin-left: auto;
 }
 
@@ -368,45 +390,74 @@ h3 {
   margin-inline: -2px;
 }
 
-/* --cover is the picture the media step sets on a playing media tile. */
-.tile:has(> .thumb img[src])::before,
-.tile:has(> .thumb img[src])::after {
+/* The media step sets --cover on a playing media tile: its picture, which shows faintly through the card. */
+.tile:has(> .thumb img[src])::before {
+  --veil: color-mix(in srgb, var(--on) 86%, transparent);
   content: "";
   position: absolute;
   z-index: -1;
   inset: 0;
+  background: linear-gradient(var(--veil), var(--veil)), var(--cover) center / cover;
 }
 
-.tile:has(> .thumb img[src])::before {
-  background: var(--cover) center / cover;
+/* A key that is no part of a card, such as one of a remote or beside a level: its glyph or word lies in the middle of a
+   surface of its own. */
+.tile.key, .step-key {
+  --rest: var(--key);
+  --glyph: var(--ink);
+  --hairline: transparent;
+  display: grid;
+  place-items: center;
+  min-height: 72px;
+  padding: 0;
+  font: var(--type-title);
 }
 
-.tile:has(> .thumb img[src])::after {
-  background: var(--on);
-  opacity: .86;
+.tile.key.main {
+  --rest: var(--media);
+  --glyph: var(--on-media);
+  color: var(--on-media);
+}
+
+/* A key is half as wide as a card: two of them share its place, and beside a level they stand on the lines of the cards. */
+.grid > .keys, .level-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
 }
 
 .level-row {
-  display: flex;
-  align-items: center;
-  gap: var(--gap);
-  grid-column: 1 / -1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .level-row > .tile {
-  flex: 1;
-  min-width: 0;
+  grid-column: span 2;
 }
 
-.step-key {
+/* The arrows of a remote around their main key: five keys, from the upper to the lower one. The pad is three keys wide, so
+   that they stand on the lines of the others. */
+.pad {
+  grid-column: 1 / -1;
   display: grid;
-  place-items: center;
-  flex: none;
-  width: 72px;
-  height: 72px;
-  border-radius: var(--radius);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  width: min(75% - var(--gap) / 4, 270px);
+  aspect-ratio: 1;
+  margin: calc(var(--space-section) - var(--gap)) auto;
+  border-radius: 50%;
   background: var(--key);
-  color: var(--ink);
+}
+
+.pad > :is(:first-child, :last-child) {
+  grid-column: 2;
+}
+
+.pad > :nth-child(2) {
+  grid-column: 1;
+}
+
+.pad > .main {
+  border-radius: 50%;
 }
 
 .lamp {
@@ -429,51 +480,42 @@ h3 {
   --tint: var(--life);
 }
 
+/* Chips stand three to a row; two and four stand in twos, and one alone is half as wide as the row, as any card is. */
 .chips {
+  --columns: 3;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   gap: var(--gap);
 }
 
+.chips.two, .chips:where(:has(> :only-child, > :nth-child(2):last-child, > :nth-child(4):last-child)) {
+  --columns: 2;
+}
+
 .chips.three {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  --columns: 3;
 }
 
-.chips.two {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.chips.one {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-/* A chip picks one of a few options; it is lit while chosen. */
+/* A chip picks one of a few options: a card that is on while it is chosen. */
 .chip {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-inline);
   min-width: 0;
-  padding: 14px 12px 12px;
-  border-radius: 20px;
-  outline: 1px solid var(--hairline);
-  outline-offset: -1px;
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
+  min-height: 72px;
+  padding: var(--space-row) var(--space-inset);
+  font: var(--type-name);
+  text-align: left;
 }
 
-.chip.on {
-  background: var(--lit);
-  box-shadow: var(--shadow-lit);
-  outline-color: transparent;
-}
-
-:is(.scene, .chip) .label {
-  max-width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Three to a row leave it less room at its sides, and a glyph stands over its word. */
+@container style(--columns: 3) {
+  .chip {
+    flex-direction: column;
+    align-items: start;
+    justify-content: center;
+    padding-inline: var(--space-row);
+  }
 }
 
 :is(.scene, .chip) .dot {
@@ -512,41 +554,79 @@ h3 {
   --tone: var(--scene-6);
 }
 
-:is(.scene, .chip) .icon {
+:is(.scene, .chip, .sign) .icon {
   width: 28px;
   height: 28px;
-  color: var(--ink-muted);
 }
 
-:is(.scene, .chip).on .icon {
-  color: var(--glow);
-}
-
-/* A scene is a card in a row that scrolls sideways. */
-.scenes > .scene {
+/* A scene is a small card, its picture over its name. */
+.scene {
   display: flex;
-  flex: none;
   flex-direction: column;
   justify-content: space-between;
-  gap: 8px;
-  width: 112px;
-  height: 104px;
-  padding: 18px 16px 16px;
-  border-radius: var(--radius);
-  outline: 1px solid var(--hairline);
-  outline-offset: -1px;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
+  gap: var(--space-row);
+  padding: var(--space-small) var(--space-inline) var(--space-row) var(--space-small);
+  font: var(--type-name);
   text-align: left;
-  scroll-snap-align: start;
   touch-action: pan-x pan-y;
 }
 
-.scenes > .scene.on {
-  background: var(--on);
-  box-shadow: var(--shadow-on);
-  outline-color: transparent;
+/* In a row that scrolls sideways three of them fit the width of a phone. */
+.scenes > .scene {
+  flex: none;
+  width: min(128px, (100% - 2 * var(--gap)) / 3);
+  scroll-snap-align: start;
+}
+
+/* What does not fit at a glance folds away: <details class="more"> holds the other cards, and its word stands below them,
+   flush with them, whether open or not. The browser folds; the cards follow once there is room for them. */
+.more {
+  display: flex;
+  flex-direction: column-reverse;
+  interpolate-size: allow-keywords;
+}
+
+.more::details-content {
+  height: 0;
+  opacity: 0;
+  transition: content-visibility var(--time-move) allow-discrete, height var(--time-move) var(--ease-enter), opacity var(--time-press);
+}
+
+.more[open]::details-content {
+  height: auto;
+  opacity: 1;
+  transition-delay: 0s, 0s, calc(var(--time-move) / 3);
+}
+
+.more > :last-child {
+  margin-top: var(--gap);
+}
+
+.more > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-line);
+  width: fit-content;
+  margin-block: calc(var(--gap) - var(--space-reach)) calc(-1 * var(--space-reach));
+  padding: var(--space-reach) var(--space-inset) var(--space-reach) 0;
+  font: var(--type-hint);
+  line-height: 24px;
+  color: var(--ink-muted);
+  transform-origin: left;
+  cursor: pointer;
+}
+
+.more > summary > .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.more[open] > summary > .icon {
+  rotate: 180deg;
+}
+
+.more[open] > summary > :first-child, .more:not([open]) > summary > :nth-child(2) {
+  display: none;
 }
 
 /* The hairline gives way to a ring while a key on the keyboard has brought a card in focus. */
@@ -559,7 +639,7 @@ h3 {
 .round:not(.main):is([aria-pressed="true"], [aria-expanded="true"], .on) {
   --face: var(--lit);
   background: var(--face);
-  box-shadow: var(--shadow-lit);
+  box-shadow: var(--shadow-on);
 }
 
 .sheet {
@@ -569,20 +649,20 @@ h3 {
   max-width: none;
   max-height: 85vh;
   margin: 0;
-  padding: 24px var(--edge) calc(24px + var(--malu-inset-bottom, 0px));
+  padding: var(--space-inset) var(--edge) calc(var(--space-inset) + var(--malu-inset-bottom, 0px));
   border: 0;
-  border-radius: 32px 32px 0 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background: var(--page);
   color: var(--ink);
   box-shadow: var(--shadow-menu);
   overflow: auto;
   overscroll-behavior: contain;
-  transition: translate .25s cubic-bezier(.4, 0, 1, 1), display .25s allow-discrete, overlay .25s allow-discrete;
+  transition: translate var(--time-exit) var(--ease-exit), display var(--time-exit) allow-discrete, overlay var(--time-exit) allow-discrete;
 }
 
 .sheet:popover-open {
-  transition-duration: .3s;
-  transition-timing-function: cubic-bezier(.2, 0, 0, 1);
+  transition-duration: var(--time-move);
+  transition-timing-function: var(--ease-enter);
 }
 
 .sheet:not(:popover-open) {
@@ -591,13 +671,12 @@ h3 {
 
 .sheet::backdrop {
   background: var(--scrim);
-  transition: opacity .25s ease-in;
+  transition: opacity var(--time-exit);
 }
 
 .sheet:popover-open::backdrop {
   opacity: calc(1 - var(--pull, 0));
-  transition-duration: .3s;
-  transition-timing-function: ease-out;
+  transition-duration: var(--time-move);
 }
 
 .sheet:not(:popover-open)::backdrop {
@@ -618,19 +697,13 @@ h3 {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sheet, .sheet::backdrop {
-    transition: none;
-  }
-}
-
 .sheet::before {
   content: "";
   display: block;
   width: 32px;
   height: 4px;
-  margin: -10px auto 22px;
-  border-radius: 2px;
+  margin: calc(-1 * var(--space-reach)) auto var(--space-inset);
+  border-radius: 999px;
   background: color-mix(in srgb, var(--ink-muted) 40%, transparent);
 }
 
@@ -639,12 +712,8 @@ h3 {
   height: 85vh;
 }
 
-.sheet .section-head {
-  height: 48px;
-}
-
 .sheet > .section-head .round {
-  margin-right: -12px;
+  margin-right: calc(-1 * var(--space-reach));
 }
 
 /* In saved libraries the close key may carry the classes "round key". */
@@ -653,35 +722,25 @@ h3 {
 }
 
 .sheet .hint {
-  margin-bottom: 24px;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--ink-muted);
+  margin-bottom: var(--space-section);
 }
 
 .sheet .grid {
-  grid-template-columns: 1fr;
+  display: flex;
+  flex-direction: column;
 }
 
 .search {
-  --corner: var(--radius);
-  --inset: 4;
+  --rest: var(--off);
+  --hairline: transparent;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-inline);
   height: 56px;
-  margin-bottom: 28px;
-  padding: 0 calc(var(--inset) * 1px) 0 18px;
-  border-radius: var(--corner);
-  background: var(--off);
+  margin-bottom: var(--space-section);
+  padding: 0 calc(var(--space-inset) - var(--space-reach)) 0 var(--space-inset);
   color: var(--ink-muted);
-  transition: background-color .2s, box-shadow .2s;
-}
-
-.search:focus-within {
-  background: var(--on);
-  box-shadow: var(--shadow-on);
+  transition: background-color var(--time-state), box-shadow var(--time-state);
 }
 
 .search input, .todo-item input {
@@ -692,7 +751,8 @@ h3 {
   border: 0;
   background: none;
   color: var(--ink);
-  font-family: inherit;
+  font: var(--type-name);
+  font-weight: 500;
   outline: none;
   -webkit-appearance: none;
   appearance: none;
@@ -700,9 +760,6 @@ h3 {
 
 .search input {
   height: 100%;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 500;
 }
 
 .search input::placeholder {
@@ -724,17 +781,24 @@ h3 {
   color: var(--ink-muted);
 }
 
-.sheet .tile, .sheet .scene, .sheet .chip, .sheet .search {
-  box-shadow: none;
+/* In a sheet's list what is chosen lies flat. */
+.sheet :is(.grid, .search) {
+  --shadow-on: none;
+  --shadow-off: none;
 }
 
 .sheet .found {
   margin: 0;
-  padding: 4px 0 12px;
+  padding: var(--space-line) 0 var(--space-inline);
 }
 
-.sheet .grid h3 {
-  margin: 12px 0 0;
+/* A word over a part of a list is no title: it is small, and the list's own gap lies below it. */
+.sheet h3, .todo h3 {
+  margin: var(--space-row) 0 0;
+  font: var(--type-status);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ink-muted);
 }
 
 .sheet .grid h3:first-child {
@@ -752,16 +816,10 @@ h3 {
   color: var(--ink-muted);
 }
 
-/* A question nested in a popover lies over it with its scrim. A tap on the popover then lands on the popover itself,
-   which closes the question and reaches nothing in it, as the shield takes such a tap on the page. */
-[popover]:has(> .ask:popover-open) > :not(.ask) {
-  pointer-events: none;
-}
-
 .ask .what {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-row);
 }
 
 .ask .what .text {
@@ -769,14 +827,12 @@ h3 {
 }
 
 .ask .what .name {
-  font-size: 20px;
-  line-height: 26px;
+  font: var(--type-value);
 }
 
 .ask .what .status {
-  margin-top: 4px;
-  font-size: 14px;
-  line-height: 20px;
+  margin-top: var(--space-line);
+  font: var(--type-hint);
 }
 
 .ask .what .status:empty {
@@ -784,43 +840,30 @@ h3 {
 }
 
 .ask .sign {
+  --rest: var(--off);
+  --hairline: transparent;
   display: grid;
   place-items: center;
   flex: none;
   width: 56px;
   height: 56px;
-  border-radius: 20px;
-  background: var(--off);
-  color: var(--ink-muted);
-}
-
-.ask .sign.on {
-  background: var(--on);
-  box-shadow: var(--shadow-on);
-  color: var(--glow);
-}
-
-.ask .sign .icon {
-  width: 28px;
-  height: 28px;
+  border-radius: var(--radius-inner);
 }
 
 .ask .answers {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 32px;
+  gap: var(--gap);
+  margin-top: var(--space-section);
 }
 
 .ask .answer {
   height: 56px;
-  padding: 0 16px;
-  border-radius: 28px;
+  padding: 0 var(--space-inset);
+  border-radius: 999px;
   background: none;
   color: var(--ink-muted);
-  font-size: 16px;
-  line-height: 20px;
-  font-weight: 600;
+  font: var(--type-name);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -840,23 +883,21 @@ html.keyboard:has(input:focus, textarea:focus) .menu-bar {
 }
 
 .menu-bar {
-  --corner: 32px;
-  --inset: 16;
   position: fixed;
   z-index: 10;
   inset: auto 0 0 0;
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: calc(var(--inset) * 1px) 28px calc(28px + var(--malu-inset-bottom, 0px));
-  border-radius: var(--corner) var(--corner) 0 0;
+  gap: var(--space-tight);
+  padding: var(--space-row) var(--edge) calc(var(--edge) + var(--malu-inset-bottom, 0px));
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background: var(--menu);
   box-shadow: var(--shadow-menu);
 }
 
 html.malu-editing .menu-bar {
-  padding-bottom: 16px;
-  border-radius: var(--corner);
+  padding-bottom: var(--space-row);
+  border-radius: var(--radius-sheet);
 }
 
 .menu-bar:not(:has(> :nth-child(4))) {
@@ -870,6 +911,7 @@ html.malu-editing .menu-bar {
   place-items: center;
   flex: 0 1 58px;
   height: 48px;
+  border-radius: var(--radius-inner);
   color: var(--ink-muted);
 }
 
@@ -881,37 +923,44 @@ html.malu-editing .menu-bar {
   color: var(--glow);
 }
 
-/* The badge's middle lies on the middle of the hole its key cuts for it, --at from the key's corner. */
+/* What bears a badge has a hole for it, through which the page shows, whatever color it has there: --hole is its radius,
+   --at how far its middle and that of the badge lie from the corner, and --face the surface around it. */
+.round, .menu-bar a, .menu-bar button, .cover {
+  --hole: 13px;
+  --cut: radial-gradient(circle var(--hole) at calc(100% - var(--at, 7px)) var(--at, 7px), transparent calc(var(--hole) - .5px), var(--face, transparent) var(--hole));
+}
+
+:is(.round, .menu-bar a, .menu-bar button):has(> .badge:not(:empty)) {
+  background: var(--cut);
+}
+
 .badge {
   position: absolute;
   top: calc(var(--at, 7px) - 9px);
   right: calc(var(--at, 7px) - 9px);
+  display: grid;
+  place-items: center;
   min-width: 18px;
   height: 18px;
   padding: 0 2px;
-  border-radius: 9px;
-  background: var(--accent);
+  border-radius: 999px;
+  background: var(--count);
   color: var(--on-media);
-  font-size: 11px;
-  line-height: 18px;
-  font-weight: 700;
+  font: 700 11px/1 var(--font);
   font-variant-numeric: tabular-nums;
-  text-align: center;
 }
 
 .badge:empty {
   display: none;
 }
 
-.round:has(> .badge:not(:empty)),
-.menu-bar a:has(> .badge:not(:empty)),
-.menu-bar button:has(> .badge:not(:empty)) {
-  background: radial-gradient(circle 13px at calc(100% - var(--at)) var(--at), transparent 12.5px, var(--face, transparent) 13px);
-}
-
 /* On a phone the menu bar belongs to the start view; in every other view it steps aside. */
 @media (max-width: 599px) {
-  html:not(.malu-editing, .at-start) {
+  .board:where(:has(> .module > .menu-bar)) {
+    --menu-height: calc(var(--space-row) + 48px + var(--edge));
+  }
+
+  html:not(.malu-editing, .at-start) .board {
     --menu-height: 0px;
   }
 
@@ -925,11 +974,11 @@ html.malu-editing .menu-bar {
 }
 
 html::view-transition-old(malu-menu):only-child {
-  animation: step-aside .28s cubic-bezier(.4, 0, 1, 1) both;
+  animation: step-aside var(--time-exit) var(--ease-exit) both;
 }
 
 html::view-transition-new(malu-menu):only-child {
-  animation: step-back .36s cubic-bezier(0, 0, .2, 1) both;
+  animation: step-back var(--time-move) var(--ease-enter) both;
 }
 
 @keyframes step-aside {
@@ -955,12 +1004,8 @@ html::view-transition-new(malu-menu):only-child {
 }
 
 @media (min-width: 600px) {
-  :root {
-    --menu-height: 0px;
-  }
-
-  html:not(.malu-editing) .board {
-    padding-left: calc(var(--rail) + var(--edge));
+  html:not(.malu-editing) .board:where(:has(> .module > .menu-bar)) {
+    --menu-width: var(--rail);
   }
 
   html:not(.malu-editing) .menu-bar {
@@ -968,10 +1013,10 @@ html::view-transition-new(malu-menu):only-child {
     flex-direction: column;
     justify-content: safe center;
     align-items: center;
-    gap: 16px;
+    gap: var(--gap);
     width: calc(var(--rail) + var(--malu-inset-left, 0px));
-    padding: calc(16px + var(--malu-inset-top, 0px)) 0 calc(16px + var(--malu-inset-bottom, 0px)) var(--malu-inset-left, 0px);
-    border-radius: 0 var(--corner) var(--corner) 0;
+    padding: calc(var(--space-row) + var(--malu-inset-top, 0px)) 0 calc(var(--space-row) + var(--malu-inset-bottom, 0px)) var(--malu-inset-left, 0px);
+    border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
     box-shadow: var(--shadow-rail);
     overflow-y: auto;
     scrollbar-width: none;
@@ -982,56 +1027,27 @@ html::view-transition-new(malu-menu):only-child {
     width: 58px;
   }
 
-  .tile.wide {
-    grid-column: span 2;
-  }
-
   .sheet {
     width: min(640px, 100%);
     margin-inline: auto;
   }
 }
 
-@media (min-width: 624px) {
-  .grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 944px) {
-  .grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1360px) {
-  .grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1660px) {
-  .grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
-
 @media (min-width: 600px) and (min-height: 600px) {
   html:not(.malu-editing) .menu-bar {
-    gap: 40px;
+    --label: 16px;
+    gap: calc(var(--space-line) + var(--label) + var(--gap));
   }
 
   html:not(.malu-editing) .menu-bar a[data-label]::after,
   html:not(.malu-editing) .menu-bar button[data-label]::after {
     content: attr(data-label);
     position: absolute;
-    top: calc(100% + 6px);
+    top: calc(100% + var(--space-line));
     left: 50%;
     width: calc(var(--rail) - 8px);
     translate: -50% 0;
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 500;
+    font: var(--type-small);
     color: var(--ink-muted);
     text-align: center;
     white-space: nowrap;

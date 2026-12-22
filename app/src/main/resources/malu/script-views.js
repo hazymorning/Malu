@@ -1,28 +1,50 @@
-// Malu script: views.
+// Malu script: views. The scenes, the rooms and the people of the overview, its greeting, favorites and searches, and the pictures of cameras.
 (window.maluStyle ??= []).push((style) => {
   const {
-    CLOCK, SAND, T, TINTS, WEATHER, all, clamp, clock, colorOf, degrees, domainOf, drawing, esc, exists, failed, friendly,
-    gradient, html, listOf, mean, mix, moment, number, offer, onServer, percent, readJSON, recovered, setPicture, setText, step,
-    svg, today, valid, waiting, word,
+    html, all, valid, exists, domainOf, friendly, listOf, setText, made, esc, svg, readJSON, answers, onServer, setPicture,
+    LOCALE, clock, mean, WEATHER, number, temp, percent, word, moment, isDay, draw, isLit, TINTS, clamp, whiteTone, mix, rgb,
+    T, texts, share,
   } = style;
 
+  texts({
+    de: {
+      bands: ["Kalte", "Kühle", "Frische", "Etwas frische", "Angenehme", "Wohlige", "Warme", "Heiße"],
+      noReading: ["Gerade keine", "Messwerte verfügbar"], window: "bei offenem Fenster", air: "und Zeit zum Lüften",
+      cleaning: (name) => (`während ${name} saugt`.length <= 20 ? `während ${name} saugt` : "während gesaugt wird"),
+      away: "und niemand zu Hause", dry: (share) => `bei trockenen ${share}`, humid: (share) => `bei feuchten ${share}`,
+      outside: (degrees) => `und draußen ${degrees}`, humidity: (share) => `bei ${share} Luftfeuchte`,
+      home: (name) => `in ${name}`, eventUntil: (title, time) => `${title} bis ${time}`,
+      eventAt: (title, time) => `${title} um ${time}`, people: (names) => `Personen: ${names}`,
+      noFavorites: "Noch keine Favoriten", favorites: (n) => (n === 1 ? "1 Favorit" : `${n} Favoriten`),
+      onStart: "Auf der Startseite", onlyFavorites: "Nur in den Favoriten", moreDevices: "Weitere Geräte",
+      moveUp: "Nach oben", moveDown: "Nach unten",
+    },
+    en: {
+      bands: ["Cold", "Cool", "Fresh", "Slightly fresh", "Pleasant", "Cozy", "Warm", "Hot"],
+      noReading: ["No readings", "right now"], window: "with a window open", air: "and time to air",
+      cleaning: (name) => (`while ${name} cleans`.length <= 20 ? `while ${name} cleans` : "while vacuuming"),
+      away: "and nobody home", dry: (share) => `with dry ${share}`, humid: (share) => `with humid ${share}`,
+      outside: (degrees) => `and ${degrees} outside`, humidity: (share) => `with ${share} humidity`,
+      home: (name) => `at ${name}`, eventUntil: (title, time) => `${title} until ${time}`,
+      eventAt: (title, time) => `${title} at ${time}`, people: (names) => `People: ${names}`,
+      noFavorites: "No favorites yet", favorites: (n) => (n === 1 ? "1 favorite" : `${n} favorites`),
+      onStart: "On the start page", onlyFavorites: "Only in favorites", moreDevices: "More devices", moveUp: "Move up",
+      moveDown: "Move down",
+    },
+  });
+
   // A scene's state is when it last ran; the one started last today shows as on.
-  const dueScenes = drawing();
-  function scenes(only) {
-    for (const row of all("[data-scenes]")) {
-      const chips = all("[data-entity]", row);
-      if (!dueScenes(row, only, [...chips.map((chip) => chip.dataset.entity), CLOCK])) continue;
-      const started = chips.map((scene) => ({ scene, at: new Date(ha.state(scene.dataset.entity)) }));
-      const latest = started.filter(({ at }) => at.toDateString() === new Date().toDateString()).sort((a, b) => b.at - a.at)[0];
-      for (const { scene } of started) scene.classList.toggle("on", scene === latest?.scene);
-    }
-  }
+  draw("[data-scenes]", (row) => {
+    const started = all("[data-entity]", row).map((scene) => ({ scene, at: new Date(ha.state(scene.dataset.entity)) }));
+    const latest = started.filter(({ at }) => isDay(at)).sort((a, b) => b.at - a.at)[0];
+    for (const { scene } of started) scene.classList.toggle("on", scene === latest?.scene);
+  });
 
   // Where each band of T.bands begins, in degrees Celsius.
   const BANDS = [-Infinity, 17, 18, 19, 19.5, 22, 23.5, 26];
 
   // Line 2 of the greeting is the first entry that holds; it never judges the temperature, so that it suits any line 1.
-  // An entry gets the circumstances and the heading, and names in ids the entities it reads beyond the heading's own.
+  // An entry gets the circumstances and the heading.
   const AROUND = [
     { key: "window", when: (s) => s.window, say: () => T.window },
     { key: "air", when: (s) => s.humidity >= 70, say: () => T.air },
@@ -30,7 +52,7 @@
     { key: "away", when: (s) => s.away, say: () => T.away },
     { key: "dry", when: (s) => s.humidity < 40, say: (s) => T.dry(percent(s.humidity)) },
     { key: "humid", when: (s) => s.humidity > 60, say: (s) => T.humid(percent(s.humidity)) },
-    { key: "outside", when: (s) => s.outside <= 0 || s.outside >= 30, say: (s) => T.outside(degrees(s.outsideShown)) },
+    { key: "outside", when: (s) => s.outside <= 0 || s.outside >= 30, say: (s) => T.outside(temp(s.outsideShown)) },
     { key: "humidity", when: (s) => !isNaN(s.humidity), say: (s) => T.humidity(percent(s.humidity)) },
     { key: "home", when: () => true, say: (s) => T.home(s.home) },
   ];
@@ -38,9 +60,9 @@
   const around = (entry, before = "home") => {
     const at = AROUND.findIndex((each) => each.key === before);
     AROUND.splice(at < 0 ? AROUND.length - 1 : at, 0, entry);
-    greet(null);
+    greetAgain();
   };
-  offer("greeting", { around });
+  share({ greeting: { around } });
 
   const celsius = (value, unit) => (/F$/i.test(String(unit ?? "")) ? ((value - 32) * 5) / 9 : value);
   // Values are compared as they show, to a tenth of a degree and a whole percent, so that the same display always
@@ -79,33 +101,24 @@
     };
   }
 
-  const dueGreeting = drawing();
-  function greet(only) {
-    for (const line of all("[data-today]")) {
-      if (!dueGreeting(line, only, [line.dataset.today, CLOCK])) continue;
-      const calendar = valid(line.dataset.today) ? ha.entity(line.dataset.today) : null;
-      const start = calendar && moment(calendar.attributes.start_time);
-      const end = calendar && moment(calendar.attributes.end_time);
-      const now = new Date();
-      let event = null;
-      if (calendar?.state === "on" && calendar.attributes.message && !isNaN(end)) event = T.eventUntil(calendar.attributes.message, clock.format(end));
-      else if (start && calendar.attributes.message && start.toDateString() === now.toDateString() && start > now) {
-        event = T.eventAt(calendar.attributes.message, clock.format(start));
-      }
-      setText(line, [today.format(now), event].filter(Boolean).join(" · "));
-    }
-    const read = AROUND.flatMap((entry) => entry.ids ?? []);
-    for (const heading of all("h1.climate")) {
-      if (!dueGreeting(heading, only, [...Object.values(heading.dataset).flatMap(listOf), ...read])) continue;
-      const warmth = indoor(heading);
-      const band = warmth && BANDS.findLastIndex((from) => tenth(warmth.celsius) >= from);
-      const state = circumstances(heading);
-      setText(heading.querySelector(".word"), warmth ? `${T.bands[band]} ` : T.noReading[0]);
-      setText(heading.querySelector(".warmth"), warmth ? degrees(warmth.shown) : "");
-      setText(heading.querySelector(".around"), warmth ? AROUND.find((entry) => entry.when(state, heading)).say(state, heading) : T.noReading[1]);
-      fitSoon(heading);
-    }
-  }
+  const today = new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" });
+  draw("[data-today]", (line) => {
+    const calendar = valid(line.dataset.today) ? ha.entity(line.dataset.today) : null;
+    const { message, all_day: allDay, start_time: start, end_time: end } = calendar?.attributes ?? {};
+    let event = null;
+    if (message && calendar.state === "on") event = allDay || isNaN(moment(end)) ? message : T.eventUntil(message, clock.format(moment(end)));
+    else if (message && isDay(moment(start)) && moment(start) > Date.now()) event = T.eventAt(message, clock.format(moment(start)));
+    setText(line, [today.format(new Date()), event].filter(Boolean).join(" · "));
+  });
+  const greetAgain = draw("h1.climate", (heading) => {
+    const warmth = indoor(heading);
+    const band = warmth && BANDS.findLastIndex((from) => tenth(warmth.celsius) >= from);
+    const state = circumstances(heading);
+    setText(heading.querySelector(".word"), warmth ? `${T.bands[band]} ` : T.noReading[0]);
+    setText(heading.querySelector(".warmth"), warmth ? temp(warmth.shown) : "");
+    setText(heading.querySelector(".around"), warmth ? AROUND.find((entry) => entry.when(state, heading)).say(state, heading) : T.noReading[1]);
+    fitSoon(heading);
+  });
 
   // A heading that would wrap shrinks until its longest line fits. It is measured in the next frame, before it is painted:
   // a measure now would lay out the page while the parts still change it.
@@ -146,180 +159,164 @@
     all("h1.climate").forEach(fit);
   });
 
-  // A camera shows a new picture every ten seconds while its view shows.
-  const dueCameras = drawing();
-  function cameras(only) {
-    const slot = Math.floor(Date.now() / 10000);
-    for (const image of all("img[data-camera]")) {
-      const id = image.dataset.camera;
-      if (image.closest("[data-module]")?.hidden || !valid(id) || !dueCameras(image, only, [id])) continue;
-      const source = ha.attr(id, "entity_picture");
-      setPicture(image, source ? `${source}${source.includes("?") ? "&" : "?"}t=${slot}` : null);
-    }
-  }
+  // A camera shows a new picture every ten seconds while its view shows. One that takes longer is left to come first.
+  const camerasAgain = draw("img[data-camera]", (image) => {
+    const id = image.dataset.camera;
+    const source = valid(id) ? ha.attr(id, "entity_picture") : null;
+    if (image.complete) setPicture(image, source ? `${source}${source.includes("?") ? "&" : "?"}t=${Math.floor(Date.now() / 10000)}` : null);
+  });
+  setInterval(camerasAgain, 10000);
 
-  const dueFaces = drawing();
-  function faces(only) {
-    for (const face of all("[data-person]")) {
-      const id = face.dataset.person;
-      if (!valid(id) || !dueFaces(face, only, [id])) continue;
-      setPicture(face.querySelector("img"), ha.attr(id, "entity_picture"));
-      const state = ha.state(id);
-      if (face.classList.contains("face")) face.classList.toggle("away", state !== undefined && state !== "home");
-    }
-    for (const people of all(".people")) {
-      const ids = all("[data-person]", people).map((face) => face.dataset.person).filter(valid);
-      if (!dueFaces(people, only, ids)) continue;
-      const label = T.people(ids.map((id) => `${friendly(id)} ${String(word(ha.state(id))).toLowerCase()}`).join(", "));
-      if (people.getAttribute("aria-label") !== label) people.setAttribute("aria-label", label);
-    }
-  }
+  draw("[data-person]", (face) => {
+    const id = face.dataset.person;
+    if (!valid(id)) return;
+    setPicture(face.querySelector("img"), ha.attr(id, "entity_picture"));
+    const state = ha.state(id);
+    if (face.classList.contains("face")) face.classList.toggle("away", state !== undefined && state !== "home");
+  });
+  draw(".people", (people) => {
+    const ids = all("[data-person]", people).map((face) => face.dataset.person).filter(valid);
+    const label = T.people(ids.map((id) => `${friendly(id)} ${String(word(ha.state(id))).toLowerCase()}`).join(", "));
+    if (people.getAttribute("aria-label") !== label) people.setAttribute("aria-label", label);
+  });
 
-  const dueWeather = drawing();
-  function weather(only) {
-    for (const icon of all("[data-weather]")) {
-      if (!dueWeather(icon, only, [icon.dataset.weather])) continue;
-      const id = WEATHER[ha.state(icon.dataset.weather)] || "cloud";
-      const use = icon.querySelector("use");
-      if (use && use.getAttribute("href") !== `#${id}`) use.setAttribute("href", `#${id}`);
-    }
-  }
+  draw("[data-weather]", (icon) => {
+    const id = WEATHER[ha.state(icon.dataset.weather)] || "cloud";
+    const use = icon.querySelector("use");
+    if (use && use.getAttribute("href") !== `#${id}`) use.setAttribute("href", `#${id}`);
+  });
 
-  // Favorites are kept on the phone; until the user chooses, the module's data-favorites apply. On the start page the
-  // first HOME show.
-  const KEY = "malu.favorites";
+  // Until the user chooses favorites, those in the module's data-favorites apply. On the start page the first HOME show.
   const HOME = 6;
-  let saved = readJSON(localStorage, KEY, Array.isArray);
+  // Until 0.2.3 the page kept them itself, out of reach of a backup.
+  const KEY = "malu.favorites";
+  const before = readJSON(localStorage, KEY, Array.isArray);
+  if (before) {
+    if (!ha.favorites()) ha.setFavorites(before);
+    localStorage.removeItem(KEY);
+  }
   const favorites = () => document.querySelector("[data-favorites]");
   const favoritesSheet = () => favorites()?.closest("section")?.querySelector(".sheet[popover]") ?? null;
   const searchField = () => favoritesSheet()?.querySelector(".search input") ?? null;
-  const chosen = (pool) => {
-    const known = new Set(all("[data-fav]", pool).map((tile) => tile.dataset.fav));
-    return (saved ?? listOf(pool.dataset.favorites)).filter((id) => known.has(id));
-  };
-  function arrange() {
+  // The tiles to choose from, by their entities. They wait in a template in the grid, so that the page has only those it
+  // shows; an older dashboard has them all in the grid itself, and those it does not show leave it.
+  const pools = new WeakMap();
+  function tilesOf(pool) {
+    if (!pools.has(pool)) {
+      const tiles = all("[data-fav]", pool.querySelector("template")?.content ?? pool);
+      pools.set(pool, new Map(tiles.map((tile) => [tile.dataset.fav, tile])));
+    }
+    return pools.get(pool);
+  }
+  const chosen = (pool) => (ha.favorites() ?? listOf(pool.dataset.favorites)).filter((id) => tilesOf(pool).has(id));
+  // What is in its place already is left alone, with its focus and the finger on it.
+  const inOrder = (parent, children) => children.forEach((child, place) => {
+    if (parent.children[place] !== child) parent.insertBefore(child, parent.children[place] ?? null);
+  });
+  // A list with open items, lit by data-mark, stands out among the favorites, but it is not on.
+  const countAgain = draw("[data-fav-count]", (line) => {
     const pool = favorites();
     if (!pool) return;
-    const list = chosen(pool);
-    const limit = html.classList.contains("at-start") ? HOME : Infinity;
-    for (const tile of all("[data-fav]", pool)) {
-      const place = list.indexOf(tile.dataset.fav);
-      const hidden = place < 0 || place >= limit;
-      if (tile.hidden !== hidden) tile.hidden = hidden;
-      tile.style.order = place;
-    }
+    const count = chosen(pool).length;
+    const on = all("[data-fav]:not([data-mark])", pool).filter(isLit).length;
+    setText(line, count ? `${T.favorites(count)} · ${on ? T.count(on) : T.allOff}` : T.noFavorites);
+  }, { last: true });
+  function arrange(pool) {
+    const list = chosen(pool).slice(0, html.classList.contains("at-start") ? HOME : Infinity);
+    const tiles = list.map((id) => tilesOf(pool).get(id));
+    // The page marks a tile that comes in as on right after this pass.
+    if (tiles.some((tile) => !tile.isConnected)) countAgain();
+    for (const tile of all("[data-fav]", pool)) if (!tiles.includes(tile)) tile.remove();
+    inOrder(pool, tiles);
   }
-  const dueLine = drawing();
-  function favoritesLine(only) {
-    const line = document.querySelector("[data-fav-count]");
-    const pool = favorites();
-    if (!line || !pool) return;
-    const list = chosen(pool);
-    if (!dueLine(line, only, list)) return;
-    // A list with open items stands out among them, but it is not on.
-    const on = list.filter((id) => pool.querySelector(`[data-fav="${CSS.escape(id)}"]`)?.hasAttribute("data-active")).length;
-    setText(line, list.length ? `${T.favorites(list.length)} · ${on ? T.count(on) : T.allOff}` : T.noFavorites);
-  }
-  function choose(list) {
-    saved = list;
-    localStorage.setItem(KEY, JSON.stringify(list));
-    arrange();
-    fill();
-    favoritesLine(null);
-  }
-  function fill() {
-    const sheet = favoritesSheet();
-    const pool = favorites();
-    if (!sheet || !pool) return;
-    const list = chosen(pool);
-    const at = (tile) => (list.includes(tile.dataset.fav) ? list.indexOf(tile.dataset.fav) : list.length);
-    const rows = [];
-    const label = (text) => Object.assign(document.createElement("h3"), { textContent: text });
-    let rest = false;
-    for (const tile of all("[data-fav]", pool).sort((a, b) => at(a) - at(b))) {
-      const id = tile.dataset.fav;
-      const place = list.indexOf(id);
-      if (place === 0) rows.push(label(T.onStart));
-      if (place === HOME) rows.push(label(T.onlyFavorites));
-      if (place < 0 && !rest) {
-        rest = true;
-        rows.push(label(T.moreDevices));
-      }
-      const name = tile.querySelector(".name")?.textContent ?? String(friendly(id));
-      const row = document.createElement("div");
-      row.className = ["tile", TINTS.find((tint) => tile.classList.contains(tint)), place >= 0 && "on"].filter(Boolean).join(" ");
-      row.dataset.choice = id;
-      row.toggleAttribute("data-chosen", place >= 0);
-      row.innerHTML = `<button class="press" aria-pressed="${place >= 0}"><span class="text"><span class="name">${esc(name)}</span>`
-        + `<span class="status">${esc(tile.dataset.where ?? "")}</span></span></button><span class="keys"${place < 0 ? " hidden" : ""}>`
-        + `<button data-move="-1" aria-label="${esc(T.moveUp)}"${place <= 0 ? " disabled" : ""}>${svg("up")}</button>`
-        + `<button data-move="1" aria-label="${esc(T.moveDown)}"${place < 0 || place === list.length - 1 ? " disabled" : ""}>${svg("down")}</button></span>`;
-      const icon = tile.querySelector(".icon");
-      if (icon) row.firstElementChild.prepend(icon.cloneNode(true));
-      finds.set(row, fold([name, tile.dataset.where, id].join(" ")));
-      rows.push(row);
-    }
-    sheet.querySelector(".grid").replaceChildren(...rows);
-    search();
-  }
-  document.addEventListener("click", (event) => {
-    const row = event.target.closest?.("[data-choice]");
-    const pool = favorites();
-    if (!row || !pool || !favoritesSheet()?.contains(row)) return;
-    const id = row.dataset.choice;
-    const list = chosen(pool);
-    const place = list.indexOf(id);
-    const move = event.target.closest("[data-move]");
-    if (move) {
-      const next = list.filter((each) => each !== id);
-      next.splice(place + Number(move.dataset.move), 0, id);
-      choose(next);
-    } else if (event.target.closest(".press")) {
-      choose(place >= 0 ? list.filter((each) => each !== id) : [...list, id]);
-    }
-  });
+  const arrangeAgain = draw("[data-favorites]", arrange);
+  // Also where their view does not show: a more-info view that comes back with the page goes by the tile it was opened from.
+  addEventListener("malu-modules", () => all("[data-favorites]").forEach(arrange));
 
+  // The sheet where the user chooses and orders them has a row for each tile, in three parts under a word each. A row stays
+  // the same element wherever it goes, and keeps the focus.
+  let rows = new Map();
+  let parts = [];
   const finds = new WeakMap();
   const fold = (text) => String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ß/g, "ss");
-  function search() {
-    const sheet = favoritesSheet();
-    const field = searchField();
-    if (!field) return;
-    const words = fold(field.value).split(/\s+/).filter(Boolean);
-    let found = 0;
-    let label = null;
-    let under = 0;
-    const close = () => {
-      if (label) label.hidden = !under;
-    };
-    for (const child of sheet.querySelector(".grid").children) {
-      if (child.tagName === "H3") {
-        close();
-        label = child;
-        under = 0;
-        continue;
-      }
-      const keys = child.querySelector(".keys");
-      const resting = words.length > 0 || !child.hasAttribute("data-chosen");
-      if (keys && keys.hidden !== resting) keys.hidden = resting;
-      const hit = words.every((part) => (finds.get(child) || "").includes(part));
-      if (child.hidden === hit) child.hidden = !hit;
-      if (hit) {
-        under += 1;
-        found += 1;
-      }
-    }
-    close();
-    const empty = sheet.querySelector(".found");
-    if (empty) empty.hidden = found > 0;
-    const clear = sheet.querySelector(".search .clear");
-    if (clear) clear.hidden = !field.value;
+  function rowOf(id, tile) {
+    const name = tile.querySelector(".name")?.textContent ?? String(friendly(id));
+    const row = made(`<div class="tile ${TINTS.find((tint) => tile.classList.contains(tint)) ?? ""}" data-choice="${esc(id)}">`
+      + `<button class="press"><span class="text"><span class="name">${esc(name)}</span><span class="status">${esc(tile.dataset.where)}</span></span></button>`
+      + `<span class="keys"><button data-move="-1" aria-label="${esc(T.moveUp)}">${svg("up")}</button>`
+      + `<button data-move="1" aria-label="${esc(T.moveDown)}">${svg("down")}</button></span></div>`);
+    const icon = tile.querySelector(".icon");
+    if (icon) row.firstElementChild.prepend(icon.cloneNode(true));
+    finds.set(row, fold([name, tile.dataset.where, id].join(" ")));
+    return row;
   }
+  function fillSheet() {
+    rows = new Map(Array.from(tilesOf(favorites()), ([id, tile]) => [id, rowOf(id, tile)]));
+    parts = [T.onStart, T.onlyFavorites, T.moreDevices].map((text) => ({ label: made(`<h3>${esc(text)}</h3>`), rows: [] }));
+    favoritesSheet().querySelector(".grid").replaceChildren();
+    sortSheet();
+  }
+  function sortSheet() {
+    const list = chosen(favorites());
+    const others = [...rows.keys()].filter((id) => !list.includes(id));
+    [list.slice(0, HOME), list.slice(HOME), others].forEach((ids, part) => { parts[part].rows = ids.map((id) => rows.get(id)); });
+    for (const [id, row] of rows) {
+      const place = list.indexOf(id);
+      row.classList.toggle("on", place >= 0);
+      row.querySelector(".press").setAttribute("aria-pressed", place >= 0);
+      row.querySelector('[data-move="-1"]').setAttribute("aria-disabled", place === 0);
+      row.querySelector('[data-move="1"]').setAttribute("aria-disabled", place === list.length - 1);
+    }
+    const focused = document.activeElement;
+    inOrder(favoritesSheet().querySelector(".grid"), parts.flatMap((part) => [part.label, ...part.rows]));
+    if (focused !== document.activeElement) focused.focus({ preventScroll: true });
+    search();
+  }
+  function search() {
+    const text = searchField()?.value ?? "";
+    const words = fold(text).split(/\s+/).filter(Boolean);
+    for (const row of rows.values()) {
+      row.hidden = !words.every((each) => finds.get(row).includes(each));
+      row.querySelector(".keys").hidden = words.length > 0 || !row.classList.contains("on");
+    }
+    for (const part of parts) part.label.hidden = part.rows.every((row) => row.hidden);
+    favoritesSheet().querySelector(".found")?.toggleAttribute("hidden", parts.some((part) => !part.label.hidden));
+    favoritesSheet().querySelector(".search .clear")?.toggleAttribute("hidden", !text);
+  }
+
+  function choose(list) {
+    ha.setFavorites(list);
+    arrangeAgain();
+    sortSheet();
+  }
+  // A quick next tap in the same place goes on with the favorite that the last one moved away from there.
+  const AGAIN = 1000;
+  let moved = null;
+  function move(id, by) {
+    const list = chosen(favorites());
+    const from = list.indexOf(id);
+    const now = performance.now();
+    if (moved?.from !== from || moved.by !== by || now - moved.at > AGAIN) moved = { id, from, by };
+    moved.at = now;
+    const to = list.indexOf(moved.id) + by;
+    if (to < 0 || to >= list.length) return;
+    const next = list.filter((each) => each !== moved.id);
+    next.splice(to, 0, moved.id);
+    choose(next);
+  }
+  document.addEventListener("click", (event) => {
+    const id = event.target.closest?.("[data-choice]")?.dataset.choice;
+    if (!id || !favoritesSheet()?.contains(event.target)) return;
+    const key = event.target.closest("[data-move]");
+    const list = chosen(favorites());
+    if (key) move(id, Number(key.dataset.move));
+    else if (event.target.closest(".press")) choose(list.includes(id) ? list.filter((each) => each !== id) : [...list, id]);
+  });
   document.addEventListener("toggle", (event) => {
     if (event.newState !== "open" || event.target !== favoritesSheet()) return;
     const field = searchField();
     if (field) field.value = "";
-    fill();
+    fillSheet();
   }, true);
   document.addEventListener("input", (event) => {
     if (event.target === searchField()) search();
@@ -336,114 +333,82 @@
     field.focus();
   });
 
-  // Area by id, name or alias; the first known word wins; compared as slugs.
-  const AREAS = "malu.rooms";
+  // A room shows the picture of its area, found by the first word that is known: an area's ID, name or alias, compared as
+  // slugs.
   const slug = (text) => fold(text).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-  const sized = (picture) => String(picture).replace(/\/original$/, "/512x512");
-  const kept = (key, keep) => Object.fromEntries(Object.entries(readJSON(localStorage, key, (value) => value && typeof value === "object") ?? {})
-    .filter(([name, value]) => keep(name, value)));
-  let rooms = kept(AREAS, (area, picture) => onServer(picture));
-  const dueRooms = drawing();
-  function roomPictures(only) {
-    for (const room of all(".room[data-area]")) {
-      if (dueRooms(room, only, [])) setPicture(room.querySelector(".picture img"), room.dataset.area.split(/\s+/).map((name) => rooms[name]).find(Boolean));
-    }
-  }
-  let areasRead = false;
-  let areasAsked = false;
-  function areas() {
-    if (areasRead || areasAsked || waiting("areas") || !document.querySelector(".room[data-area]")) return;
-    areasAsked = true;
-    ha.areas().then((list) => {
-      recovered("areas");
-      areasRead = true;
-      const next = {};
-      for (const area of list) {
-        if (!area?.picture) continue;
-        const names = [area.area_id, slug(area.name), ...(Array.isArray(area.aliases) ? area.aliases.map(slug) : [])];
-        for (const name of names) if (name) next[name] ??= sized(area.picture);
+  const areaPictures = answers("malu.rooms", () => ha.areas().then((areas) => {
+    const pictures = {};
+    for (const { area_id: id, name, aliases, picture } of areas) {
+      if (!picture) continue;
+      for (const each of [id, slug(name), ...(Array.isArray(aliases) ? aliases.map(slug) : [])]) {
+        if (each) pictures[each] ??= String(picture).replace(/\/original$/, "/512x512");
       }
-      rooms = next;
-      localStorage.setItem(AREAS, JSON.stringify(next));
-      roomPictures(null);
-    }, () => failed("areas")).finally(() => {
-      areasAsked = false;
+    }
+    return pictures;
+  }), {
+    kept: (pictures) => Object.fromEntries(Object.entries(pictures ?? {}).filter(([, picture]) => onServer(picture))),
+    told: () => roomsAgain(),
+  });
+  const roomsAgain = draw(".room[data-area]", (room) => {
+    const pictures = areaPictures("") ?? {};
+    setPicture(room.querySelector(".picture img"), room.dataset.area.split(/\s+/).map((name) => pictures[name]).find(Boolean));
+  });
+
+  // The color of a light by its settings, whichever of them it goes by.
+  function hsColor([hue, saturation]) {
+    const s = Math.min(100, Math.max(0, saturation)) / 100;
+    const f = (n) => {
+      const k = (n + hue / 60) % 6;
+      return 255 * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)));
+    };
+    return [f(5), f(3), f(1)].map(clamp);
+  }
+  function xyColor([x, y]) {
+    if (!y) return null;
+    const X = x / y;
+    const Z = (1 - x - y) / y;
+    const linear = [X * 1.656492 - 0.354851 - Z * 0.255038, -X * 0.707196 + 1.655397 + Z * 0.036152, X * 0.051713 - 0.121364 + Z * 1.01153];
+    const top = Math.max(...linear, 1e-6);
+    return linear.map((v) => {
+      const c = Math.max(0, v / top);
+      return clamp(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055));
     });
   }
+  function colorOf(settings) {
+    if (Array.isArray(settings.rgb_color) && settings.rgb_color.length >= 3) return settings.rgb_color.slice(0, 3).map(clamp);
+    if (Array.isArray(settings.hs_color)) return hsColor(settings.hs_color);
+    if (Array.isArray(settings.xy_color)) return xyColor(settings.xy_color) || whiteTone(2700);
+    if (number(settings.color_temp_kelvin) !== null) return whiteTone(settings.color_temp_kelvin);
+    if (number(settings.color_temp) > 0) return whiteTone(1e6 / settings.color_temp);
+    return whiteTone(2700);
+  }
 
-  // Scene colors come from the scenes' settings in Home Assistant, kept on the phone and asked again once a
-  // session. Scenes without settings (YAML) keep their tone.
-  const SCENES = "malu.scenes";
+  const SAND = [243, 236, 226];
+  const gradient = (colors) => (colors.length === 1
+    ? `linear-gradient(135deg, ${rgb(mix(colors[0], [255, 255, 255], 0.45))}, ${rgb(colors[0])})`
+    : `linear-gradient(135deg, ${colors.map(rgb).join(", ")})`);
+
+  // A scene's dot takes the colors of its lights from the scene's settings in Home Assistant. One without settings, as
+  // those written in YAML, keeps its tone.
   const TONE = /^linear-gradient\(135deg(?:, rgb\(\d{1,3} \d{1,3} \d{1,3}\)){2,3}\)$/;
-  const sceneColors = kept(SCENES, (id, tone) => valid(id) && typeof tone === "string" && TONE.test(tone));
-  const queued = new Set();
-  let asking = null;
+  const sceneTone = answers("malu.scenes", (id) => ha.scene(id).then(sceneGradient), {
+    kept: (tone) => (tone === "" || TONE.test(tone) ? tone : undefined),
+    told: () => scenesAgain(),
+  });
   function sceneGradient(entities) {
     const colors = [];
-    for (const [id, settings] of Object.entries(entities || {})) {
+    for (const [id, settings] of Object.entries(entities ?? {})) {
       if (domainOf(id) !== "light" || !settings || typeof settings !== "object") continue;
       if ((settings.state ?? "on") !== "on") continue;
       const brightness = number(settings.brightness);
       const color = mix(colorOf(settings), SAND, 0.12).map((v) => clamp(v * (brightness === null ? 1 : 0.62 + 0.38 * (brightness / 255))));
       if (!colors.some((known) => Math.hypot(...known.map((v, i) => v - color[i])) < 28)) colors.push(color);
     }
-    if (!colors.length) return null;
     const sorted = colors.sort((a, b) => a.reduce((s, v) => s + v, 0) - b.reduce((s, v) => s + v, 0)).reverse();
-    return gradient(sorted.slice(0, 3));
+    return sorted.length ? gradient(sorted.slice(0, 3)) : "";
   }
-  const sceneOf = (dot) => dot.closest(".scene").dataset.entity;
-  const duePaint = drawing();
-  function paintScenes(only) {
-    for (const dot of all(".scene[data-entity^='scene.'] .dot")) {
-      if (!duePaint(dot, only, [])) continue;
-      const wanted = sceneColors[sceneOf(dot)] || "";
-      if (dot.style.getPropertyValue("--dot") !== wanted) {
-        if (wanted) dot.style.setProperty("--dot", wanted);
-        else dot.style.removeProperty("--dot");
-      }
-    }
-  }
-  // Scenes in the view that shows are asked first.
-  const dueAsk = drawing();
-  function askScenes(only) {
-    const dots = all(".scene[data-entity^='scene.'] .dot").filter((dot) => dueAsk(dot, only, []))
-      .sort((a, b) => Number(Boolean(a.closest("[data-module]")?.hidden)) - Number(Boolean(b.closest("[data-module]")?.hidden)));
-    for (const id of dots.map(sceneOf)) {
-      if (valid(id) && id !== asking && !sessionStorage.getItem(`${SCENES}.${id}`) && !waiting(`scene ${id}`)) queued.add(id);
-    }
-    askNext();
-  }
-  function askNext() {
-    const [id] = queued;
-    if (asking || !id) return;
-    asking = id;
-    queued.delete(id);
-    ha.scene(id).then((entities) => {
-      recovered(`scene ${id}`);
-      const painted = entities ? sceneGradient(entities) : null;
-      if (painted) sceneColors[id] = painted;
-      else delete sceneColors[id];
-      localStorage.setItem(SCENES, JSON.stringify(sceneColors));
-      sessionStorage.setItem(`${SCENES}.${id}`, "1");
-      paintScenes(null);
-    }, () => failed(`scene ${id}`)).finally(() => {
-      asking = null;
-      askNext();
-    });
-  }
-
-  step(scenes, "views");
-  step(weather, "views");
-  step(cameras, "views");
-  step(roomPictures, "views");
-  step(areas, "views");
-  step(faces, "views");
-  step(greet, "views");
-  step(favoritesLine, "views");
-  step(paintScenes, "views");
-  step(askScenes, "views");
-  setInterval(() => cameras(null), 10000);
-  addEventListener("malu-view", arrange);
-  addEventListener("malu-modules", arrange);
-  arrange();
+  const scenesAgain = draw(".scene[data-entity^='scene.']", (scene) => {
+    const id = scene.dataset.entity;
+    if (valid(id)) scene.querySelector(".dot")?.style.setProperty("--dot", sceneTone(id) ?? "");
+  });
 });

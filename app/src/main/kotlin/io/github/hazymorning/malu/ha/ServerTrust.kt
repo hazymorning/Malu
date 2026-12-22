@@ -39,17 +39,22 @@ internal fun Throwable.certificateChange(): CertificateChangedException? =
 
 /**
  * The trust of every connection: the platform's, and beside it the certificates the user trusted for a server that no
- * authority vouches for, each only at its own host and port. [stored] gives those kept with the server.
+ * authority vouches for, each only at its own host and port. [stored] gives those kept with the server. TLS is set up
+ * by the first connection, which keeps it off the main thread at the start.
  */
 class ServerTrust(private val stored: () -> Collection<TrustedCertificate>) {
     private val accepted = ConcurrentHashMap.newKeySet<TrustedCertificate>()
     private val refused = ConcurrentHashMap<String, X509Certificate>()
 
-    val platform: X509ExtendedTrustManager = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        .apply { init(null as KeyStore?) }
-        .trustManagers.filterIsInstance<X509ExtendedTrustManager>().first()
+    val platform: X509ExtendedTrustManager by lazy {
+        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            .apply { init(null as KeyStore?) }
+            .trustManagers.filterIsInstance<X509ExtendedTrustManager>().first()
+    }
 
-    val socketFactory: SSLSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(Manager()), null) }.socketFactory
+    val socketFactory: SSLSocketFactory by lazy {
+        SSLContext.getInstance("TLS").apply { init(null, arrayOf(Manager()), null) }.socketFactory
+    }
 
     /** Takes a trusted certificate whatever names it holds, and leaves every other one to [names]. */
     fun hostnameVerifier(names: HostnameVerifier) = HostnameVerifier { host, session ->
@@ -122,7 +127,7 @@ class ServerTrust(private val stored: () -> Collection<TrustedCertificate>) {
 
     companion object {
         fun sha256(certificate: X509Certificate): String =
-            MessageDigest.getInstance("SHA-256").digest(certificate.encoded).joinToString("") { "%02x".format(it) }
+            MessageDigest.getInstance("SHA-256").digest(certificate.encoded).toHexString()
 
         /** The SHA-256 as servers and browsers show it: in pairs, eight to a line. */
         fun fingerprint(certificate: X509Certificate): String =

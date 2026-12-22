@@ -1,0 +1,22 @@
+{
+  "blocks": [
+    {
+      "id": "look",
+      "kind": "style",
+      "name": "Look",
+      "content": "body { margin: 0; padding: 48px 24px; background: #f4efe6; color: #2b2622; font: 20px sans-serif }"
+    },
+    {
+      "id": "card",
+      "kind": "module",
+      "name": "Desk",
+      "content": "<section class=\"module\"><h1>Desk</h1><p data-entity=\"light.desk\">{{ light.desk }}</p><p id=\"script\"></p></section>"
+    },
+    {
+      "id": "clock",
+      "kind": "script",
+      "name": "Runs",
+      "content": "document.getElementById(\"script\").textContent = \"The script runs.\";\nha.history([\"sensor.desk\"], 24).catch(() => {});"
+    }
+  ]
+}

@@ -5,8 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -99,7 +97,7 @@ private fun LicenceSheet(part: ThirdParty, onDismiss: () -> Unit) {
         value = withContext(Dispatchers.IO) { paragraphs(assets.open(part.file).bufferedReader().use { it.readText() }) }
     }
     MaluSheet(onDismiss = onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
             SheetTitle(stringResource(part.licence))
             Column(Modifier.padding(horizontal = Spacing.inset), verticalArrangement = Arrangement.spacedBy(Spacing.paragraph)) {
                 for (paragraph in text) Text(paragraph, style = MaterialTheme.typography.bodyMedium, color = palette.inkMuted)

@@ -49,17 +49,20 @@ class TokenStore(file: File) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val plain = HaJson.encodeToString(Stored.serializer(), Stored(tokens.accessToken, tokens.refreshToken, tokens.expiresAt))
-        val sealed = cipher.iv + cipher.doFinal(plain.encodeToByteArray())
-        val stream = atomic.startWrite()
-        try {
-            stream.write(sealed)
-            atomic.finishWrite(stream)
-        } catch (e: Exception) {
-            atomic.failWrite(stream)
-            throw e
-        }
+        atomic.write(cipher.iv + cipher.doFinal(plain.encodeToByteArray()))
         cached = tokens
         loaded = true
+    }
+
+    /** Takes over a renewed login, also where it cannot be stored. */
+    @Synchronized
+    fun renew(tokens: Tokens) {
+        try {
+            save(tokens)
+        } catch (e: Exception) {
+            // The one stored before stays good for the next renewal.
+            cached = tokens
+        }
     }
 
     @Synchronized

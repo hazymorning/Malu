@@ -1,7 +1,5 @@
 package io.github.hazymorning.malu.ui.editor
 
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.toTextFieldBuffer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.isSpecified
@@ -44,14 +42,17 @@ class HighlighterTest {
     )
     private val palette = palettes.first().first
 
-    private fun styled(text: String, highlighted: Highlighted?, checked: Checked, palette: Palette = this.palette): AnnotatedString =
-        buildAnnotatedString {
-            append(text)
-            Highlighter.styles(text, highlighted, checked, palette) { style, start, end -> addStyle(style, start, end) }
-        }
-
-    private fun annotate(kind: BlockKind, code: String, palette: Palette = this.palette, problems: List<Diagnostic> = emptyList()) =
-        styled(code, Highlighted(code, Highlighter.spans(kind, code)), Checked(code, problems), palette)
+    private fun annotate(
+        kind: BlockKind,
+        code: String,
+        palette: Palette = this.palette,
+        problems: List<Diagnostic> = emptyList(),
+        sight: IntRange = code.indices,
+    ): AnnotatedString = buildAnnotatedString {
+        append(code)
+        addStyle(SpanStyle(color = palette.ink), 0, code.length)
+        Highlighter.styles(code, Highlighter.spans(kind, code), problems, palette, sight) { style, start, end -> addStyle(style, start, end) }
+    }
 
     private fun AnnotatedString.styleAt(index: Int): SpanStyle =
         spanStyles.filter { index >= it.start && index < it.end }.fold(SpanStyle()) { style, range -> style.merge(range.item) }
@@ -126,13 +127,13 @@ class HighlighterTest {
     }
 
     @Test
-    fun theStylesOfALongDraftReachTheFieldAsOneChange() {
+    fun onlyWhatReachesIntoSightIsColored() {
         val long = script.repeat(1_000)
-        val spans = Highlighter.spans(BlockKind.SCRIPT, long)
-        assertTrue(spans.size > 5_000)
-        val buffer = TextFieldState(long).toTextFieldBuffer()
-        Highlighter.styles(long, Highlighted(long, spans), Checked(long, emptyList()), palette) { style, start, end -> buffer.addStyle(style, start, end) }
-        assertEquals(1, buffer.changes.changeCount)
+        val sight = 500 * script.length..501 * script.length
+        val styles = annotate(BlockKind.SCRIPT, long, sight = sight).spanStyles.drop(1)
+        assertTrue(styles.isNotEmpty())
+        assertTrue(styles.all { it.end > sight.first && it.start <= sight.last })
+        assertTrue(styles.size <= 2 * Highlighter.spans(BlockKind.SCRIPT, script).size)
     }
 
     @Test
@@ -239,41 +240,6 @@ class HighlighterTest {
     }
 
     @Test
-    fun colorsFoundBeforeAnEditStayOnTheirWords() {
-        fun typed(before: String, after: String) = styled(after, Highlighted(before, Highlighter.spans(BlockKind.SCRIPT, before)), Checked(after, emptyList()))
-
-        val renamed = "const ab = 'x';"
-        val grown = typed("const a = 'x';", renamed)
-        assertEquals(FontWeight.SemiBold, grown.styleAt(renamed.at("const")).fontWeight)
-        for (index in renamed.at("'x'") until renamed.at(";")) assertEquals(palette.codeString, grown.styleAt(index).color)
-        assertEquals(palette.ink, grown.styleAt(renamed.at(";")).color)
-
-        val inside = "'abXc' + 1"
-        val longer = typed("'abc' + 1", inside)
-        for (index in 0 until inside.at(" +")) assertEquals(palette.codeString, longer.styleAt(index).color)
-        assertEquals(palette.codeNumber, longer.styleAt(inside.at("1")).color)
-
-        val cut = "if (on)  1;"
-        val shorter = typed("if (on) return 1;", cut)
-        assertEquals(listOf(0, 1), cut.indices.filter { shorter.styleAt(it).fontWeight == FontWeight.SemiBold })
-        assertEquals(palette.codeNumber, shorter.styleAt(cut.at("1")).color)
-    }
-
-    @Test
-    fun problemsFoundBeforeAnEditStayOnTheirWords() {
-        val before = "ha.state('light.desk');"
-        val after = "const x = ha.state('light.desk');"
-        val at = before.at("light.desk")
-        val problem = Diagnostic(Severity.WARNING, Issue.UNKNOWN_ENTITY, "light.desk", range = TextRange(at, at + "light.desk".length))
-        val underline = styled(after, null, Checked(before, listOf(problem))).underline()
-        assertEquals(after.at("light.desk"), underline.start)
-        assertEquals(after.at("light.desk") + "light.desk".length, underline.end)
-        assertEquals(palette.warning, underline.item.color)
-        val gone = styled("ha.state();", null, Checked(before, listOf(problem)))
-        assertTrue(gone.spanStyles.none { it.item.textDecoration == TextDecoration.Underline })
-    }
-
-    @Test
     fun aProblemWithoutLengthUnderlinesTheCharacterAfterIt() {
         val code = "<button data-action=\"\">Go</button>"
         val problem = Lint.check(BlockKind.MODULE, code, null).single { it.issue == Issue.ACTION_SHAPE }
@@ -282,19 +248,5 @@ class HighlighterTest {
         val underline = annotate(BlockKind.MODULE, code, problems = listOf(problem)).underline()
         assertEquals(at, underline.start)
         assertEquals(at + 1, underline.end)
-    }
-
-    @Test
-    fun aShiftKeepsWhatLiesBeforeAnEditAndMovesWhatLiesAfterIt() {
-        val typed = Shift("const a = 'x';", "const ab = 'x';")
-        assertEquals(TextRange(0, 5), typed.map(0, 5))
-        assertEquals(TextRange(11, 14), typed.map(10, 13))
-        assertEquals(TextRange(0, 6), Shift("'abc'", "'abXc'").map(0, 5))
-        val cut = Shift("a bc d", "a  d")
-        assertNull(cut.map(2, 4))
-        assertEquals(TextRange(0, 2), cut.map(0, 3))
-        assertEquals(TextRange(2, 4), cut.map(3, 6))
-        assertEquals(TextRange(2), cut.map(4, 4))
-        assertEquals(TextRange(4, 9), Shift(script, script).map(4, 9))
     }
 }

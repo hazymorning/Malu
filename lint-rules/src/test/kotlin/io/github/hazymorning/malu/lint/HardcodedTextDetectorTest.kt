@@ -157,4 +157,29 @@ class HardcodedTextDetectorTest {
             """,
         ).expectClean()
     }
+
+    @Test
+    fun wordsOnlyAScreenReaderSaysAreReportedToo() {
+        check(
+            """
+            package test
+
+            class Semantics {
+                var contentDescription: String = ""
+                var stateDescription: String = ""
+                var paneTitle: String = ""
+                var hintText: String = ""
+                var testTag: String = ""
+            }
+
+            fun Semantics.describe() {
+                contentDescription = "Lamp"
+                this.stateDescription = "On"
+                paneTitle = stringResource(1)
+                hintText = "Address"
+                testTag = "lamp"
+            }
+            """,
+        ).expectErrorCount(3)
+    }
 }

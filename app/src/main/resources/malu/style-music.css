@@ -2,15 +2,22 @@
  * Malu style: music.
  */
 
+/* The color of the cover on the page behind the player: it glides from one cover to the next as they do. */
+@property --cover-tone {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
 .tint {
   position: fixed;
   inset: 0 0 auto;
   z-index: -1;
   height: 72vh;
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--cover-tone, transparent) var(--tint-share), transparent) 20%, transparent);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--cover-tone) var(--tint-share), transparent) 20%, transparent);
   opacity: 0;
   pointer-events: none;
-  transition: opacity .3s cubic-bezier(.4, 0, .2, 1);
+  transition: opacity var(--time-move) var(--ease-enter), --cover-tone var(--time-picture);
 }
 
 html.music:not(.malu-editing) .tint {
@@ -29,13 +36,13 @@ html.music:not(.malu-editing) .tint {
   translate: -50% 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-tight);
   max-width: calc(100% - 2 * (48px + var(--gap)));
   height: 48px;
-  padding: 0 14px;
-  border-radius: 24px;
+  padding: 0 var(--space-row);
+  border-radius: 999px;
   background: var(--face);
-  transition: background-color .2s, box-shadow .2s, filter .16s ease-out;
+  transition: background-color var(--time-state), box-shadow var(--time-state), filter var(--time-press);
 }
 
 .pick .name {
@@ -55,13 +62,13 @@ html.music:not(.malu-editing) .tint {
 
 .pick[aria-expanded="true"] {
   --face: var(--lit);
-  box-shadow: var(--shadow-lit);
+  box-shadow: var(--shadow-on);
 }
 
 /* Pressed, the name only darkens: the menu that opens from it stays put. */
 html:not(.malu-editing) .pick:active {
+  --time-press: .1s;
   filter: var(--press-tone);
-  transition-duration: .1s;
 }
 
 .top .cannot-group {
@@ -80,37 +87,41 @@ html:not(.malu-editing) .pick:active {
   place-items: center;
   width: 100%;
   aspect-ratio: 1;
-  border-radius: 28px;
+  border-radius: var(--radius);
   background: var(--off);
+  box-shadow: var(--shadow-float-off);
   color: var(--ink-muted);
   overflow: hidden;
-  transition: background-color .4s ease-out, box-shadow .4s ease-out, opacity .2s ease-out;
+  transition: background-color var(--time-picture), box-shadow var(--time-picture), opacity var(--time-state);
 }
 
 .player > .art.playing {
   background: var(--on);
-  box-shadow: var(--shadow-art);
+  box-shadow: var(--shadow-float);
 }
 
 .player > .art .icon {
   width: 56px;
   height: 56px;
   stroke-width: 1.2;
-  transition: opacity .2s;
+  transition: opacity var(--time-state);
 }
 
 .player > .art.pictured .icon {
   opacity: 0;
 }
 
-.player > .art img {
+:is(.player > .art, .mini .cover) img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.player > .art img {
   opacity: 0;
-  transition: opacity .35s ease-out;
+  transition: opacity var(--time-picture);
 }
 
 .player > .art img.shown {
@@ -124,15 +135,15 @@ html:not(.malu-editing) .pick:active {
 .player .about {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-inline);
   width: 100%;
-  margin-top: 28px;
+  margin-top: var(--space-section);
 }
 
 .player .words {
   flex: 1;
   min-width: 0;
-  transition: opacity .2s ease-out;
+  transition: opacity var(--time-state);
 }
 
 .player.skipping > .art,
@@ -140,13 +151,13 @@ html:not(.malu-editing) .pick:active {
   opacity: .55;
 }
 
+/* It reaches out over the page's edge, where a title too long for its line fades out as it runs, and none lies at rest. */
 .player .title {
-  margin-top: 2px;
+  margin-left: calc(-1 * var(--edge));
+  padding-left: var(--edge);
   overflow: hidden;
   white-space: nowrap;
-  font-size: 22px;
-  line-height: 28px;
-  font-weight: 600;
+  font: var(--type-value);
   letter-spacing: -0.01em;
 }
 
@@ -157,7 +168,7 @@ html:not(.malu-editing) .pick:active {
 
 .player .title .run {
   display: flex;
-  gap: 48px;
+  gap: calc(2 * var(--edge));
   width: max-content;
   max-width: 100%;
 }
@@ -172,15 +183,10 @@ html:not(.malu-editing) .pick:active {
   display: none;
 }
 
-@property --title-fade {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
 .player .title.running {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--title-fade), #000 calc(100% - 20px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 var(--title-fade), #000 calc(100% - 20px), transparent);
+  --ends: linear-gradient(to right, transparent, #000 var(--edge), #000 calc(100% - var(--edge)), transparent);
+  -webkit-mask-image: var(--ends);
+  mask-image: var(--ends);
 }
 
 .player .title.running .run {
@@ -192,10 +198,10 @@ html:not(.malu-editing) .pick:active {
 }
 
 .player .artist {
-  margin-top: 2px;
+  margin-top: var(--space-line);
   overflow: hidden;
-  font-size: 15px;
-  line-height: 20px;
+  font: var(--type-name);
+  font-weight: 400;
   color: var(--ink-muted);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -208,7 +214,7 @@ html:not(.malu-editing) .pick:active {
   justify-items: center;
   align-items: center;
   width: 100%;
-  margin-top: 24px;
+  margin-top: var(--space-action);
 }
 
 .player .transport .round {
@@ -257,19 +263,19 @@ html:not(.malu-editing) .pick:active {
 .player .level-row,
 .player > .level {
   width: 100%;
-  margin-top: 32px;
+  margin-top: var(--space-section);
 }
 
 .player .level .spread {
   width: 20px;
   height: 20px;
-  margin: 0 4px 0 auto;
+  margin: 0 calc(var(--space-inset) - var(--space-row)) 0 auto;
   color: var(--ink-muted);
 }
 
 .pick .chevron,
 .player .level .spread {
-  transition: rotate .28s cubic-bezier(.2, 0, 0, 1);
+  transition: rotate var(--time-move) var(--ease-enter);
 }
 
 :is(.pick, .player .level)[aria-expanded="true"] :is(.chevron, .spread) {
@@ -288,26 +294,24 @@ html:not(.malu-editing) .pick:active {
   overflow-clip-margin: 24px;
 }
 
-.join .tick {
-  margin-inline: -2px;
-}
-
 .join.on .tick {
+  outline: none;
   background: var(--media);
   color: var(--on-media);
 }
 
-/* What lies in a popup rounds its corners by --inner, as inner corners follow their holder's. */
+/* What lies in a popup lies flat and has no line of its own. */
 .popup[popover] {
   --from: 0 6px;
-  --corner: var(--radius);
-  --inset: 12;
-  --inner: calc(var(--corner) * 48 / (48 + 2 * var(--inset)));
-  width: min(320px, calc(100vw - 2 * var(--edge)));
+  --rest: var(--popup-well);
+  --hairline: transparent;
+  --shadow-on: none;
+  --shadow-off: none;
+  width: min(364px, calc(100vw - 2 * var(--edge)));
   max-height: calc(100svh - 2 * var(--edge));
-  padding: calc(var(--inset) * 1px);
+  padding: var(--space-reach);
   border: 0;
-  border-radius: var(--corner);
+  border-radius: var(--radius);
   background: var(--popup);
   color: var(--ink);
   box-shadow: var(--shadow-popup);
@@ -316,16 +320,16 @@ html:not(.malu-editing) .pick:active {
   opacity: 0;
   scale: .94;
   translate: var(--from);
-  transition: opacity .14s ease-in, scale .14s ease-in, translate .14s ease-in, overlay .14s ease-in allow-discrete,
-    display .14s ease-in allow-discrete;
+  transition: opacity var(--time-exit), scale var(--time-exit) var(--ease-exit), translate var(--time-exit) var(--ease-exit),
+    overlay var(--time-exit) allow-discrete, display var(--time-exit) allow-discrete;
 }
 
 .popup[popover]:popover-open {
   opacity: 1;
   scale: 1;
   translate: 0 0;
-  transition: opacity .2s cubic-bezier(.2, 0, 0, 1), scale .28s cubic-bezier(.2, 0, 0, 1), translate .28s cubic-bezier(.2, 0, 0, 1),
-    overlay .28s allow-discrete, display .28s allow-discrete;
+  transition: opacity var(--time-state), scale var(--time-move) var(--ease-enter), translate var(--time-move) var(--ease-enter),
+    overlay var(--time-move) allow-discrete, display var(--time-move) allow-discrete;
 }
 
 @starting-style {
@@ -348,14 +352,10 @@ html:not(.malu-editing) .pick:active {
 .popup .option {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-inline);
   width: 100%;
-  min-height: 52px;
-  padding: 8px 16px;
-  border-radius: var(--inner);
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 500;
+  padding: var(--space-row) var(--space-inset);
+  border-radius: var(--radius-inner);
   text-align: left;
 }
 
@@ -368,10 +368,6 @@ html:not(.malu-editing) .pick:active {
   flex: 1;
   flex-direction: column;
   min-width: 0;
-}
-
-.popup .option .status {
-  font-weight: 400;
 }
 
 .popup .option .status:empty {
@@ -391,7 +387,7 @@ html:not(.malu-editing) .pick:active {
 
 .popup .option > .thumb img {
   opacity: 0;
-  transition: opacity .3s ease-out;
+  transition: opacity var(--time-state);
 }
 
 .popup .option > .thumb img.ready {
@@ -401,19 +397,13 @@ html:not(.malu-editing) .pick:active {
 .popup.volumes .grid {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-inline);
 }
 
 .popup.volumes .tile {
-  height: 52px;
-  padding: 0 16px;
-  border-radius: var(--inner);
-  box-shadow: none;
-  outline: none;
-}
-
-.popup.volumes .tile:not(.on, [data-active]) {
-  background: var(--popup-well);
+  --radius: var(--radius-inner);
+  min-height: 56px;
+  padding: 0 var(--space-inset);
 }
 
 .popup.volumes .tile > .icon {
@@ -424,7 +414,7 @@ html:not(.malu-editing) .pick:active {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-inline);
   width: 100%;
 }
 
@@ -449,7 +439,7 @@ html:not(.malu-editing) .pick:active {
     position-anchor: --pick;
     position-area: block-end;
     justify-self: anchor-center;
-    margin: 8px 0 0;
+    margin: var(--space-float) 0 0;
   }
 
   .popup.volumes {
@@ -457,7 +447,7 @@ html:not(.malu-editing) .pick:active {
     position-area: block-start;
     justify-self: anchor-center;
     position-try-fallbacks: flip-block;
-    margin: 8px 0;
+    margin: var(--space-float) 0;
   }
 }
 
@@ -469,28 +459,38 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
   display: contents;
 }
 
+/* It takes the room of its card, of its dots when there are two, and of --mini-below, which is under both. */
+.board {
+  --mini-card: calc(48px + 2 * var(--space-row));
+  --mini-below: var(--space-float);
+}
+
+.board:where(:has(> .module > .mini:not([hidden]))) {
+  --mini: calc(var(--mini-card) + var(--mini-below));
+}
+
+.board:where(:has(> .module > .mini > .mini-dots:not([hidden]))) {
+  --mini: calc(var(--mini-card) + var(--space-float) + 6px + var(--mini-below));
+}
+
 .mini {
   position: fixed;
   z-index: 9;
   inset: auto 0 calc(var(--menu-height) + var(--malu-inset-bottom, 0px)) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-float);
+  padding-bottom: var(--mini-below);
   pointer-events: none;
 }
 
-/* The room the mini player takes above the menu bar: its card, and its dots when there are two. */
-html.mini-on {
-  --mini: 88px;
-}
-
-html.mini-two {
-  --mini: 102px;
-}
-
-/* The room below the cards lets their shadow show in the scrolling track. */
+/* The next card waits beyond the window's edge. The track would cut off the shadow, so it leaves it room, which counts as
+   none. */
 .mini-track {
   display: flex;
-  gap: 56px;
-  margin-bottom: -32px;
-  padding: 16px var(--edge) 44px;
+  gap: calc(2 * var(--edge) + var(--space-tight));
+  margin-bottom: calc(-1 * var(--float-room));
+  padding: var(--space-row) var(--edge) var(--float-room);
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
@@ -502,17 +502,15 @@ html.mini-two {
 }
 
 .mini-card {
-  --corner: var(--radius);
-  --inset: 14;
   --ink-muted: var(--ink-muted-float);
   position: relative;
   display: flex;
   flex: 0 0 100%;
   align-items: center;
-  gap: 12px;
-  height: 76px;
-  padding: 0 14px;
-  border-radius: var(--corner);
+  gap: var(--space-inline);
+  height: var(--mini-card);
+  padding: 0 var(--space-row);
+  border-radius: var(--radius);
   background: var(--float);
   box-shadow: var(--shadow-float);
   overflow: hidden;
@@ -529,36 +527,34 @@ html.mini-two {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-row);
   min-width: 0;
   height: 100%;
   text-align: left;
 }
 
 .mini .cover {
+  --face: var(--off);
+  --at: 8px;
+  --hole: 14px;
   position: relative;
   display: grid;
   place-items: center;
   flex: none;
   width: 48px;
   height: 48px;
-  background: var(--off);
+  background: var(--face);
   color: var(--ink-muted);
-  transition: background-color .2s, color .2s;
+  transition: background-color var(--time-state), color var(--time-state);
 }
 
 .mini-card.active .cover {
-  background: var(--media);
-  color: var(--on-media);
+  --face: var(--stand-in, var(--media));
+  color: var(--on-stand-in, var(--on-media));
 }
 
 .mini .cover img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
   border-radius: inherit;
-  object-fit: cover;
 }
 
 /* A cover whose load failed keeps the broken-image icon after its src is dropped. */
@@ -566,6 +562,7 @@ html.mini-two {
   display: none;
 }
 
+/* The sign of a group lies in a hole at the cover's corner, as a badge does. */
 .mini .group {
   position: absolute;
   top: -3px;
@@ -586,16 +583,12 @@ html.mini-two {
 }
 
 .mini .cover:has(> .group:not([hidden])) {
-  background: radial-gradient(circle 14px at calc(100% - 8px) 8px, transparent 13.5px, var(--off) 14px);
-}
-
-.mini-card.active .cover:has(> .group:not([hidden])) {
-  background: radial-gradient(circle 14px at calc(100% - 8px) 8px, transparent 13.5px, var(--media) 14px);
+  background: var(--cut);
 }
 
 .mini .cover:has(> .group:not([hidden])) img {
-  -webkit-mask-image: radial-gradient(circle 14px at calc(100% - 8px) 8px, transparent 13.5px, #000 14px);
-  mask-image: radial-gradient(circle 14px at calc(100% - 8px) 8px, transparent 13.5px, #000 14px);
+  -webkit-mask-image: var(--cut);
+  mask-image: var(--cut);
 }
 
 .mini .text {
@@ -642,8 +635,7 @@ html.mini-two {
 .mini-dots {
   display: flex;
   justify-content: center;
-  gap: 8px;
-  margin: -2px 0 10px;
+  gap: var(--space-tight);
 }
 
 .mini-dots span {
@@ -651,7 +643,7 @@ html.mini-two {
   height: 6px;
   border-radius: 50%;
   background: var(--track);
-  transition: background-color .2s;
+  transition: background-color var(--time-state);
 }
 
 .mini-dots span.on {
@@ -660,7 +652,7 @@ html.mini-two {
 
 /* On a phone the mini player belongs to the start view like the menu bar, and the player's view closes when pulled down. */
 @media (max-width: 599px) {
-  html:not(.malu-editing, .at-start) {
+  html:not(.malu-editing, .at-start) .board {
     --mini: 0px;
   }
 
@@ -673,7 +665,7 @@ html.mini-two {
   }
 
   html.music [data-malu-root] {
-    transition: opacity .3s cubic-bezier(.2, 0, 0, 1), translate .3s cubic-bezier(.2, 0, 0, 1);
+    transition: opacity var(--time-move) var(--ease-enter), translate var(--time-move) var(--ease-enter);
   }
 
   html.music [data-malu-root].pulled {
@@ -684,52 +676,30 @@ html.mini-two {
   html.music [data-malu-root].leaving {
     translate: 0 100vh;
     opacity: 0;
-    transition: opacity .22s cubic-bezier(.4, 0, 1, 1), translate .22s cubic-bezier(.4, 0, 1, 1);
+    transition: opacity var(--time-exit) var(--ease-exit), translate var(--time-exit) var(--ease-exit);
   }
 }
 
 html::view-transition-old(malu-mini):only-child {
-  animation: step-aside .28s cubic-bezier(.4, 0, 1, 1) both;
+  animation: step-aside var(--time-exit) var(--ease-exit) both;
 }
 
 html::view-transition-new(malu-mini):only-child {
-  animation: step-back .36s cubic-bezier(0, 0, .2, 1) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .popup[popover],
-  .popup[popover]:popover-open {
-    scale: none;
-    translate: none;
-  }
-
-  .pick .chevron,
-  .player .level .spread {
-    transition: none;
-  }
-
-  html.music [data-malu-root] {
-    transition: opacity .18s ease-out;
-  }
+  animation: step-back var(--time-move) var(--ease-enter) both;
 }
 
 @media (min-width: 600px) {
-  html.mini-on {
-    --mini: 100px;
-  }
-
-  html.mini-two {
-    --mini: 114px;
+  .board {
+    --mini-below: var(--edge);
   }
 
   .mini {
-    inset: auto var(--malu-inset-right, 0px) calc(12px + var(--malu-inset-bottom, 0px)) calc(var(--malu-inset-left, 0px) + var(--rail));
+    inset: auto var(--malu-inset-right, 0px) var(--malu-inset-bottom, 0px) calc(var(--malu-inset-left, 0px) + var(--menu-width));
   }
 
   .mini-track, .mini-dots {
-    max-width: calc(480px + 2 * var(--edge));
-    margin-left: auto;
-    margin-right: 0;
+    justify-self: end;
+    width: min(100%, calc(480px + 2 * var(--edge)));
   }
 
   .player {

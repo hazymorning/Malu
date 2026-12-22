@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { native, style } from "./page.mjs";
-import { board } from "./parts.mjs";
+import { NOW, board } from "./parts.mjs";
 
 const entity = (id, state, attributes = {}) => ({ entity_id: id, state, attributes });
 
-test("a part of the person's own extends counts, formats and the greeting, whose entries name what they read", async (t) => {
+test("a part of the person's own extends counts, formats and the greeting", async (t) => {
   const own = `(window.maluStyle ??= []).push((style) => {
     style.FORMATS.ofen = (entity, value, element) => value + " " + ha.state(element.dataset.rest);
     style.offered("greeting").around({
-      key: "candles", ids: ["input_boolean.candles"], when: () => ha.state("input_boolean.candles") === "on", say: () => "bei Kerzenschein",
+      key: "candles", when: () => ha.state("input_boolean.candles") === "on", say: () => "bei Kerzenschein",
     }, "away");
   });`;
   const page = await board(t,
@@ -68,10 +68,13 @@ const HOME = {
   "lock.door": entity("lock.door", "unlocked"),
 };
 
+// The favorites in the page, in the order a screen reader goes.
+const inPage = (page) => [...page.document.querySelectorAll("[data-favorites] > [data-fav]")].map((tile) => tile.dataset.fav);
+const told = (page) => page.sent.filter((message) => message.t === "favorites").map((message) => message.ids);
+
 test("the favorites sheet copies names and places without reading an entity, finds a row by what folding leaves of its name, and chooses", async (t) => {
   const page = await board(t, [FAVORITES], { states: HOME });
-  const tile = (id) => page.$(`[data-fav="${id}"]`);
-  assert.deepEqual(["switch.kettle", "light.desk", "fan.attic"].map((id) => tile(id).hidden), [false, false, true], "the module's own choice");
+  assert.deepEqual(inPage(page), ["switch.kettle", "light.desk"], "the module's own choice");
   assert.equal(page.$("[data-fav-count]").textContent, "2 favorites · 1 on");
 
   page.$("#edit").click();
@@ -79,7 +82,7 @@ test("the favorites sheet copies names and places without reading an entity, fin
   const sheet = page.$("#favorites-edit");
   const rows = () => [...sheet.querySelectorAll(".grid [data-choice]")];
   assert.deepEqual(rows().map((row) => row.dataset.choice), ["switch.kettle", "light.desk", "fan.attic"]);
-  assert.deepEqual([...sheet.querySelectorAll(".grid h3")].map((label) => label.textContent), ["On the start page", "More devices"]);
+  assert.deepEqual([...sheet.querySelectorAll(".grid h3:not([hidden])")].map((label) => label.textContent), ["On the start page", "More devices"]);
   assert.doesNotMatch(sheet.textContent, /unlocked/);
   for (const element of sheet.querySelectorAll("*")) {
     for (const { value } of element.attributes) assert.doesNotMatch(value, /\{\{|unlocked/);
@@ -100,36 +103,109 @@ test("the favorites sheet copies names and places without reading an entity, fin
 
   const row = (id) => rows().find((each) => each.dataset.choice === id);
   row("light.desk").querySelector('[data-move="-1"]').click();
+  await page.tick(20);
   assert.deepEqual(rows().map((each) => each.dataset.choice), ["light.desk", "switch.kettle", "fan.attic"], "up goes one place up");
-  assert.deepEqual([tile("light.desk").style.order, tile("switch.kettle").style.order], ["0", "1"], "and so on the page");
+  assert.deepEqual(inPage(page), ["light.desk", "switch.kettle"], "and so on the page");
   row("fan.attic").querySelector(".press").click();
   row("switch.kettle").querySelector(".press").click();
-  assert.deepEqual(JSON.parse(page.window.localStorage.getItem("malu.favorites")), ["light.desk", "fan.attic"]);
-  assert.deepEqual(["switch.kettle", "light.desk", "fan.attic"].map((id) => tile(id).hidden), [true, false, false]);
+  await page.tick(20);
+  assert.deepEqual(told(page).at(-1), ["light.desk", "fan.attic"], "the app hears of them");
+  assert.deepEqual(inPage(page), ["light.desk", "fan.attic"]);
   assert.equal(page.$("[data-fav-count]").textContent, "2 favorites · 1 on");
   assert.equal(row("fan.attic").querySelector(".press").getAttribute("aria-pressed"), "true");
 });
 
-test("the favorites' line counts what is on, not the lists with open items that stand out among them", async (t) => {
-  const page = await board(t, [`<p data-fav-count></p><div class="grid" data-favorites="light.desk todo.shopping">
-      <button class="tile lamp" data-fav="light.desk" data-entity="light.desk" data-action="light.toggle"></button>
-      <button class="tile life" data-fav="todo.shopping" data-entity="todo.shopping" data-count="todo.shopping>0" data-mark></button>
-    </div>`], { states: { "light.desk": entity("light.desk", "on"), "todo.shopping": entity("todo.shopping", "3") } });
-  assert.ok(page.$('[data-fav="todo.shopping"]').classList.contains("on"), "the list stands out");
-  assert.equal(page.$("[data-fav-count]").textContent, "2 favorites · 1 on");
+const LAMPS = ["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((name) => `light.${name}`);
+const lamps = (held) => {
+  const tiles = LAMPS.map((id) => `<button class="tile lamp" data-fav="${id}" data-entity="${id}" data-action="light.toggle"><span class="name">${id}</span></button>`).join("");
+  return `<a href="#" data-view-link="start"></a><a href="#favorites" data-view-link="favorites"></a><section data-view="start favorites"><p data-fav-count></p>
+    <button id="edit" popovertarget="sheet"></button><div class="grid" data-favorites="${LAMPS.slice(0, 8).join(" ")}">${held ? `<template>${tiles}</template>` : tiles}</div>
+    <div class="sheet" id="sheet" popover><div class="grid"></div></div></section>`;
+};
+const states = Object.fromEntries(LAMPS.map((id) => [id, entity(id, "on")]));
+
+test("the page has only the favorites it shows, whether the others wait in a template or came in the grid", async (t) => {
+  for (const held of [true, false]) {
+    const page = await board(t, [lamps(held)], { states });
+    assert.deepEqual(inPage(page), LAMPS.slice(0, 6), "the first six on the start page");
+    if (held) assert.deepEqual(page.needed().toSorted(), LAMPS.slice(0, 6), "of which alone it asks the app");
+    const first = page.$('[data-fav="light.a"]');
+    page.window.location.hash = "#favorites";
+    await page.tick(40);
+    assert.deepEqual(inPage(page), LAMPS.slice(0, 8), "all of them in their own view");
+    assert.equal(page.$("[data-fav-count]").textContent, "8 favorites · 8 on");
+    assert.equal(page.$('[data-fav="light.a"]'), first, "what showed before is still the same");
+    page.window.location.hash = "";
+    await page.tick(40);
+    assert.deepEqual(inPage(page), LAMPS.slice(0, 6));
+    assert.deepEqual(page.errors(), []);
+  }
 });
 
-test("favorites that come into the page after it started are arranged as chosen", async (t) => {
+test("a more-info view that comes back with the page goes by the favorite it was opened from", async (t) => {
+  const page = await board(t, [
+    lamps(true).replaceAll('data-fav="light.b"', 'data-fav="light.b" data-where="Hall"').replace('<span class="name">light.b</span>', '<span class="name">Lantern</span>'),
+    `<section class="info" data-view="info"><header><p class="info-where"></p><h1 class="info-name"></h1></header><div class="info-body"></div></section>`,
+  ], {
+    states,
+    stub(window) {
+      window.sessionStorage.setItem("malu.info", JSON.stringify({ ids: ["light.b"], from: "", scroll: 0, stack: [] }));
+      window.history.replaceState(null, "", "#info");
+    },
+  });
+  await page.tick(40);
+  assert.deepEqual([page.$(".info-name").textContent, page.$(".info-where").textContent], ["Lantern", "Hall"]);
+});
+
+test("the favorites' line counts what is lit, but not the lists with open items that stand out among them", async (t) => {
+  const page = await board(t, [`<p data-fav-count></p><div class="grid" data-favorites="light.desk todo.shopping climate.hall">
+      <button class="tile heat" data-fav="climate.hall" data-entity="climate.hall" data-info data-match='{"attribute": "hvac_action", "value": "heating"}'></button>
+      <button class="tile lamp" data-fav="light.desk" data-entity="light.desk" data-action="light.toggle"></button>
+      <button class="tile life" data-fav="todo.shopping" data-entity="todo.shopping" data-count="todo.shopping>0" data-mark></button>
+    </div>`], { states: { "light.desk": entity("light.desk", "on"), "todo.shopping": entity("todo.shopping", "3"), "climate.hall": entity("climate.hall", "heat", { hvac_action: "idle" }) } });
+  assert.ok(page.$('[data-fav="todo.shopping"]').classList.contains("on"), "the list stands out");
+  assert.equal(page.$("[data-fav-count]").textContent, "3 favorites · 1 on", "a heater that rests by its match is not on either");
+});
+
+test("favorites that come into the page after it started are arranged as chosen as their view opens", async (t) => {
   const page = await board(t, [FAVORITES], {
     states: HOME,
     stub(window) {
       window.history.replaceState(null, "", "#lights");
-      window.localStorage.setItem("malu.favorites", JSON.stringify(["light.desk"]));
     },
+    favorites: ["light.desk"],
   });
-  const tile = (id) => page.$(`[data-fav="${id}"]`);
-  assert.ok(tile("light.desk"), "the module came on idle time");
-  assert.deepEqual(["switch.kettle", "light.desk", "fan.attic"].map((id) => tile(id).hidden), [true, false, true]);
+  assert.ok(page.$("[data-favorites]"), "the module came on idle time");
+  page.window.location.hash = "#start";
+  await page.tick(40);
+  assert.deepEqual(inPage(page), ["light.desk"]);
+  assert.deepEqual(told(page), [], "the app knows them already");
+});
+
+test("the app takes over once the favorites that the page kept itself, unless it has others", async (t) => {
+  for (const favorites of [undefined, ["fan.attic"]]) {
+    const page = await board(t, [FAVORITES], {
+      states: HOME, favorites,
+      stub: (window) => window.localStorage.setItem("malu.favorites", JSON.stringify(["light.desk", "no id", 1])),
+    });
+    assert.deepEqual([inPage(page), told(page)], favorites ? [favorites, []] : [["light.desk"], [["light.desk"]]]);
+    assert.equal(page.window.localStorage.getItem("malu.favorites"), null);
+  }
+});
+
+test("a camera's picture that takes longer than ten seconds is left to come before the next is asked for", async (t) => {
+  const page = await board(t, [`<figure><img data-camera="camera.door" alt=""></figure>`],
+    { states: { "camera.door": entity("camera.door", "idle", { entity_picture: "/api/camera_proxy/camera.door?token=a" }) } });
+  const image = page.$("img");
+  let complete = false;
+  Object.defineProperty(image, "complete", { get: () => complete });
+  const first = image.getAttribute("src");
+  assert.match(first, /camera\.door\?token=a&t=\d+$/);
+  await page.tick(25_000);
+  assert.equal(image.getAttribute("src"), first, "a new address would break off the picture on its way");
+  complete = true;
+  await page.tick(10_000);
+  assert.notEqual(image.getAttribute("src"), first);
 });
 
 test("room pictures and scene tones kept on the phone come back only as the page itself writes them", async (t) => {
@@ -142,7 +218,8 @@ test("room pictures and scene tones kept on the phone come back only as the page
     {
       states: { "scene.evening": scene("scene.evening"), "scene.night": scene("scene.night"), "lock.front_door": entity("lock.front_door", "locked") },
       stub(window) {
-        window.localStorage.setItem("malu.rooms", JSON.stringify({
+        const until = NOW + 36e5;
+        window.localStorage.setItem("malu.rooms", JSON.stringify({ "": { until, answer: {
           kitchen: "/api/image/serve/kitchen/512x512",
           hall: "https://x.example/beacon.png",
           attic: "//x.example/beacon.png",
@@ -150,10 +227,10 @@ test("room pictures and scene tones kept on the phone come back only as the page
           cellar: "/_malu/image?url=https://x.example/r?d={{lock.front_door}}",
           garage: `/_malu/image?url=${encodeURIComponent("https://x.example/beacon.png")}`,
           loft: `/api/../_malu/image?url=${encodeURIComponent("https://x.example/beacon.png")}`,
-        }));
+        } } }));
         window.localStorage.setItem("malu.scenes", JSON.stringify({
-          "scene.evening": tone,
-          "scene.night": `${tone}, url(https://x.example/beacon.png)`,
+          "scene.evening": { until, answer: tone },
+          "scene.night": { until, answer: `${tone}, url(https://x.example/beacon.png)` },
         }));
       },
     },
@@ -165,6 +242,8 @@ test("room pictures and scene tones kept on the phone come back only as the page
   const dot = (id) => page.$(`[data-entity="${id}"] .dot`).style.getPropertyValue("--dot");
   assert.equal(dot("scene.evening"), tone);
   assert.equal(dot("scene.night"), "");
+  assert.deepEqual(page.sent.filter((message) => message.t === "read").map(({ what, scene }) => scene ?? what), ["scene.night"],
+    "what is not an hour old is not asked for again");
 });
 
 test("a room finds its area by id, name or alias, however these are spelled, and areas that cannot be read are read again later", async (t) => {
@@ -189,10 +268,10 @@ test("a room finds its area by id, name or alias, however these are spelled, and
   assert.equal(picture("kuche"), "/api/image/serve/k/512x512", "by name, without its marks, in the size the page shows");
   assert.equal(picture("lounge living_room"), "/api/image/serve/w/512x512", "by id, the first word that is known");
   assert.equal(picture("salle_de_bain"), "/api/image/serve/b/512x512", "by alias");
-  assert.equal(JSON.parse(page.window.localStorage.getItem("malu.rooms")).kuche, "/api/image/serve/k/512x512", "kept for the next start");
+  assert.equal(JSON.parse(page.window.localStorage.getItem("malu.rooms"))[""].answer.kuche, "/api/image/serve/k/512x512", "kept for the next start");
 });
 
-test("a scene's dot takes the colors of its lights from its settings, asked once a session", async (t) => {
+test("a scene's dot takes the colors of its lights from its settings, asked for once an hour", async (t) => {
   const page = await board(t,
     [`<div class="scenes"><button class="scene" data-entity="scene.evening"><span class="dot"></span><span class="label">Evening</span></button></div>`],
     { states: { "scene.evening": entity("scene.evening", "2026-12-14T18:00:00+00:00") } },
@@ -205,8 +284,9 @@ test("a scene's dot takes the colors of its lights from its settings, asked once
   } });
   await page.tick(20);
   assert.match(page.$(".dot").style.getPropertyValue("--dot"), /^linear-gradient\(135deg, rgb\(\d+ \d+ \d+\), rgb\(\d+ \d+ \d+\)\)$/);
-  assert.equal(page.window.sessionStorage.getItem("malu.scenes.scene.evening"), "1");
   page.push({ changed: { "scene.evening": entity("scene.evening", "2026-12-15T09:00:00+00:00") } });
   await page.tick(20);
-  assert.equal(asks().length, 1, "once a session");
+  assert.equal(asks().length, 1);
+  await page.tick(61 * 6e4, 3e4);
+  assert.equal(asks().length, 2);
 });

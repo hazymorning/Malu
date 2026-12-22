@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { light, native, plain } from "./page.mjs";
+import { light, native, plain, style } from "./page.mjs";
 import { NOW, board } from "./parts.mjs";
 
 const entity = (id, state, attributes = {}) => ({ entity_id: id, state, attributes });
@@ -215,7 +215,45 @@ test("back goes to the more-info view before, then to the view it came from, whe
   await page.tick(40);
   assert.equal(page.document.documentElement.dataset.view, "lights", "then the view it came from");
   assert.deepEqual(plain(page.scrolls.at(-1)), { top: 420, behavior: "instant" }, "where the page stood");
-  assert.equal(page.$(".info-body").children.length, 0);
+});
+
+test("a more-info view follows what its entity can do while it shows, and keeps its elements where nothing of that changes", async (t) => {
+  const tv = (state, more = {}) => entity("media_player.tv", state, { friendly_name: "TV", device_class: "tv", supported_features: 128, ...more });
+  const awake = { supported_features: 1 | 4 | 128 | 256 | 16384, volume_level: 0.3, media_title: "News" };
+  const page = await board(t, [INFO], { states: { "media_player.tv": tv("off") } });
+  await showInfo(page, { from: "home", ids: ["media_player.tv"] });
+  const blocks = () => [...page.document.querySelectorAll(".info-body > section")].map((block) => block.dataset.block);
+  assert.deepEqual([blocks(), page.$(".info-body .transport")], [["now", "power"], null]);
+
+  page.push({ changed: { "media_player.tv": tv("playing", awake) } });
+  await page.tick(20);
+  assert.deepEqual(blocks(), ["now", "power", "volume"], "a TV that wakes up brings its keys and its volume");
+  assert.ok(page.$(".info-body .transport .main"));
+  const volume = page.$(".info-body [data-block='volume']");
+  page.push({ changed: { "media_player.tv": tv("playing", { ...awake, volume_level: 0.5, media_title: "Film" }) } });
+  await page.tick(20);
+  assert.equal(page.$(".info-body [data-block='volume']"), volume);
+  assert.deepEqual([page.$(".info-body .title").textContent, volume.querySelector(".status").textContent], ["Film", "50 %"]);
+});
+
+test("a builder that fails leaves the plain view of its entity, and one of a part leaves out blocks by their keys", async (t) => {
+  const own = `(window.maluStyle ??= []).push(({ BUILDERS, block, without }) => {
+    const { light } = BUILDERS;
+    BUILDERS.light = (...view) => [...without(light(...view), "effect", "history"), block("Mine", "<p>Text</p>", "mine", "<i>beside</i>")];
+    BUILDERS.switch = () => { throw new Error("broken builder"); };
+  });`;
+  const page = await board(t, [INFO], { parts: [style, own], states: {
+    "light.desk": entity("light.desk", "on", { friendly_name: "Desk", brightness: 100, supported_color_modes: ["brightness"], effect_list: ["Rainbow"] }),
+    "switch.pump": entity("switch.pump", "on", { friendly_name: "Pump" }),
+  } });
+  const blocks = () => [...page.document.querySelectorAll(".info-body > section")].map((block) => block.dataset.block);
+  await showInfo(page, { from: "home", ids: ["light.desk"] });
+  assert.deepEqual(blocks(), ["dial", "mine"]);
+  assert.equal(page.$("[data-block='mine'] .section-head").innerHTML, "<h2>Mine</h2><i>beside</i>");
+  assert.deepEqual(page.errors(), []);
+  await showInfo(page, { from: "home", ids: ["switch.pump"] });
+  assert.deepEqual([page.$(".info-name").textContent, blocks()], ["Pump", ["head", "history"]]);
+  assert.deepEqual(page.errors().map(({ message }) => message), ["broken builder"]);
 });
 
 test("what an entity supports, it names in supported_features; one that names none supports none", async (t) => {
@@ -320,6 +358,27 @@ test("the blocks of a more-info view carry their keys, by which a part drops the
   await showInfo(page, { from: "home", ids: ["media_player.tv"] });
   assert.deepEqual(keys(), ["now", "volume"], "a part drops blocks by their keys");
   assert.deepEqual(page.errors(), []);
+});
+
+test("a long list in a more-info view shows what fits at a glance, and the rest under a fold, so that nothing is left out", async (t) => {
+  const many = (count, name) => Array.from({ length: count }, (_, i) => `${name} ${i + 1}`);
+  const page = await board(t, [INFO], { states: {
+    "light.strip": entity("light.strip", "on", { friendly_name: "Strip", brightness: 100, supported_color_modes: ["brightness"], effect_list: many(40, "Effect") }),
+    "media_player.tv": entity("media_player.tv", "on", { friendly_name: "TV", source_list: many(17, "HDMI"), source: "HDMI 17", supported_features: 2048 }),
+    "light.few": entity("light.few", "on", { friendly_name: "Few", brightness: 100, supported_color_modes: ["brightness"], effect_list: many(12, "Effect") }),
+  } });
+  const keys = (block) => {
+    const holder = page.$(`.info-body [data-block="${block}"]`);
+    const count = (selector) => holder.querySelectorAll(selector).length;
+    return [count(":scope > .chips > .chip"), count(":scope > details.more > .chips > .chip"), [...holder.querySelectorAll("summary > span")].map((word) => word.textContent)];
+  };
+  await showInfo(page, { from: "home", ids: ["light.strip"] });
+  assert.deepEqual(keys("effect"), [12, 28, ["Show more", "Show less"]]);
+  await showInfo(page, { from: "home", ids: ["media_player.tv"] });
+  assert.deepEqual(keys("sources"), [12, 5, ["Show more", "Show less"]]);
+  assert.ok(page.$('.info-body details [data-params*="HDMI 17"]').classList.contains("on"), "what lies under it is as live");
+  await showInfo(page, { from: "home", ids: ["light.few"] });
+  assert.deepEqual(keys("effect"), [12, 0, []]);
 });
 
 test("a heater's chart shows the room's temperature, and behind it as bars how much of each hour the heater heated", async (t) => {
@@ -565,6 +624,64 @@ test("a chart on a page is a holder the core fills; it reads its past while it s
   assert.deepEqual(page.errors(), []);
 });
 
+test("the past of an entity is read once for every chart of it, and a more-info view opened again shows it at once", async (t) => {
+  const seconds = (at) => at / 1000;
+  const hall = entity("sensor.hall", "20", { friendly_name: "Hall", unit_of_measurement: "°C", device_class: "temperature" });
+  const heaters = Object.fromEntries(["a", "b", "c", "d", "e", "f"].map((name) => [`climate.${name}`, entity(`climate.${name}`, "heat", { current_temperature: 20 })]));
+  const page = await board(t,
+    [INFO, `<section data-view="home"><div class="chart" data-chart="sensor.hall"></div>
+      ${Object.keys(heaters).map((id) => `<div class="chart" data-chart="${id}" data-attribute="current_temperature" data-format="temp"></div>`).join("")}</section>`],
+    { states: { "sensor.hall": hall, ...heaters } });
+  const reads = () => page.sent.filter((message) => message.what === "history");
+  assert.deepEqual(reads().map(({ ids, attribute }) => [ids, attribute]), [[["sensor.hall"], undefined], ...Object.keys(heaters).map((id) => [[id], "current_temperature"])],
+    "each on its own, so that none falls to a limit of the app");
+  for (const { id, ids: [entity] } of reads()) {
+    native(page, { t: "result", id, ok: true, response: { [entity]: [{ s: "18", lu: seconds(NOW - 5 * 36e5) }] } });
+  }
+  await page.tick(20);
+  const ranges = () => [...page.document.querySelectorAll("section .range")].map((range) => range.textContent);
+  assert.deepEqual(ranges(), Array(7).fill("18° to 20°"), "every chart says its own range");
+
+  for (const time of ["first", "second"]) {
+    await showInfo(page, { from: "home", ids: ["sensor.hall"] });
+    assert.ok(page.$(".info-body .line").getAttribute("d"), `${time} opening`);
+  }
+  assert.equal(reads().length, 7);
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a chart whose entity Home Assistant keeps no past of says so, and one whose past cannot be read until it can", async (t) => {
+  const hour = 36e5;
+  const page = await board(t,
+    [`<div id="line" class="chart" data-chart="sensor.hall"></div><div id="band" class="chart" data-chart="switch.pump" data-kind="band"></div>
+      <div id="list" class="chart" data-chart="sensor.mode" data-kind="list"></div>`],
+    { states: {
+      "sensor.hall": entity("sensor.hall", "20", { unit_of_measurement: "°C" }), "switch.pump": entity("switch.pump", "off"), "sensor.mode": entity("sensor.mode", "eco"),
+    } });
+  const text = (selector) => page.$(selector)?.textContent;
+  const reads = () => page.sent.filter((message) => message.what === "history");
+  for (const { id } of reads()) native(page, { t: "result", id, ok: true, response: {} });
+  await page.tick(20);
+  assert.deepEqual([text("#line .range"), text("#band .value"), text("#band .changes"), text("#list .changes")],
+    ["No history yet", "–", "No history yet", "No history yet"], "not that it stayed the same all the time");
+
+  await page.tick(31 * 6e4, 3e4);
+  const again = reads().slice(3);
+  assert.deepEqual(again.map(({ ids }) => ids[0]), ["sensor.hall", "switch.pump", "sensor.mode"], "after half an hour it asks again");
+  for (const { id } of again) native(page, { t: "result", id, ok: false, error: "offline", code: "read" });
+  await page.tick(20);
+  assert.equal(text("#band .range"), "Last 24 h", "a past that was read stays while a new one cannot be");
+  const fresh = await board(t, [`<div class="chart" data-chart="switch.pump" data-kind="band"></div>`], { states: { "switch.pump": entity("switch.pump", "off") } });
+  const history = () => fresh.sent.filter((message) => message.what === "history");
+  native(fresh, { t: "result", id: history()[0].id, ok: false, error: "offline", code: "read" });
+  await fresh.tick(20);
+  assert.equal(fresh.$(".range").textContent, "History not available");
+  await fresh.tick(6e4, 1000);
+  native(fresh, { t: "result", id: history()[1].id, ok: true, response: { "switch.pump": [{ s: "off", lu: (Date.now() - 20 * hour) / 1000 }] } });
+  await fresh.tick(20);
+  assert.deepEqual([fresh.$(".range").textContent, fresh.$(".value").textContent], ["Last 24 h", "Off all the time"]);
+});
+
 test("a band says when it was on in its hours: the last three times, the one that runs since it began, then what it is since", async (t) => {
   const hour = 36e5;
   const seconds = (at) => at / 1000;
@@ -584,14 +701,16 @@ test("a band says when it was on in its hours: the last three times, the one tha
       "switch.gate": { ...entity("switch.gate", "off"), last_changed: at(40 * hour) },
     } },
   );
-  const read = page.sent.find((message) => message.t === "read" && message.what === "history");
-  native(page, { t: "result", id: read.id, ok: true, response: {
+  const pasts = {
     "switch.pump": [{ s: "off", lu: seconds(NOW - 24 * hour) }, { s: "on", lu: seconds(NOW - 6 * hour) }, { s: "off", lu: seconds(NOW - 5 * hour) },
       { s: "on", lu: seconds(NOW - 2 * hour) }],
     "vacuum.robot": [{ s: "docked", lu: seconds(NOW - 24 * hour) }, { s: "cleaning", lu: seconds(NOW - 3 * hour) },
       { s: "returning", lu: seconds(NOW - 150 * 6e4) }, { s: "docked", lu: seconds(NOW - 140 * 6e4) }],
     "switch.gate": [{ s: "off", lu: seconds(NOW - 24 * hour) }],
-  } });
+  };
+  for (const { id, ids: [entity] } of page.sent.filter((message) => message.what === "history")) {
+    native(page, { t: "result", id, ok: true, response: { [entity]: pasts[entity] } });
+  }
   await page.tick(20);
   const words = (id) => page.$(`#${id} .changes`).textContent;
   assert.equal(words("pump"), `On ${from(NOW - 6 * hour, NOW - 5 * hour)} and again since ${stamp(NOW - 2 * hour)}.`);
@@ -638,8 +757,11 @@ test("a speaker's more-info view steers its twin while the twin plays its queue,
   assert.ok(!bar.hasAttribute("data-idle") && !times.hasAttribute("data-idle"), "what plays shows how far it is");
   assert.equal(times.firstElementChild.textContent, "0:50");
   assert.equal(times.lastElementChild.textContent, "3:20");
+  const filled = () => Number(bar.firstElementChild.style.transform.match(/scaleX\((.+)\)/)[1]).toFixed(2);
+  assert.equal(filled(), "0.25");
   await page.tick(2000);
   assert.equal(times.firstElementChild.textContent, "0:52", "the time steps each second");
+  assert.equal(filled(), "0.26", "and the bar with it");
 
   page.push({ changed: { "media_player.hall_ma": entity("media_player.hall_ma", "idle", { friendly_name: "Hall queue" }) } });
   await page.tick(40);

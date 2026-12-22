@@ -31,6 +31,7 @@ import java.util.concurrent.CompletableFuture
 
 class MainActivity : ComponentActivity() {
     private var opening by mutableStateOf(true)
+    private var dashboardVisible by mutableStateOf(false)
     private var cover: View? = null
     // Settings asked for by the launcher's shortcut while signed in, until the screens open them: a way there that no page
     // can hide.
@@ -46,18 +47,19 @@ class MainActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         val graph = graph
+        Appearance.handOver(this, graph.settings.settings.value)
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         val savedBackground = graph.settings.settings.value.dashboardLook(night)?.page
         if (graph.signedIn.value && savedBackground != null) window.setBackgroundDrawable(savedBackground.toDrawable())
         val openSettings = savedInstanceState == null && asksForSettings(intent)
         settingsAsked.value = openSettings && graph.signedIn.value
-        val fresh = savedInstanceState == null && !openSettings && graph.signedIn.value
-        val picture = if (fresh) graph.startPicture.load(this) else null
+        // Android brings the app back to where it was, also hours after it ended the process.
+        val atDashboard = savedInstanceState?.getBoolean(DASHBOARD_VISIBLE) ?: !openSettings
+        val picture = if (atDashboard && graph.signedIn.value) graph.startPicture.load(this) else null
         setContent {
             MaluTheme {
                 val palette = MaluTheme.palette
                 val dark = isSystemInDarkTheme()
-                var dashboardVisible by remember { mutableStateOf(false) }
                 var pageBackground by remember { mutableStateOf(savedBackground) }
                 var screenBackground by remember { mutableStateOf<Int?>(null) }
                 val barsBackground = if (dashboardVisible) pageBackground else screenBackground
@@ -99,6 +101,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(DASHBOARD_VISIBLE, dashboardVisible)
+    }
+
     override fun onStop() {
         super.onStop()
         graph.save()
@@ -107,7 +114,7 @@ class MainActivity : ComponentActivity() {
     /** Until the first screen is drawn, the window shows the splash's colour or the start [picture]. */
     private fun cover(picture: CompletableFuture<Bitmap?>?) {
         val cover = View(this).apply {
-            // The splash's colour, which follows the system's night mode rather than the app's.
+            // The splash's colour; before Android 12 it follows the system's night mode rather than the app's.
             setBackgroundColor(applicationContext.getColor(R.color.page))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -150,6 +157,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_SETTINGS = "io.github.hazymorning.malu.extra.OPEN_SETTINGS"
+
+        private const val DASHBOARD_VISIBLE = "dashboardVisible"
 
         /** How long the start waits for the first screen; one that takes longer appears in the open window. */
         private const val FIRST_FRAME_LIMIT = 3_000L

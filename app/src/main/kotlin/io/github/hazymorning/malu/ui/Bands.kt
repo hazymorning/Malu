@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -27,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,10 +94,11 @@ fun Group(label: String?, modifier: Modifier = Modifier, content: @Composable Co
 }
 
 class GroupScope internal constructor() {
-    internal val bands = mutableListOf<@Composable () -> Unit>()
+    internal val bands = mutableListOf<Pair<Any?, @Composable () -> Unit>>()
 
-    fun band(content: @Composable () -> Unit) {
-        bands += content
+    /** A band that can move or go among the others keeps its state by its [key]. */
+    fun band(key: Any? = null, content: @Composable () -> Unit) {
+        bands += key to content
     }
 }
 
@@ -104,18 +107,23 @@ fun SettingsGroup(modifier: Modifier = Modifier, label: String? = null, note: St
     val bands = GroupScope().apply(content).bands
     Group(label, modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.between)) {
-            bands.forEachIndexed { index, band ->
-                CompositionLocalProvider(LocalBandShape provides groupShape(index, bands.size)) { band() }
+            bands.forEachIndexed { index, (key, band) ->
+                key(key ?: index) {
+                    CompositionLocalProvider(LocalBandShape provides groupShape(index, bands.size)) { band() }
+                }
             }
         }
         if (note != null) GroupNote(note)
     }
 }
 
+/** The gap above a group of bands in a list, of which each band brings [Spacing.between] itself. */
+fun LazyListScope.groupGap() = item(key = "gap") { Spacer(Modifier.height(Spacing.listTop)) }
+
 @Composable
-fun LazyBand(index: Int, count: Int, modifier: Modifier = Modifier, first: Dp = Spacing.section, content: @Composable () -> Unit) {
+fun LazyBand(index: Int, count: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(modifier.fillMaxWidth()) {
-        Spacer(Modifier.height(if (index == 0) first else Spacing.between))
+        Spacer(Modifier.height(Spacing.between))
         CompositionLocalProvider(LocalBandShape provides groupShape(index, count)) { content() }
     }
 }
@@ -184,6 +192,20 @@ fun ToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Uni
         modifier = modifier
             .clip(RoundedCornerShape(Radius.between))
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+    )
+}
+
+/** Something to do, on a row of its own in a sheet. */
+@Composable
+fun ActionRow(title: String, glyph: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    RowContent(
+        title = title,
+        glyph = glyph,
+        enabled = enabled,
+        minHeight = Sizes.option,
+        modifier = modifier
+            .clip(RoundedCornerShape(Radius.between))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     )
 }
 

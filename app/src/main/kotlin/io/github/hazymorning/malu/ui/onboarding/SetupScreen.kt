@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hazymorning.malu.AppGraph
+import io.github.hazymorning.malu.Here
 import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.Setup
 import io.github.hazymorning.malu.content.Imported
@@ -47,6 +49,7 @@ import io.github.hazymorning.malu.ui.BandRow
 import io.github.hazymorning.malu.ui.QuietButton
 import io.github.hazymorning.malu.ui.Toaster
 import io.github.hazymorning.malu.ui.Toasts
+import io.github.hazymorning.malu.ui.open
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.settings.failure
 import io.github.hazymorning.malu.ui.settings.installFonts
@@ -62,6 +65,10 @@ fun SetupScreen(graph: AppGraph, setup: Setup) {
     val scope = rememberCoroutineScope()
     val toaster = rememberToaster()
     var importing by remember { mutableStateOf(false) }
+    val away by graph.routing.away.collectAsStateWithLifecycle()
+    val network by graph.routing.network.collectAsStateWithLifecycle()
+    val server by graph.servers.server.collectAsStateWithLifecycle()
+    var declined by rememberSaveable { mutableStateOf<String?>(null) }
     // The screen fades out over the dashboard that the choice started and takes no other.
     val chosen = graph.onboarding.setup.collectAsStateWithLifecycle().value == Setup.Done
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -69,8 +76,8 @@ fun SetupScreen(graph: AppGraph, setup: Setup) {
         importing = true
         scope.launch {
             val started = when (val imported = Transfer.read(context, uri)) {
-                is Imported.Everything -> graph.onboarding.startWith(imported.blocks, installFonts(graph.fonts, imported))
-                is Imported.Single -> graph.onboarding.startWith(listOf(imported.block))
+                is Imported.Everything -> graph.onboarding.startWith(imported, installFonts(graph.fonts, imported))
+                is Imported.Single -> graph.onboarding.startWith(Imported.Everything(listOf(imported.block)))
                 else -> {
                     toaster.say(resources.getString(imported.failure()))
                     false
@@ -85,10 +92,19 @@ fun SetupScreen(graph: AppGraph, setup: Setup) {
         importing = importing,
         chosen = chosen,
         toaster = toaster,
-        onMalu = graph.onboarding::buildMaluDashboard,
+        away = away,
+        onMalu = {
+            declined = null
+            graph.onboarding.buildMaluDashboard()
+        },
         onEmpty = graph.onboarding::startEmpty,
-        onImport = { pick.launch(arrayOf("*/*")) },
+        onImport = { pick.open(arrayOf("*/*"), toaster, resources) },
     )
+    // Many home networks look like any other to Malu, so that the local address it just signed in at is out of use until
+    // the user says that this is home.
+    Here.of(network, server)?.takeIf { away && it.canBeHome && it.id != declined }?.let { here ->
+        HomeQuestion(here, onHome = { graph.routing.makeHome(here.id) }, onDismiss = { declined = here.id })
+    }
 }
 
 @Composable
@@ -96,6 +112,7 @@ private fun StartChoice(
     setup: Setup,
     importing: Boolean,
     chosen: Boolean,
+    away: Boolean,
     toaster: Toaster,
     onMalu: () -> Unit,
     onEmpty: () -> Unit,
@@ -111,10 +128,10 @@ private fun StartChoice(
                     .heightIn(min = maxHeight)
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = Spacing.screen)
+                    .padding(horizontal = Spacing.edge)
                     .padding(top = Spacing.top, bottom = Spacing.section),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) { Question(setup, importing, onMalu, onEmpty) }
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) { Choices(setup, importing, away, onMalu, onEmpty) }
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.size(Spacing.section))
                 QuietButton(
@@ -131,10 +148,10 @@ private fun StartChoice(
 }
 
 @Composable
-private fun Question(setup: Setup, importing: Boolean, onMalu: () -> Unit, onEmpty: () -> Unit) {
+private fun Choices(setup: Setup, importing: Boolean, away: Boolean, onMalu: () -> Unit, onEmpty: () -> Unit) {
     val palette = MaluTheme.palette
     val building = setup is Setup.Building
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
+    Column(Modifier.padding(horizontal = Spacing.inset), verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
         Text(
             stringResource(R.string.setup_title),
             style = MaterialTheme.typography.headlineMedium,
@@ -148,7 +165,7 @@ private fun Question(setup: Setup, importing: Boolean, onMalu: () -> Unit, onEmp
             state = stringResource(
                 when (setup) {
                     is Setup.Building -> if (setup.connecting) R.string.setup_connecting else R.string.setup_building
-                    Setup.Failed -> R.string.setup_failed
+                    Setup.Failed -> if (away) R.string.setup_away else R.string.setup_failed
                     else -> R.string.examples_use_line
                 },
             ),

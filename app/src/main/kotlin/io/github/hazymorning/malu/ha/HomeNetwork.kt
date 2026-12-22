@@ -22,13 +22,10 @@ object AddressPolicy {
         return if (home) lastFirst(plain) + lastFirst(secure) else lastFirst(secure)
     }
 
-    /**
-     * Where the refresh token may go: https first, then at home the connection's own http address unless it [refused]
-     * the login.
-     */
-    fun refreshBases(connected: HttpUrl, all: List<HttpUrl>, home: Boolean, refused: HttpUrl? = null): List<HttpUrl> {
+    /** Where the refresh token may go: https first, then at home the connection's own http address. */
+    fun refreshBases(connected: HttpUrl, all: List<HttpUrl>, home: Boolean): List<HttpUrl> {
         val secure = listOf(connected).filter { it.isHttps } + all.filter { it.isHttps && it != connected }
-        val plain = !connected.isHttps && home && connected in all && connected != refused
+        val plain = !connected.isHttps && home && connected in all
         return if (plain) secure + connected else secure
     }
 
@@ -176,7 +173,7 @@ object NetworkFingerprint {
     internal fun id(transport: String, parts: List<String>): String? {
         if (parts.isEmpty()) return null
         val digest = MessageDigest.getInstance("SHA-256").digest((listOf(transport) + parts).joinToString("\n").toByteArray())
-        return digest.take(ID_BYTES).joinToString("") { "%02x".format(it) }
+        return digest.copyOf(ID_BYTES).toHexString()
     }
 
     private fun subnet(address: InetAddress, length: Int): String {
@@ -192,6 +189,5 @@ object NetworkFingerprint {
         address.isLinkLocalAddress || (address.address[0].toInt() and 0xfe) == 0xfc
 
     /** The last 64 bits of an address, which name the device whatever the prefix. */
-    private fun device(address: Inet6Address): String =
-        address.address.copyOfRange(8, 16).joinToString("") { "%02x".format(it) }
+    private fun device(address: Inet6Address): String = address.address.copyOfRange(8, 16).toHexString()
 }

@@ -14,13 +14,21 @@
   --page: #F7F5F1;
   --ink: #1F1D1A;
   --ink-muted: #66615A;
-  /* The one accent: the greeting's temperature, counts and what is done */
+  /* The one accent: the greeting's temperature and what is done; --count is what counts lie on */
   --accent: #5C7853;
-  /* A card that is on lies on --on; one at rest has no fill, only a --hairline. Keys and fields lie on --off. */
+  --count: var(--accent);
+  /* A card that is on lies on --on; one at rest lies on --rest, which is nothing, and only a --hairline draws it. Keys and
+     fields lie on --off. */
   --on: #FFFFFF;
+  --rest: transparent;
   --off: #EFEAE2;
   --hairline: rgb(31 29 26 / .07);
-  /* What is on: --glow for its glyphs, --lamp for the light of lamps and the levels tiles fill */
+  /* The level a card fills, on one that is on and on one at rest, and the second line of one that is on, which may lie
+     over it */
+  --fill: color-mix(in srgb, var(--lamp) 20%, var(--on));
+  --fill-rest: rgb(74 56 32 / .12);
+  --ink-lit: var(--ink-muted);
+  /* What is on: --glow for its glyphs, --lamp for the light of lamps and the levels of cards */
   --glow: #3E372F;
   --lamp: #B39669;
   /* The surface of the mini player */
@@ -48,19 +56,29 @@
   --popup: color-mix(in srgb, var(--ink) 4%, var(--menu));
   --popup-chosen: var(--on);
   --popup-well: color-mix(in srgb, var(--ink) 10%, var(--menu));
-  --shadow-on: 0 1px 2px rgb(31 29 26 / .05), 0 6px 16px rgb(31 29 26 / .07);
-  --shadow-lit: var(--shadow-on);
-  --shadow-float: 0 0 12px rgb(31 29 26 / .05), 0 1px 3px rgb(31 29 26 / .07), 0 14px 34px rgb(31 29 26 / .12);
-  --shadow-menu: 0 -1px 2px rgb(90 74 50 / .05), 0 -12px 28px -10px rgb(90 74 50 / .16);
-  --shadow-rail: 1px 0 2px rgb(90 74 50 / .05), 12px 0 28px -10px rgb(90 74 50 / .16);
-  --shadow-popup: 0 2px 8px rgb(31 29 26 / .1), 0 18px 40px rgb(31 29 26 / .2);
-  --shadow-art: 0 2px 6px rgb(31 29 26 / .06), 0 20px 44px rgb(31 29 26 / .16);
-  --shadow-dot: 0 1px 3px rgb(31 29 26 / .16);
+  /* Shadows: one light from above, and one height for a card, for what floats over the page and for what opens over it. A
+     card at rest has the shadow of one that is on, without its color, and so has a cover: as they lift, only a color
+     changes, while a blur that grows would be drawn anew for every frame. */
+  --shadow-on: 0 2px 3px -1px rgb(74 56 32 / .12), 0 10px 16px -6px rgb(74 56 32 / .16);
+  --shadow-off: 0 2px 3px -1px transparent, 0 10px 16px -6px transparent;
+  --shadow-room: 20px; /* how far it reaches below a card: a row that scrolls would cut it off there */
+  --shadow-float: 0 2px 3px -1px rgb(74 56 32 / .12), 0 14px 32px -6px rgb(74 56 32 / .2);
+  --shadow-float-off: 0 2px 3px -1px transparent, 0 14px 32px -6px transparent;
+  --float-room: 44px;
+  --shadow-popup: 0 2px 3px -1px rgb(74 56 32 / .12), 0 18px 32px -4px rgb(74 56 32 / .24);
+  --shadow-menu: 0 -10px 32px -10px rgb(74 56 32 / .16);
+  --shadow-rail: 10px 0 32px -10px rgb(74 56 32 / .16);
+  --shadow-dot: 0 1px 3px rgb(74 56 32 / .16);
   /* How far the cover's color reaches into the media view's background */
   --tint-share: 24%;
-  /* A room's photo; the shade a room's name lies on, over its photo and over its tone; the name on a photo */
+  /* A room's photo, the shade its name lies on, the haze over all of it, and the name. A room with nothing on may look
+     calmer: --rest-filter, --rest-shade and --rest-haze then take the places of the first three. */
   --picture-filter: brightness(.82) saturate(.7);
   --photo-shade: rgb(22 18 14 / .72);
+  --photo-haze: transparent;
+  --rest-filter: var(--picture-filter);
+  --rest-shade: var(--photo-shade);
+  --rest-haze: var(--photo-haze);
   --tone-shade: transparent;
   --on-photo: #FBF7F0;
   /* How much tint the area under a chart's line takes at its top */
@@ -68,6 +86,15 @@
   --press-scale: .97;
   --press-filter: none;
   --press-tone: brightness(.96);
+  /* Times: of a press; of a change of state, such as a card going on; of a picture that changes; and of what moves, which
+     comes in softly and leaves faster. The curves are those of the app's own screens. */
+  --time-press: .16s;
+  --time-state: .2s;
+  --time-picture: .4s;
+  --time-move: .3s;
+  --time-exit: .2s;
+  --ease-enter: cubic-bezier(.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(.4, 0, 1, 1);
   /* Tones for rooms without a picture, picked by number in the markup */
   --room-1: #E7E0D3;
   --room-2: #E8DDD6;
@@ -82,9 +109,37 @@
   --scene-4: #B98A8F;
   --scene-5: #8A7E8F;
   --scene-6: #6B6478;
+  /* Type, by what it says: its weight, its size and the height of its lines */
+  --font: var(--malu-font, Cabin), system-ui, sans-serif;
+  --type-heading: 600 34px/40px var(--font); /* the name of a view */
+  --type-value: 600 22px/28px var(--font); /* what a card is about, such as a reading or a song */
+  --type-title: 600 18px/24px var(--font); /* the title of a section */
+  --type-name: 600 15px/20px var(--font); /* the name on a card */
+  --type-status: 400 13px/18px var(--font); /* the line below it */
+  --type-hint: 500 14px/20px var(--font); /* a quiet word, such as an explanation or the way to more */
+  --type-small: 500 12px/16px var(--font); /* beside a drawing */
+  /* The least width of a card where the window has room for more than two */
+  --card: 192px;
+  /* Corners: of a card, of a key or a picture inside one, and of what reaches in from the window's edge */
   --radius: 24px;
-  --edge: 24px;
-  --gap: 12px;
+  --radius-inner: calc(var(--radius) * 2 / 3);
+  --radius-sheet: calc(var(--radius) * 4 / 3);
+  /* Distances, by what they do: the roles of the app's own screens */
+  --space-section: 32px; /* between sections */
+  --space-heading: 16px; /* under a title */
+  --space-inset: 24px; /* inside a card at its sides */
+  --space-small: 20px; /* the same in a small card, such as a room */
+  --space-row: 16px; /* inside a card above and below, and beside a picture */
+  --space-action: 24px; /* from what a card says to its keys */
+  --space-inline: 12px; /* from a glyph to its words */
+  --space-tight: 8px; /* between small things side by side */
+  --space-reach: 12px; /* the room for a finger around a glyph or a word */
+  --space-line: 4px; /* between two lines of one thing */
+  --space-float: 12px; /* around what floats over the page */
+  --gap: 16px; /* between cards */
+  --edge: 24px; /* between the window's edge and the page */
+  /* The width of the menu, which stands at the side of a wide window */
+  --rail: 96px;
 }
 
 /* Read by the app to give its own screens the dashboard's colors and corners */
@@ -97,9 +152,12 @@
   --malu-radius: var(--radius);
 }
 
+/* A narrow phone draws in the page's edge and the sides of its surfaces, so that the names keep their room. */
 @media (max-width: 389px) {
   :root {
     --edge: 20px;
+    --space-inset: 20px;
+    --space-small: 16px;
   }
 }
 
@@ -112,6 +170,8 @@
     --on: #312E2A;
     --off: #252422;
     --hairline: rgb(228 223 216 / .08);
+    --fill-rest: rgb(228 223 216 / .1);
+    --ink-lit: color-mix(in srgb, var(--ink) 66%, var(--ink-muted));
     --glow: #E4D6BF;
     --lamp: var(--glow);
     --float: #3D3934;
@@ -131,12 +191,13 @@
     --popup: var(--float);
     --popup-chosen: color-mix(in srgb, var(--ink) 12%, var(--float));
     --popup-well: var(--page);
-    --shadow-on: none;
-    --shadow-float: 0 0 14px rgb(0 0 0 / .26), 0 1px 3px rgb(0 0 0 / .28), 0 16px 38px rgb(0 0 0 / .42);
-    --shadow-menu: 0 -1px 3px rgb(0 0 0 / .2), 0 -14px 32px -8px rgb(0 0 0 / .55);
-    --shadow-rail: 1px 0 3px rgb(0 0 0 / .2), 14px 0 32px -8px rgb(0 0 0 / .55);
-    --shadow-popup: 0 2px 8px rgb(0 0 0 / .32), 0 18px 40px rgb(0 0 0 / .5);
-    --shadow-art: 0 2px 6px rgb(0 0 0 / .24), 0 20px 44px rgb(0 0 0 / .42);
+    --shadow-on: 0 10px 8px -3px rgb(0 0 0 / .4);
+    --shadow-off: 0 10px 8px -3px transparent;
+    --shadow-float: 0 4px 8px -2px rgb(0 0 0 / .3), 0 16px 32px -4px rgb(0 0 0 / .5);
+    --shadow-float-off: 0 4px 8px -2px transparent, 0 16px 32px -4px transparent;
+    --shadow-popup: 0 4px 8px -2px rgb(0 0 0 / .3), 0 18px 32px -2px rgb(0 0 0 / .56);
+    --shadow-menu: 0 -14px 32px -8px rgb(0 0 0 / .5);
+    --shadow-rail: 14px 0 32px -8px rgb(0 0 0 / .5);
     --shadow-dot: none;
     --tint-share: 18%;
     --picture-filter: brightness(.6) saturate(.7);
@@ -152,18 +213,13 @@
   }
 }
 
-/* Where less motion is wanted, a press darkens instead of shrinking */
+/* Where less motion is wanted, nothing moves on its way, and a press darkens instead of shrinking */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --press-scale: 1;
     --press-filter: var(--press-tone);
-  }
-}
-
-@media (min-width: 600px) {
-  :root {
-    --rail: 96px;
-    --gap: 16px;
+    --time-move: 0s;
+    --time-exit: 0s;
   }
 }
 

@@ -22,7 +22,6 @@
   const PENDING_LIMIT = 10000;
   const IDLE_LEFT = 4;
   const IDLE_WAIT = 600;
-  const SETTLING = 1500;
   const PICTURE_WAIT = 150;
 
   const html = document.documentElement;
@@ -32,7 +31,16 @@
   const opening = mark.dataset.opening !== undefined;
   const send = (message) => native.postMessage(JSON.stringify({ ...message, load }));
 
+  // A preview reads what the dashboard keeps on the phone, such as favorites, but what it changes there ends with it.
+  if (mark.dataset.preview !== undefined) {
+    Object.assign(sessionStorage, localStorage);
+    Object.defineProperty(window, "localStorage", { value: sessionStorage });
+  }
+
   const initial = JSON.parse(document.getElementById("malu-boot").textContent);
+  let favorites = initial.favorites ?? null;
+
+  const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
   // Scripts read the runtime's own entities, so that none can change what another one reads.
   function frozen(value) {
@@ -55,7 +63,6 @@
   const modules = [];
   let callId = 0;
   let root = null;
-  let revealedAt = -Infinity;
   let editing = null;
   let lookSent = null;
 
@@ -68,24 +75,27 @@
   for (const [id, entity] of states) remember(id, entity);
   const absent = (id) => !ENTITY_ID.test(id) || missing.has(id);
 
+  // What a placeholder names: an entity, or the way to one of its attributes; null where it names neither.
+  function refOf(source) {
+    const [domain, name, ...path] = source.split(".");
+    return SEGMENT.test(domain) && SEGMENT.test(name ?? "") && !path.includes("") ? { id: `${domain}.${name}`, path, source } : null;
+  }
+
   function parse(source) {
     const parts = [];
     const ids = new Set();
     let last = 0;
     for (const match of source.matchAll(PLACEHOLDER)) {
-      const path = match[1].split(".");
-      if (path.length < 2 || !SEGMENT.test(path[0]) || !SEGMENT.test(path[1]) || path.slice(2).some((key) => key === "")) {
-        continue;
-      }
-      const id = `${path[0]}.${path[1]}`;
+      const ref = refOf(match[1]);
+      if (!ref) continue;
       if (match.index > last) parts.push(source.slice(last, match.index));
-      parts.push({ id, path: path.slice(2), source: match[1] });
-      ids.add(id);
+      parts.push(ref);
+      ids.add(ref.id);
       last = match.index + match[0].length;
     }
     if (!ids.size) return null;
     if (last < source.length) parts.push(source.slice(last));
-    return { parts, ids };
+    return { source, parts, ids };
   }
 
   function format(value) {
@@ -123,25 +133,18 @@
   const LITERAL = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)$/;
 
   function renderParams(template) {
-    let out = "";
-    let quoted = false;
-    for (const part of template.parts) {
-      if (typeof part === "string") {
-        for (let index = 0; index < part.length; index += 1) {
-          if (quoted && part[index] === "\\") index += 1;
-          else if (part[index] === '"') quoted = !quoted;
-        }
-        out += part;
-      } else if (quoted) {
-        out += JSON.stringify(resolve(part)).slice(1, -1);
-      } else {
-        const value = current(part.id) ? lookup(part) : undefined;
-        if (value === undefined) out += resolve(part);
-        else if (typeof value === "string") out += LITERAL.test(value) ? value : JSON.stringify(value);
-        else out += JSON.stringify(value) ?? "null";
-      }
-    }
-    return out;
+    return fillJson(template.source, PLACEHOLDER, (whole, path) => (refOf(path) ? resolve(refOf(path)) : whole), (whole, path) => {
+      const ref = refOf(path);
+      const value = ref && current(ref.id) ? lookup(ref) : undefined;
+      if (value === undefined) return ref ? resolve(ref) : whole;
+      return typeof value === "string" && LITERAL.test(value) ? value : JSON.stringify(value) ?? "null";
+    });
+  }
+
+  // Fills each mark in a piece of JSON: within a string with a text that becomes part of it, elsewhere with a value.
+  function fillJson(source, mark, textOf, valueOf) {
+    return source.replace(new RegExp(`"(?:[^"\\\\]|\\\\.)*"|${mark.source}`, "gs"), (found) => (found.startsWith('"')
+      ? found.replace(mark, (...match) => JSON.stringify(textOf(...match)).slice(1, -1)) : found.replace(mark, valueOf)));
   }
 
   // Entity values may come from anyone, such as a feed's link: they never become script, a bound address leads only to
@@ -432,27 +435,7 @@
     return undefined;
   }
 
-  function substituteValue(source, value) {
-    let out = "";
-    let inString = false;
-    for (let i = 0; i < source.length;) {
-      const char = source[i];
-      if (source.startsWith("$value", i)) {
-        out += inString ? JSON.stringify(String(value)).slice(1, -1) : JSON.stringify(value);
-        i += 6;
-        continue;
-      }
-      if (inString && char === "\\") {
-        out += source.slice(i, i + 2);
-        i += 2;
-        continue;
-      }
-      if (char === "\"") inString = !inString;
-      out += char;
-      i += 1;
-    }
-    return out;
-  }
+  const substituteValue = (source, value) => fillJson(source, /\$value/g, () => String(value), () => JSON.stringify(value));
 
   function readParams(element) {
     const source = element.getAttribute("data-params");
@@ -465,14 +448,18 @@
     } catch (error) {
       return { problem: "params_json" };
     }
-    if (params === null || typeof params !== "object" || Array.isArray(params)) return { problem: "params_object" };
-    return { params };
+    return isRecord(params) ? { params } : { problem: "params_object" };
   }
 
-  function problem(element, code, detail, message) {
+  // An element whose action failed says so for a moment.
+  function refuse(element, code) {
     element.setAttribute("data-error", code);
     clearTimeout(element.maluErrorTimer);
     element.maluErrorTimer = setTimeout(() => element.removeAttribute("data-error"), ERROR_FLAG_TIME);
+  }
+
+  function problem(element, code, detail, message) {
+    refuse(element, code);
     send({ t: "problem", code, detail: String(detail), message: message === undefined ? "" : String(message) });
   }
 
@@ -482,40 +469,45 @@
     if (!ACTION.test(action)) return problem(element, "action", action);
     const read = readParams(element);
     if (read.problem) return problem(element, read.problem, action);
-    const params = read.params;
     const id = entityOf(element);
     if (id && absent(id)) return problem(element, "entity", id);
-    // Without data-entity the parameters name the entities; Home Assistant also takes "all" and "none" there.
-    const ids = id ? [id] : [params.entity_id].flat().filter((each) => typeof each === "string");
-    for (const each of ids) {
+    const { data, target } = aim(read.params, id ? { entity_id: id } : null);
+    for (const each of named(data, target)) {
       if (missing.has(each)) return problem(element, "entity", each);
       if (current(each)?.state === "unavailable") return problem(element, "unavailable", each);
     }
-    const target = id && !("entity_id" in params) && !("target" in params) ? { entity_id: id } : undefined;
     if (tapped) send({ t: "tap" });
     const done = busy(element);
-    const undo = predictAll(ids, action, params);
-    call(action, params, target).then(
-      () => {
-        done();
-        undo.settle();
-      },
-      (error) => {
-        done();
-        undo.revert();
-        problem(element, error.code, action, failures.get(error).message);
-      },
-    );
+    run(action, data, target).then(done, (error) => {
+      done();
+      problem(element, error.code, action, failures.get(error).message);
+    });
   }
 
-  // Every entity an action names shows its expected state, such as all lights off after "all off".
-  function predictAll(ids, action, params) {
-    const list = (Array.isArray(ids) ? ids : [ids]).filter((id) => typeof id === "string" && ENTITY_ID.test(id));
-    const undos = list.map((id) => predict(id, action, params)).filter(Boolean);
-    return {
-      settle: () => undos.forEach((undo) => undo.settle()),
-      revert: () => undos.forEach((undo) => undo.revert()),
-    };
+  // What an action is aimed at, which Home Assistant takes apart from its data: the target its parameters name, else the
+  // element's own entity. A target that is a text or a list, as notify's actions have one, is data like any other.
+  function aim(params, own = null) {
+    const { target, ...data } = params;
+    if (isRecord(target)) return { data, target };
+    return { data: params, target: "entity_id" in params || "target" in params ? null : own };
+  }
+
+  // The entities an action names in its target or its data, where Home Assistant also takes "all" and "none".
+  const named = (data, target) => [target?.entity_id ?? data.entity_id].flat().filter((id) => typeof id === "string");
+
+  // Runs an action. Every entity it names shows its expected state meanwhile, such as all lights off after "all off".
+  function run(action, data, target) {
+    const undos = named(data, target).filter((id) => ENTITY_ID.test(id)).map((id) => predict(id, action, data)).filter(Boolean);
+    return request({ t: "call", action, data, target }, action).then(
+      (response) => {
+        undos.forEach((undo) => undo.settle());
+        return response;
+      },
+      (error) => {
+        undos.forEach((undo) => undo.revert());
+        throw error;
+      },
+    );
   }
 
   function busy(element) {
@@ -554,7 +546,10 @@
     if (service === "set_value" && (domain === "input_number" || domain === "number") && number("value")) {
       return { state: String(params.value), attributes: {} };
     }
-    if (service === "set_temperature" && number("temperature")) return { state, attributes: { temperature: params.temperature } };
+    if (service === "set_temperature") {
+      const targets = ["temperature", "target_temp_low", "target_temp_high"].filter(number);
+      return { state, attributes: Object.fromEntries(targets.map((key) => [key, params[key]])) };
+    }
     if (domain === "fan" && service === "set_percentage" && number("percentage")) {
       return { state: params.percentage > 0 ? "on" : "off", attributes: { percentage: params.percentage } };
     }
@@ -639,7 +634,6 @@
     else pending.reject(refused(new Error(`${pending.detail}: ${message.error}`), message.code, pending.detail, message.error));
   }
 
-  const call = (action, data, target) => request({ t: "call", action, data: data || {}, target: target || null }, action);
   const read = (what, details, detail = what) => request({ t: "read", what, ...details }, detail);
 
   const sliders = new WeakMap();
@@ -881,20 +875,13 @@
     return width.endsWith("px") ? Math.round(parseFloat(width) * 100) / 100 : null;
   }
 
-  let needQueue = null;
+  // The app hears of all the entities asked for in one go at once.
+  const needed = [];
 
   function need(id) {
     if (requested.has(id) || !ENTITY_ID.test(id)) return;
     requested.add(id);
-    if (!needQueue) {
-      needQueue = new Set();
-      queueMicrotask(() => {
-        const ids = Array.from(needQueue);
-        needQueue = null;
-        send({ t: "need", ids });
-      });
-    }
-    needQueue.add(id);
+    if (needed.push(id) === 1) queueMicrotask(() => needed.length && send({ t: "need", ids: needed.splice(0) }));
   }
 
   function changed(ids) {
@@ -933,7 +920,8 @@
       for (const id of next) missing.add(id);
     }
     changed(touched);
-    for (const id of touched) notify(id, before.get(id));
+    const failed = new Set();
+    for (const id of touched) notify(id, before.get(id), failed);
   }
 
   // A report that still carries the value from before an action, such as the target one step below, does not agree.
@@ -955,20 +943,22 @@
     return Math.abs(actual - expected) <= rounding;
   }
 
-  function notify(id, previous) {
+  // A callback that fails at each entity of a message says so once: the app drops what comes after too much, taps included.
+  function notify(id, previous, failed = new Set()) {
     const entity = current(id) ?? null;
     for (const key of [id, "*"]) {
       for (const callback of listeners.get(key) || []) {
         try {
-          callback(entity, previous ?? null);
+          callback(entity, previous ?? null, id);
         } catch (error) {
-          reportError(error);
+          if (!failed.has(callback)) reportError(error);
+          failed.add(callback);
         }
       }
     }
   }
 
-  // Edit mode: a frame over each module chooses it with a tap, and nothing on the page itself reacts.
+  // Edit mode: the page is inert, and a frame over each module chooses it with a tap.
   const OUTSET = 8;
   const NAME_ROOM = 32;
   const HOLD_TO_DRAG = 380;
@@ -1012,24 +1002,17 @@
     const resizes = new ResizeObserver(followLater);
     resizes.observe(html, { box: "border-box" });
     resizes.observe(document.body);
-    for (const section of root.querySelectorAll(":scope > [data-module]")) resizes.observe(section, { box: "border-box" });
+    for (const section of sectionsInPage()) resizes.observe(section, { box: "border-box" });
     editing = { layer, listening, resizes, frames: new Map(), selected: null, unpinned: new Set(), checked: new WeakSet(), moves: new Map(), grab: null, step: 0 };
     html.append(layer);
     html.classList.add("malu-editing");
+    document.body.inert = true;
     getSelection().removeAllRanges();
   }
 
-  // The app keeps the order it saved, so a card still held when editing ends goes back to its place.
   function stopEditing() {
     if (!editing) return;
-    const held = editing.grab;
-    if (held) clearTimeout(held.timer);
-    if (held?.lifted) {
-      held.section.classList.remove("malu-lifted", "malu-binned");
-      held.section.style.translate = "";
-      root.insertBefore(held.section, held.home);
-      send({ t: "drag", phase: "end" });
-    }
+    letGo();
     for (const move of editing.moves.values()) move.cancel();
     cancelAnimationFrame(editing.step);
     editing.listening.abort();
@@ -1038,6 +1021,20 @@
     for (const element of editing.unpinned) element.classList.remove("malu-unpinned");
     editing = null;
     html.classList.remove("malu-editing");
+    document.body.inert = false;
+  }
+
+  // A card still held goes back to its place in the order the app keeps.
+  function letGo() {
+    const held = editing.grab;
+    if (!held) return;
+    editing.grab = null;
+    clearTimeout(held.timer);
+    if (!held.lifted) return;
+    held.section.classList.remove("malu-lifted", "malu-binned");
+    held.section.style.translate = "";
+    putInOrder();
+    send({ t: "drag", phase: "end" });
   }
 
   function bringIntoView(id) {
@@ -1075,7 +1072,7 @@
 
   function follow() {
     const boxes = [];
-    for (const section of root.querySelectorAll(":scope > [data-module]")) {
+    for (const section of sectionsInPage()) {
       let box = bounds(section);
       if (box && !editing.checked.has(section)) {
         editing.checked.add(section);
@@ -1155,11 +1152,8 @@
     return left === Infinity ? null : { left, top, right, bottom, width: right - left, height: bottom - top, fixed };
   }
 
-  // While editing, nothing on the page reacts to a finger or a key; a tap in a module chooses it. Links to the page's
-  // views are listed by name in the app's module actions, and the page follows one only from there.
+  // Links to the page's views are listed by name in the app's module actions, and an edited page follows one only from there.
   const LEADS = "a[href^='#'], [data-view-link]";
-  const ENDS = new Set(["pointerup", "mouseup", "touchend"]);
-  let leading = false;
 
   // Links hidden from view or from assistive technology are not offered.
   const shown = (element) => element.checkVisibility() && !element.closest("[aria-hidden='true']");
@@ -1187,28 +1181,7 @@
   function lead(message) {
     const section = editing && document.getElementById(`module-${message.id}`);
     const chosen = section && leadsOf(section)[message.index];
-    if (!chosen) return;
-    leading = true;
-    chosen.lead.click();
-    leading = false;
-  }
-
-  function stillWhileEdited(event) {
-    const target = event.target;
-    if (!editing || leading || !(target instanceof Element) || !document.body.contains(target)) return;
-    if (ENDS.has(event.type) && editing.grab) return;
-    event.stopImmediatePropagation();
-    if (event.type === "contextmenu") event.preventDefault();
-    if (event.type !== "click") return;
-    event.preventDefault();
-    const section = target.closest("[data-module]");
-    if (section && section.parentElement === root) chooseModule(section.id.replace(/^module-/, ""));
-  }
-
-  // Added before any script of the page runs, so that these come first.
-  for (const type of ["click", "dblclick", "auxclick", "contextmenu", "pointerdown", "pointerup", "mousedown", "mouseup",
-    "touchstart", "touchend", "keydown", "keyup", "input", "change"]) {
-    addEventListener(type, stillWhileEdited, { capture: true, passive: type === "touchstart" || type === "touchend" });
+    chosen?.lead.click();
   }
 
   const inset = (side) => parseFloat(getComputedStyle(html).getPropertyValue(`--malu-inset-${side}`)) || 0;
@@ -1231,7 +1204,7 @@
       return;
     }
     Object.assign(held, {
-      section, home: section.nextElementSibling, lifted: true, moved: false, bin: false, dirty: false, dx: 0, dy: 0,
+      section, lifted: true, moved: false, bin: false, dirty: false, dx: 0, dy: 0,
       offsetX: held.x - box.left, offsetY: held.y - box.top,
     });
     section.classList.add("malu-lifted");
@@ -1257,7 +1230,7 @@
 
   function cardAt(x, y, dragged) {
     const wide = root.clientWidth * 0.6;
-    for (const section of root.querySelectorAll(":scope > [data-module]:not([hidden])")) {
+    for (const section of sectionsInPage()) {
       if (section === dragged) continue;
       const box = section.getBoundingClientRect();
       if (!box.width || !box.height || x < box.left || x > box.right || y < box.top || y > box.bottom) continue;
@@ -1266,19 +1239,21 @@
     return null;
   }
 
-  function reorderCards(held, before) {
-    const others = Array.from(root.querySelectorAll(":scope > [data-module]:not([hidden])")).filter((section) => section !== held.section);
-    const from = new Map(others.map((section) => [section, section.getBoundingClientRect()]));
-    for (const section of others) editing.moves.get(section)?.cancel();
-    root.insertBefore(held.section, before);
-    for (const section of others) {
+  // While editing, the cards that a change moves glide to their new place, but for the one that is held.
+  function glideCards(change, held = null) {
+    if (!editing) return change();
+    const cards = sectionsInPage().filter((section) => section !== held);
+    const from = new Map(cards.map((section) => [section, section.getBoundingClientRect()]));
+    for (const section of cards) editing.moves.get(section)?.cancel();
+    change();
+    for (const section of sectionsInPage()) {
       const was = from.get(section);
+      if (!was) continue;
       const now = section.getBoundingClientRect();
       const dx = was.left - now.left;
       const dy = was.top - now.top;
       if (dx || dy) editing.moves.set(section, section.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: 200, easing: EASE }));
     }
-    held.moved = true;
   }
 
   // The card's box includes its own shift, which is taken out to find where the page lays it.
@@ -1287,7 +1262,10 @@
     const target = cardAt(held.x, held.y, section);
     if (target) {
       const before = target.after ? target.section.nextElementSibling : target.section;
-      if (before !== section && section.nextElementSibling !== before) reorderCards(held, before);
+      if (before !== section && section.nextElementSibling !== before) {
+        glideCards(() => root.insertBefore(section, before), section);
+        held.moved = true;
+      }
     }
     const box = section.getBoundingClientRect();
     held.dx += held.x - held.offsetX - box.left;
@@ -1327,13 +1305,13 @@
     section.classList.remove("malu-lifted", "malu-binned");
     section.style.translate = "";
     if (held.bin && !cancelled) {
-      section.hidden = true;
+      glideCards(() => (section.hidden = true), section);
       send({ t: "remove", id: held.id });
     } else {
       if (held.dx || held.dy) {
         editing.moves.set(section, section.animate([{ translate: `${held.dx}px ${held.dy}px` }, { translate: "0 0" }], { duration: 180, easing: EASE }));
       }
-      if (held.moved) send({ t: "order", ids: Array.from(root.querySelectorAll(":scope > [data-module]"), (each) => each.id.replace(/^module-/, "")) });
+      if (held.moved) send({ t: "order", ids: sectionsInPage().map((each) => each.id.replace(/^module-/, "")) });
     }
     send({ t: "drag", phase: "end" });
     followLater();
@@ -1347,10 +1325,14 @@
     const message = JSON.parse(event.data);
     if (message.t === "states") {
       apply(message);
-      if (performance.now() - revealedAt < SETTLING) settleTransitions();
+      answered();
+    } else if (message.t === "cards") {
+      arrange(message.cards);
+    } else if (message.t === "insets") {
+      document.getElementById("malu-insets").textContent = message.css;
+      html.classList.toggle("keyboard", message.keyboard);
     } else if (message.t === "result") settle(message);
     else if (message.t === "editing") edit(message);
-    else if (message.t === "scroll") scrollTo({ top: message.top, behavior: "instant" });
     else if (message.t === "close") closePopups();
     else if (message.t === "back") back();
     else if (message.t === "lead") lead(message);
@@ -1361,18 +1343,23 @@
     if (dispatchEvent(new Event("malu-back", { cancelable: true }))) location.replace("#");
   }
 
-  function reportError(error, source, line) {
+  // Whatever a script throws comes here through the browser, which knows the script and the line.
+  addEventListener("error", ({ error, message, filename, lineno }) => {
     const failure = failures.get(error);
     if (failure) send({ t: "problem", ...failure });
-    else send({ t: "error", source: source || "", line: line || 0, message: String(error && error.message ? error.message : error) });
-  }
-
-  addEventListener("error", (event) => reportError(event.error || event.message, event.filename, event.lineno));
+    else send({ t: "error", source: filename, line: lineno, message: String(error?.message ?? error ?? message) });
+  });
   addEventListener("unhandledrejection", (event) => reportError(event.reason));
 
+  // The IDs that scripts have read since ha.reads set out to note them.
+  let reading = null;
+
+  const isId = (id) => typeof id === "string" && ENTITY_ID.test(id);
+
   function checkId(id) {
-    if (typeof id !== "string" || !ENTITY_ID.test(id)) throw refused(new TypeError(`Not an entity ID: ${id}`), "entity_id", id);
+    if (!isId(id)) throw refused(new TypeError(`Not an entity ID: ${id}`), "entity_id", id);
     need(id);
+    reading?.add(id);
     return id;
   }
 
@@ -1386,12 +1373,27 @@
     entity(id) {
       return current(checkId(id)) ?? null;
     },
+    // Whether text is an entity's ID, and whether Home Assistant knows no such entity, other than one it has not told of yet.
+    valid(id) {
+      return isId(id);
+    },
+    missing(id) {
+      return !isId(id) || missing.has(checkId(id));
+    },
     active(state) {
       return isActive(state);
     },
-    // What a script writes is never bound, so text stays as it is.
-    literal(text) {
-      return String(text);
+    // Runs draw and gives the IDs of the entities it read, so that a script draws again once one of them changes.
+    reads(draw) {
+      const outer = reading;
+      const ids = new Set();
+      reading = ids;
+      try {
+        draw();
+      } finally {
+        reading = outer;
+      }
+      return ids;
     },
     // An address for src or href, if it leads to the web.
     address(text) {
@@ -1407,18 +1409,8 @@
         return Promise.reject(refused(new TypeError(`Not an action: ${action}`), "action", action));
       }
       // The prediction keeps a copy of its own, so that freezing it leaves the script's data alone.
-      const params = data && typeof data === "object" && !Array.isArray(data) ? JSON.parse(JSON.stringify(data)) : {};
-      const undo = predictAll((target && target.entity_id) || params.entity_id, action, params);
-      return call(action, data, target).then(
-        (response) => {
-          undo.settle();
-          return response;
-        },
-        (error) => {
-          undo.revert();
-          throw error;
-        },
-      );
+      const aimed = aim(isRecord(data) ? JSON.parse(JSON.stringify(data)) : {});
+      return run(action, aimed.data, target ?? aimed.target);
     },
     areas() {
       return read("areas").then((areas) => (Array.isArray(areas) ? areas : []));
@@ -1439,7 +1431,7 @@
     scene(id) {
       if (!checkId(id).startsWith("scene.")) return Promise.reject(refused(new TypeError(`Not a scene: ${id}`), "entity_id", id));
       return read("scene", { scene: id }, id)
-        .then((entities) => (entities && typeof entities === "object" && !Array.isArray(entities) ? entities : null));
+        .then((entities) => (isRecord(entities) ? entities : null));
     },
     on(ids, callback) {
       const list = (Array.isArray(ids) ? ids : [ids]).map((id) => (id === "*" ? id : checkId(id)));
@@ -1449,9 +1441,28 @@
       }
       return () => list.forEach((id) => listeners.get(id)?.delete(callback));
     },
-    // The haptic tick of a tap, for buttons that the page's own script handles.
+    // The name of the view the page starts with, null on a page without views.
+    startView,
+    // The favorites the user chose on the page, as entity IDs in their order, null until then. The app keeps them with the
+    // dashboard and its backups.
+    favorites() {
+      return favorites && [...favorites];
+    },
+    setFavorites(ids) {
+      favorites = ids.filter(isId);
+      send({ t: "favorites", ids: favorites });
+    },
+    // For buttons that the page's own script handles: the haptic tick of a tap, and the shake of an element whose action
+    // failed.
     haptic() {
       if (!editing) send({ t: "tap" });
+    },
+    refuse(element) {
+      refuse(element, "failed");
+    },
+    // Goes back as the app's back key does.
+    back() {
+      back();
     },
   });
 
@@ -1459,14 +1470,15 @@
   // whose first child with data-view names views other than the one shown stays out of the page until one of its views
   // is shown or the page is idle.
   const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  let authored = [];
   let view;
   let focus = null;
   const pending = (module) => module.fragment !== null;
   const shows = (module, name) => name === null || !module.views || module.views.includes(name);
 
+  const sectionsInPage = () => Array.from(root.querySelectorAll(":scope > [data-module]"));
+
   function parseModules() {
-    const sections = Array.from(root.children).filter((element) => element.hasAttribute("data-module"));
+    const sections = sectionsInPage();
     (initial.modules || []).forEach((source, index) => {
       const section = sections[index];
       if (!section) return;
@@ -1476,9 +1488,47 @@
       const tagged = Array.from(fragment.children).find((child) => child.hasAttribute("data-view"));
       modules.push({ section, source, fragment, views: tagged ? tagged.dataset.view.split(/\s+/) : null });
     });
-    const links = modules.flatMap((module) => Array.from(module.fragment.querySelectorAll("[data-view-link]")));
-    authored = [...new Set(links.map((link) => link.dataset.viewLink))];
     focus = modules[initial.focus] ?? null;
+  }
+
+  // The app tells the cards anew when it only moved, renamed or took away some, which needs no new page.
+  function arrange(cards) {
+    if (editing) letGo();
+    const gone = new Map(modules.splice(0).map((module) => [module.section.id, module]));
+    for (const [id, name] of cards) {
+      const module = gone.get(`module-${id}`);
+      if (!module) continue;
+      gone.delete(module.section.id);
+      module.section.dataset.module = name;
+      modules.push(module);
+    }
+    glideCards(() => {
+      for (const { section } of gone.values()) section.remove();
+      putInOrder();
+    });
+    showView();
+    send({ t: "view", away: away() });
+    reportScrolled();
+    lookLater();
+    dispatchEvent(new CustomEvent("malu-modules", { detail: { modules: [] } }));
+    if (!editing) return;
+    editing.layer.replaceChildren();
+    editing.frames.clear();
+    followLater();
+    // Until the cards lie still, each still measures where it came from.
+    Promise.allSettled(Array.from(editing.moves.values(), (move) => move.finished))
+      .then(() => editing?.selected && bringIntoView(editing.selected));
+  }
+
+  // Moves only what lies elsewhere, as a card that moves in the page loses what it is scrolled to and loads its frames anew.
+  function putInOrder() {
+    const sections = sectionsInPage();
+    modules.forEach(({ section }, index) => {
+      if (sections[index] === section) return;
+      root.insertBefore(section, sections[index]);
+      sections.splice(sections.indexOf(section), 1);
+      sections.splice(index, 0, section);
+    });
   }
 
   // Listeners of malu-modules find the new modules bound and hooked. Chromium takes no fragment as the context of an
@@ -1487,7 +1537,7 @@
     module.section.append(module.fragment);
     module.fragment = null;
     if (module.source.includes("{{")) bindTemplates(module.section);
-    for (const element of module.section.querySelectorAll(HOOKS)) hook(element);
+    hookChanges(observer.takeRecords());
     markView(module.section);
     if (module.section.querySelector(SHEETS)) lookLater();
   }
@@ -1520,22 +1570,28 @@
     }, { timeout: IDLE_WAIT });
   }
 
-  function viewNames() {
-    const names = new Set(authored);
-    for (const link of document.querySelectorAll("[data-view-link]")) names.add(link.dataset.viewLink);
-    return [...names];
+  // Links lead to the views, also those in cards still to come.
+  const viewLinks = () => [
+    ...modules.flatMap(({ fragment, section }) => Array.from((fragment ?? section).querySelectorAll("[data-view-link]"))),
+    ...document.querySelectorAll("[data-view-link]"),
+  ];
+
+  // The page starts with the view of the link to "#", else of the first link, wherever the cards lie.
+  function startView() {
+    const links = viewLinks();
+    return (links.find((link) => link.getAttribute("href") === "#") ?? links[0])?.dataset.viewLink ?? null;
   }
 
-  // #name picks the view, else the first view a link names.
+  // #name picks a view that a link or a card names, else the start shows.
   function viewInSight() {
-    const names = viewNames();
-    let named = location.hash.slice(1);
+    let name = location.hash.slice(1);
     try {
-      named = decodeURIComponent(named);
+      name = decodeURIComponent(name);
     } catch {
-      named = "";
+      name = "";
     }
-    return names.includes(named) ? named : names[0] ?? null;
+    const known = viewLinks().some((link) => link.dataset.viewLink === name) || modules.some((module) => module.views?.includes(name));
+    return name && known ? name : startView();
   }
 
   function markView(scope) {
@@ -1551,13 +1607,13 @@
 
   function showView() {
     const name = viewInSight();
+    html.classList.toggle("at-start", name === startView());
     if (name === view) return;
     const previous = view;
     view = name;
     closePopups();
     if (name === null) delete html.dataset.view;
     else html.dataset.view = name;
-    html.classList.toggle("at-start", name === null || name === viewNames()[0]);
     for (const module of modules) {
       const hide = focus ? module !== focus : !shows(module, name);
       if (module.section.hidden !== hide) module.section.hidden = hide;
@@ -1570,12 +1626,13 @@
     if (previous !== undefined) dispatchEvent(new CustomEvent("malu-view", { detail: { view: name, previous } }));
   }
 
-  const away = () => location.hash.length > 1;
+  const away = () => viewInSight() !== startView();
   addEventListener("hashchange", () => {
     send({ t: "view", away: away() });
     if (viewInSight() === view) return;
     if (editing || lessMotion.matches) showView();
-    else document.startViewTransition(showView);
+    // A tap that follows at once skips a transition, which then rejects ready although its view came all the same.
+    else document.startViewTransition(showView).ready.catch(() => {});
   });
 
   // The app keeps the first view as the picture for its next start only while it looks as a new load shows it, so the
@@ -1601,7 +1658,8 @@
     reportScrolled();
   }, { capture: true, passive: true });
 
-  const observer = new MutationObserver((records) => {
+  // Hooks what comes into the page or changes there, from a card as from a script.
+  function hookChanges(records) {
     for (const record of records) {
       if (record.type === "attributes") {
         if (record.attributeName === "data-entity") hookEntity(record.target);
@@ -1616,13 +1674,14 @@
     if (ownSettings !== null && touchesSettings(records)) reportSettings();
     // An open popup that leaves the page closes without a toggle event.
     if (popupsOpen) reportPopups();
-  });
+  }
+  const observer = new MutationObserver(hookChanges);
 
   // The editor's preview of a card names it in focus: the page shows the card alone, in its view as if the dashboard
   // went there, with the rest of the dashboard in the page for what the card draws on, such as icons.
   function openFocusView() {
     const shownIn = focus?.views?.[0];
-    if (shownIn && shownIn !== viewNames()[0] && location.hash.length <= 1) {
+    if (shownIn && shownIn !== startView() && location.hash.length <= 1) {
       history.replaceState(history.state, "", `#${encodeURIComponent(shownIn)}`);
     }
   }
@@ -1640,8 +1699,12 @@
       for (const id of parse(module.source)?.ids || []) need(id);
       for (const element of module.fragment.querySelectorAll("[data-entity]")) need(entityOf(element));
     }
+    // The page can take the app's messages now, and the app answers with what it holds, the states last.
+    send({ t: "hello", ids: needed.splice(0) });
   }
 
+  // The first look stands still. Whatever comes after it glides into place, also moments after the start, as a card that
+  // jumps in sight looks broken.
   function settleTransitions(again = true) {
     for (const animation of document.getAnimations()) {
       if (animation instanceof CSSTransition && (opening || animation.effect?.target !== root)) animation.finish();
@@ -1657,30 +1720,21 @@
     });
   }
 
-  function reveal() {
-    const pictures = picturesInSight();
-    if (!pictures.length) return appear();
-    let hidden = true;
-    const show = () => {
-      if (!hidden) return;
-      hidden = false;
-      appear();
-    };
-    let left = pictures.length;
-    const arrived = () => {
-      left -= 1;
-      if (!left) show();
-    };
-    for (const picture of pictures) {
-      picture.addEventListener("load", arrived, { once: true });
-      picture.addEventListener("error", arrived, { once: true });
-    }
-    setTimeout(show, PICTURE_WAIT);
+  let answered;
+  const answer = new Promise((resolve) => (answered = resolve));
+
+  // The page appears with the states the app holds and with the pictures in sight, or a moment later without those.
+  async function reveal() {
+    await answer;
+    const arrivals = picturesInSight().map((picture) => new Promise((resolve) => {
+      for (const type of ["load", "error"]) picture.addEventListener(type, resolve, { once: true });
+    }));
+    await Promise.race([Promise.all(arrivals), new Promise((resolve) => setTimeout(resolve, PICTURE_WAIT))]);
+    appear();
   }
 
   function appear() {
     html.classList.add("malu-ready");
-    revealedAt = performance.now();
     settleTransitions();
     ownSettings = hasOwnSettings();
     send({ t: "ready", away: away(), settings: ownSettings });

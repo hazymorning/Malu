@@ -1,9 +1,7 @@
 package io.github.hazymorning.malu.data
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import java.io.File
 
@@ -44,22 +42,6 @@ data class DashboardLook(
     val dark: Boolean = false,
 )
 
-class SettingsStore(file: File, scope: CoroutineScope) {
-    private val json = JsonFile(file, Settings.serializer())
-    private val saves = Coalesced(scope)
-    private val state = MutableStateFlow(Settings())
-
-    val settings: StateFlow<Settings> = state.asStateFlow()
-
-    fun load() {
-        state.value = json.read() ?: Settings()
-    }
-
-    @Synchronized
-    fun update(transform: (Settings) -> Settings) {
-        val next = transform(state.value)
-        if (next == state.value) return
-        state.value = next
-        saves.launch { json.writeLatest { state.value } }
-    }
+class SettingsStore(file: File, scope: CoroutineScope) : Stored<Settings>(file, Settings.serializer(), Settings(), scope) {
+    val settings: StateFlow<Settings> get() = value
 }

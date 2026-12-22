@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -27,6 +26,7 @@ import io.github.hazymorning.malu.ui.GroupedPage
 import io.github.hazymorning.malu.ui.OptionRow
 import io.github.hazymorning.malu.ui.RowIconButton
 import io.github.hazymorning.malu.ui.SettingsGroup
+import io.github.hazymorning.malu.ui.open
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.theme.Cabin
 import io.github.hazymorning.malu.ui.theme.Icons
@@ -112,7 +112,7 @@ fun FontsScreen(graph: AppGraph, onBack: () -> Unit) {
                 }
             }
             for ((family, faces) in families) {
-                band {
+                band(family) {
                     OptionRow(
                         title = family,
                         titleFont = rememberFamily(graph, faces.firstOrNull { it.weight == 400 && !it.italic } ?: faces.first()),
@@ -131,11 +131,11 @@ fun FontsScreen(graph: AppGraph, onBack: () -> Unit) {
                     title = stringResource(R.string.fonts_add),
                     state = stringResource(R.string.fonts_formats),
                     glyph = Icons.Add,
-                    onClick = { pick.launch(FONT_TYPES) },
+                    onClick = { pick.open(FONT_TYPES, toaster, resources) },
                 )
             }
             for (font in fonts) {
-                band { FontRow(graph, font) { delete(font) } }
+                band(font.id) { FontRow(graph, font) { delete(font) } }
             }
         }
     }
@@ -147,7 +147,7 @@ private fun FontRow(graph: AppGraph, font: FontFile, onDelete: () -> Unit) {
         R.string.fonts_weight_100, R.string.fonts_weight_200, R.string.fonts_weight_300, R.string.fonts_weight_400, R.string.fonts_weight_500,
         R.string.fonts_weight_600, R.string.fonts_weight_700, R.string.fonts_weight_800, R.string.fonts_weight_900,
     )
-    val weight = stringResource(weights[((font.weight + 50) / 100 - 1).coerceIn(0, weights.lastIndex)])
+    val weight = stringResource(if (font.variable) R.string.fonts_weight_any else weights[((font.weight + 50) / 100 - 1).coerceIn(0, weights.lastIndex)])
     val italic = stringResource(R.string.fonts_italic)
     val style = listOfNotNull(weight, italic.takeIf { font.italic }, font.format.uppercase()).joinToString("\u00A0· ")
     BandRow(
@@ -160,19 +160,16 @@ private fun FontRow(graph: AppGraph, font: FontFile, onDelete: () -> Unit) {
 }
 
 @Composable
-private fun rememberFamily(graph: AppGraph, font: FontFile): FontFamily? = key(font.id) {
-    produceState<FontFamily?>(null) {
-        if (font.format != "ttf" && font.format != "otf") return@produceState
-        value = withContext(Dispatchers.IO) {
-            try {
-                FontFamily(Typeface(android.graphics.Typeface.createFromFile(graph.fonts.file(font))))
-            } catch (e: RuntimeException) {
-                // A file the system cannot make a typeface of shows its name in the app's font.
-                null
-            }
+private fun rememberFamily(graph: AppGraph, font: FontFile): FontFamily? = produceState<FontFamily?>(null, font.id) {
+    value = if (font.format != "ttf" && font.format != "otf") null else withContext(Dispatchers.IO) {
+        try {
+            FontFamily(Typeface(android.graphics.Typeface.createFromFile(graph.fonts.file(font))))
+        } catch (e: RuntimeException) {
+            // A file the system cannot make a typeface of shows its name in the app's font.
+            null
         }
-    }.value
-}
+    }
+}.value
 
 private val FONT_TYPES = arrayOf(
     "font/*", "application/x-font-ttf", "application/x-font-otf", "application/font-sfnt", "application/vnd.ms-opentype",

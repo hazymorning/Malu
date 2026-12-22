@@ -10,10 +10,10 @@ import androidx.compose.ui.unit.sp
  * same room everywhere; `./gradlew designCheck` rejects a number outside this module.
  */
 object Spacing {
-    /** Page margin at the sides of a centred page without bands, such as the welcome and the start. */
+    /** Around a message that has the whole screen to itself. */
     val screen = 24.dp
 
-    /** Side margin of bands, the save bar and toasts. */
+    /** Side margin of bands, toasts, and the wide button of a bar. */
     val edge = 16.dp
 
     /** Inside every surface at the sides; also inside fields and wide buttons. */
@@ -27,6 +27,7 @@ object Spacing {
 
     /** Between sections, with or without a title; also from a page's header to its first group. */
     val section = 32.dp
+
     /** Above a list whose every band brings the gap of a group, as one to reorder does: the rest of a section's gap. */
     val listTop = section - between
 
@@ -84,6 +85,15 @@ object Spacing {
     /** Between the screen's edge and what floats above the page, such as the settings button or a note. */
     val float = 12.dp
 
+    /** From the status bar to what floats over a page without covering its bar. */
+    val belowBar = aroundBar + Sizes.bar + aroundBar
+
+    /** The room the dashboard keeps for the bars of edit mode: a wide button and the space around it. */
+    val editRoom = row + Sizes.button + row
+
+    /** The room the dashboard keeps at its bottom for the floating settings button and the space around it. */
+    val settingsRoom = float + Sizes.touch + float
+
     /** Before the line numbers of the code editor. */
     val gutter = 8.dp
 
@@ -93,11 +103,11 @@ object Spacing {
     /** Above the first line of code. */
     val codeTop = 12.dp
 
-    /** After the end of the longest line of code. */
-    val codeEnd = 16.dp
-
     /** Below the last line of code, so that it can be scrolled clear of what covers the end of the editor. */
     val codeBottom = 48.dp
+
+    /** After the end of the longest line of code. */
+    val codeEnd = 16.dp
 }
 
 /** The sizes things have, by what they are. */
@@ -164,15 +174,6 @@ object Sizes {
 
     /** The height of the Malu mark that ends the settings: wide enough for its door knob, which the logo asks 48 dp for. */
     val signOff = 32.dp
-
-    /** Room the dashboard keeps at its top for the bar of edit mode, below the status bar. */
-    val editRoom = 84.dp
-
-    /** Room the dashboard keeps at its bottom for the add bar of edit mode, above the navigation bar. */
-    val addRoom = 88.dp
-
-    /** Room the dashboard keeps at its bottom for the floating settings button and the space around it. */
-    val settingsRoom = 72.dp
 }
 
 object Radius {

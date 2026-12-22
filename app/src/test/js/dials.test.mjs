@@ -77,6 +77,24 @@ test("a heater's dial moves its target with each key at once, sends it once the 
   assert.deepEqual(page.errors(), []);
 });
 
+test("a dial moves only from its first picture on, a heater's ring and a robot's alike", async (t) => {
+  const page = await board(t, [INFO], { states: {
+    "climate.bath": bath(21), "vacuum.rover": entity("vacuum.rover", "docked", { friendly_name: "Rover", supported_features: 8212, battery_level: 80 }),
+  } });
+  for (const [id, holds] of [["climate.bath", "data-dial"], ["vacuum.rover", "data-vacuum"]]) {
+    page.window.sessionStorage.setItem("malu.info", JSON.stringify({ from: "home", ids: [id] }));
+    page.window.location.hash = "#info";
+    const dial = () => page.$(`.info-body .dial[${holds}="${id}"]`);
+    while (!dial()) await page.tick(1);
+    assert.ok(!dial().classList.contains("placed"), `${id} stands still as it comes`);
+    await page.tick(48);
+    assert.ok(dial().classList.contains("placed"), id);
+    page.window.location.hash = "#home";
+    await page.tick(40);
+  }
+  assert.deepEqual(page.errors(), []);
+});
+
 test("a finger turns a heater's knob around the ring and the target goes as it lets go; the keyboard's keys step it", async (t) => {
   const page = await board(t, [INFO], { states: { "climate.bath": bath(21) } });
   await showInfo(page, ["climate.bath"]);
@@ -90,12 +108,14 @@ test("a finger turns a heater's knob around the ring and the target goes as it l
   };
   const face = () => dial.querySelector(".dial-value .number").textContent;
   const sent = () => calls(page).map(([, data]) => data.temperature);
+  assert.equal(dial.querySelector(".dial-knob").style.rotate, "101.25deg", "the grip stands where 21 is on the ring");
 
   page.finger("pointerdown", grip, ...at(21));
   page.finger("pointermove", grip, ...at(19));
   page.finger("pointermove", grip, ...at(15));
   await page.tick(20);
   assert.equal(face(), "15", "the face shows large where the knob is");
+  assert.equal(dial.querySelector(".dial-knob").style.rotate, "0deg", "and the grip goes along");
   assert.ok(dial.classList.contains("turning"));
   assert.equal(grip.getAttribute("aria-valuenow"), "15");
   assert.deepEqual(sent(), [], "a heater hears nothing while the finger turns");
@@ -135,6 +155,39 @@ test("a finger turns a heater's knob around the ring and the target goes as it l
   await page.tick(720);
   assert.deepEqual(sent().at(-1), 7, "home is the lowest");
   assert.equal(key("Tab"), true, "other keys are left alone");
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a heater that keeps the room between two temperatures says both, and each has a scale that sends the two together", async (t) => {
+  const air = (low, high, more = {}) => bath(null, { target_temp_low: low, target_temp_high: high, hvac_modes: ["off", "heat", "heat_cool"], max_temp: 27, ...more });
+  const ranged = (low, high, more) => ({ ...air(low, high, more), state: "heat_cool" });
+  const page = await board(t, [INFO, `<p data-show="climate.bath thermostat" data-view="info"></p>`], { states: { "climate.bath": ranged(20, 24) } });
+  await showInfo(page, ["climate.bath"]);
+  assert.equal(page.$(".dial-note").textContent, "Target 20° to 24°");
+  assert.equal(page.$("[data-show='climate.bath thermostat']").textContent, "20° · Target 20° to 24° · Heating");
+  assert.equal(page.$(".dial-value .number").textContent, "20", "over the temperature of the room");
+  const scale = (end) => page.$(`.info-body [data-kind="${end}"]`);
+  const told = (end) => scale(end).closest(".block").querySelector(".section-head").textContent;
+  assert.deepEqual([told("lowest"), told("highest")], ["Heat to20°", "Cool to24°"]);
+  for (const ticks of page.document.querySelectorAll(".dimmer-ticks")) {
+    ticks.getBoundingClientRect = () => ({ left: 50, top: 0, width: 302.5, height: 40, right: 352.5, bottom: 40 });
+  }
+  const set = async (end, value) => {
+    const at = along((value - 7) / 20);
+    page.finger("pointerdown", scale(end).querySelector(".dimmer-scale"), at);
+    page.finger("pointerup", scale(end).querySelector(".dimmer-scale"), at);
+    await page.tick(20);
+    return calls(page).at(-1);
+  };
+  assert.deepEqual(await set("lowest", 21.5), ["climate.set_temperature", { target_temp_low: 21.5, target_temp_high: 24 }, "climate.bath"]);
+  assert.equal(page.$(".dial-note").textContent, "Target 21.5° to 24°", "it shows at once");
+  assert.deepEqual((await set("highest", 26))[1], { target_temp_low: 21.5, target_temp_high: 26 });
+  assert.deepEqual((await set("highest", 19))[1], { target_temp_low: 19, target_temp_high: 19 }, "one that passes the other takes it along");
+
+  page.push({ changed: { "climate.bath": bath(21) } });
+  await page.tick(7000, 100);
+  assert.equal(scale("lowest"), null, "with one target again, its ring is all it needs");
+  assert.equal(page.$(".dial-note").textContent, "Target 21°");
   assert.deepEqual(page.errors(), []);
 });
 

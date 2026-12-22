@@ -4,8 +4,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -87,7 +85,7 @@ class HaAuth(client: Lazy<OkHttpClient>) {
     }
 
     private fun errorOf(body: String): String? = try {
-        ((HaJson.parseToJsonElement(body) as? JsonObject)?.get("error") as? JsonPrimitive)?.contentOrNull
+        (HaJson.parseToJsonElement(body) as? JsonObject)?.text("error")
     } catch (e: SerializationException) {
         null
     }

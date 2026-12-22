@@ -4,6 +4,31 @@ import { dashboard, light, native, plain, settle } from "./page.mjs";
 
 const refuse = (page, id, code, error) => native(page, { t: "result", id, ok: false, code, error });
 
+test("an action aimed at another entity than its element's switches that one, however the parameters name it", async () => {
+  const card = (id, params) => `<button id="${id}" data-entity="light.kitchen" data-action="light.toggle" data-params='${params}'>Hall</button>`;
+  const page = await dashboard(
+    [card("data", `{"entity_id": "light.hall"}`), card("target", `{"target": {"entity_id": "light.hall"}, "transition": 2}`),
+      card("gone", `{"target": {"entity_id": "light.porch"}}`), `<i id="hall" data-entity="light.hall"></i>`],
+    { states: { "light.kitchen": light("on", 255), "light.hall": light("off", 0), "light.porch": light("unavailable") } },
+  );
+  const shown = () => [page.$("#data").dataset.state, page.$("#hall").dataset.state];
+  page.$("#data").click();
+  assert.deepEqual(shown(), ["on", "on"], "the hall goes on and the kitchen stays as it is");
+  page.$("#target").click();
+  assert.deepEqual(shown(), ["on", "off"]);
+  page.window.ha.call("light.turn_on", { target: { entity_id: "light.hall" } });
+  assert.deepEqual(shown(), ["on", "on"], "a script may name it in the data as well");
+  assert.deepEqual(page.calls().map(({ data, target }) => [data, target]), [
+    [{ entity_id: "light.hall" }, null], [{ transition: 2 }, { entity_id: "light.hall" }], [{}, { entity_id: "light.hall" }],
+  ]);
+
+  page.$("#gone").click();
+  assert.deepEqual(page.problems().map(({ code, detail }) => [code, detail]), [["unavailable", "light.porch"]]);
+  page.window.ha.call("notify.chat", { message: "Hello", target: ["Sam"] });
+  assert.deepEqual(page.calls().at(-1).data, { message: "Hello", target: ["Sam"] }, "a target that is no entity's is data");
+  assert.equal(page.calls().at(-1).target, null);
+});
+
 test("a tap calls the action for data-entity with data-params", async () => {
   const page = await dashboard(
     [`<button id="toggle" data-entity="light.kitchen" data-action="light.toggle" data-params='{"transition": 2}'>Toggle</button>`],
@@ -283,6 +308,20 @@ test("entities handed to scripts are frozen, and follow each new and each expect
   assert.deepEqual(heard.at(-1), ["on", "on"]);
 });
 
+test("a script learns which entities a drawing of its own reads", async () => {
+  const page = await dashboard([`<p>Home</p>`], { states: { "light.kitchen": light("on", 100) } });
+  const { ha } = page.window;
+  const read = ha.reads(() => {
+    ha.state("light.kitchen");
+    ha.attr("sensor.hall", "unit_of_measurement");
+    ha.entity("light.kitchen");
+  });
+  assert.deepEqual([...read], ["light.kitchen", "sensor.hall"]);
+  assert.throws(() => ha.reads(() => { throw new Error("broken"); }), /broken/);
+  ha.state("light.late");
+  assert.deepEqual([...read], ["light.kitchen", "sensor.hall"], "what it reads otherwise does not count");
+});
+
 test("a page reads the areas, a past and a scene's settings through the app, which checks what it is asked", async () => {
   const scene = { entity_id: "scene.evening", state: "2026-01-01T18:00:00+00:00", attributes: { id: "1700" } };
   const page = await dashboard([`<p>Home</p>`], { states: { "scene.evening": scene } });
@@ -322,6 +361,33 @@ test("a page reads the areas, a past and a scene's settings through the app, whi
   const failed = page.window.ha.areas();
   native(page, { t: "result", id: reads().at(-1).id, ok: false, code: "not_connected", error: "not connected" });
   await assert.rejects(failed, (error) => error.code === "not_connected");
+});
+
+test("a script refuses as an action does, for as long, and goes back as the app's back key does", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = await dashboard([`<a href="#home" data-view-link="home">Home</a><a href="#hall" data-view-link="hall">Hall</a>
+    <button id="key" data-entity="light.gone" data-action="light.toggle">Gone</button>`], { missing: ["light.gone"], hidden: true });
+  const key = page.$("#key");
+  key.click();
+  assert.equal(key.dataset.error, "entity");
+  t.mock.timers.tick(2000);
+  page.window.ha.refuse(key);
+  t.mock.timers.tick(2000);
+  assert.equal(key.dataset.error, "failed", "the time of the first does not end the second");
+  t.mock.timers.tick(600);
+  assert.equal(key.dataset.error, undefined);
+
+  let taken = 0;
+  page.window.addEventListener("malu-back", (event) => {
+    taken += 1;
+    if (taken === 1) event.preventDefault();
+  });
+  page.window.location.hash = "#hall";
+  page.window.ha.back();
+  assert.equal(page.window.location.hash, "#hall", "a view that takes it stays");
+  page.window.ha.back();
+  assert.equal(page.window.location.hash, "");
+  assert.deepEqual([page.window.ha.valid("light.kitchen"), page.window.ha.valid("Kitchen"), page.window.ha.valid(null)], [true, false, false]);
 });
 
 test("a button of the page's own script ticks under the finger like an action, except while the dashboard is edited", async () => {

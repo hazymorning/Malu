@@ -1,5 +1,3 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -16,9 +14,11 @@ android {
         // Differs from the namespace on purpose, so that the app installs as an update over existing installs.
         applicationId = "io.github.hazymorning.zuhause"
         minSdk = 29
+        // From 37 on, Android 17 lets the app into the home's own network only with a permission it does not ask for yet.
         targetSdk = 36
-        versionCode = 204
         versionName = "0.2.3"
+        // It follows the name, 2003 for 0.2.3, as Android takes only a higher number for an update.
+        versionCode = versionName!!.split('.').fold(0) { code, part -> code * 1_000 + part.toInt() }
     }
 
     buildTypes {
@@ -43,17 +43,16 @@ android {
         generateLocaleConfig = true
     }
 
-    bundle {
-        language {
-            enableSplit = false
-        }
-    }
-
     lint {
         abortOnError = true
         warningsAsErrors = true
         error += setOf("MissingTranslation", "ExtraTranslation", "HardcodedText", "SetTextI18n", "ComposeHardcodedText")
-        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
+        // New versions come when they are wanted, and the app never ships as a bundle.
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi", "AppBundleLocaleChanges")
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 
     packaging {
@@ -61,11 +60,7 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
-    }
-}
+kotlin.compilerOptions.allWarningsAsErrors = true
 
 tasks.register<Exec>("jsTest") {
     description = "Runs the page tests in Node (jsdom and Chromium)."
@@ -101,6 +96,9 @@ dependencies {
     lintChecks(project(":lint-rules"))
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.compose.ui.test)
+    debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.okhttp.tls)

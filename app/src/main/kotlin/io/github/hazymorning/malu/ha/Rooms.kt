@@ -67,4 +67,5 @@ data class Rooms(
     }
 }
 
-private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+/** The field [key] as text; null where it is missing, empty or not a single value. */
+internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

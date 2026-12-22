@@ -46,6 +46,7 @@
     <string name="login_failed_message">Try again.</string>
 
     <string name="setup_failed">Home\u00A0Assistant isn’t answering</string>
+    <string name="setup_away">Not on your home network</string>
     <string name="setup_skip">Start empty</string>
 
     <string name="dashboard_description" translatable="false">Dashboard</string>
@@ -59,6 +60,8 @@
     <string name="webview_missing_action">Open in Play Store</string>
     <string name="webview_old_title">WebView is out of date</string>
     <string name="webview_old_message">The dashboard needs Android System WebView 117 or newer.</string>
+    <string name="page_stopping_title">The dashboard keeps stopping</string>
+    <string name="page_stopping_message">A card or a script holds it up. Change it or turn it off.</string>
     <string name="dashboard_empty_title">No cards yet</string>
     <string name="dashboard_empty_action">Add a card</string>
 
@@ -96,6 +99,7 @@
     <string name="fonts_delete">Delete %1$s</string>
     <string name="fonts_use" tools:ignore="TypographyDashes">In styles: font-family: \"%1$s\" or var(--malu-font)</string>
     <string name="fonts_italic">Italic</string>
+    <string name="fonts_weight_any">All weights</string>
     <string name="fonts_weight_100">Thin</string>
     <string name="fonts_weight_200">Extra light</string>
     <string name="fonts_weight_300">Light</string>
@@ -109,7 +113,7 @@
     <string name="choice_light">Light</string>
     <string name="choice_dark">Dark</string>
     <string name="settings_backup">Backup</string>
-    <string name="backup_what">Cards, styles, scripts and fonts in one file, without your sign-in.</string>
+    <string name="backup_what">Cards, styles, scripts, fonts and favorites in one file, without your sign-in.</string>
     <string name="settings_server">Home Assistant</string>
 
     <string name="template_copy">Copy AI template</string>
@@ -136,7 +140,8 @@
     <string name="save_failed">Saving isn’t possible right now. Free up some storage.</string>
     <string name="share_failed">Sharing didn’t work.</string>
     <string name="import_file">Import file</string>
-    <string name="import_unknown">Malu can’t import this file.</string>
+    <string name="import_unknown">Malu can’t import this file. If it comes from a newer version of Malu, update the app first.</string>
+    <string name="no_file_picker">This phone has no app to choose files with.</string>
     <string name="import_too_large">This file is too large for Malu.</string>
     <string name="import_single">%2$s “%1$s” added</string>
     <string name="import_replaced">Everything replaced</string>
@@ -331,6 +336,12 @@
     <string name="style_own">Your style</string>
     <string name="style_own_hint">Your own rules. They come after the Malu style and win over it. App updates never change this stylesheet. For example, a white page:</string>
     <string name="script_part_core">Malu script · Core</string>
+    <string name="script_part_touch">Malu script · Touch</string>
+    <string name="script_part_details">Malu script · More info</string>
+    <string name="script_part_charts">Malu script · Charts</string>
+    <string name="script_part_dials">Malu script · Dials</string>
+    <string name="script_part_lists">Malu script · Lists</string>
+    <string name="script_part_players">Malu script · Players</string>
     <string name="script_part_views">Malu script · Views</string>
     <string name="script_part_music">Malu script · Music</string>
     <string name="block_part_current">Kept current by the app</string>

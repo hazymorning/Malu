@@ -1,9 +1,9 @@
 package io.github.hazymorning.malu.web
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -16,9 +16,8 @@ import android.webkit.WebView
 import androidx.annotation.RequiresApi
 
 /** Touches, keys, keyboard edits and the actions of services such as TalkBack all count as the user's input. */
-internal class PageView(context: Context) : WebView(context) {
-    // elapsedRealtime goes on in deep sleep, so a touch from before the screen went off is old once it is on again.
-    val input = InputGate(SystemClock::elapsedRealtime)
+@SuppressLint("ViewConstructor")
+internal class PageView(context: Context, private val input: InputGate) : WebView(context) {
     private var own: AccessibilityNodeProvider? = null
     private var counting: AccessibilityNodeProvider? = null
 

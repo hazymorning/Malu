@@ -18,19 +18,22 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import java.math.MathContext
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 /** What the app and its pages read from Home Assistant beyond the states they follow; none of it changes the home. */
 object HomeReads {
+    private const val MOST_ENTITIES = 100
     private const val MOST_HOURS = 168
-    private const val MOST_ENTITIES = 20
     private const val MOST_ATTRIBUTE_HOURS = 48
-    private const val MOST_ATTRIBUTE_ENTITIES = 4
 
-    /** Up to this span a page gets every state; beyond it, numbers come as the means that Home Assistant keeps. */
-    private const val RAW_HOURS = 24
+    /** Up to this span a page gets every state; beyond it, numbers come from the statistics that Home Assistant keeps. */
+    private const val RAW_HOURS = 6
     private const val FIVE_MINUTE_HOURS = 72
+
+    /** How many entities' states are unpacked at a time: the day of one that reports every second takes 40 MB. */
+    private const val AT_ONCE = 4
     private const val HISTORY_TIMEOUT = 60_000L
 
     /** The most states a page receives for one entity; a longer past comes thinned, so that a chart keeps its shape. */
@@ -48,8 +51,7 @@ object HomeReads {
         } catch (e: HaError) {
             null
         } ?: return null
-        fun text(key: String) = (config[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-        return Config(text("location_name"), text("internal_url"), text("external_url"))
+        return Config(config.text("location_name"), config.text("internal_url"), config.text("external_url"))
     }
 
     suspend fun areas(connection: HaConnection): JsonElement? =
@@ -68,20 +70,18 @@ object HomeReads {
     }
 
     /** The past of [ids] over the last [hours]: their states, or one [attribute] such as `hvac_action` in their place. */
-    suspend fun history(connection: HaConnection, ids: List<String>, hours: Int, attribute: String? = null): JsonElement? {
+    suspend fun history(connection: HaConnection, ids: List<String>, hours: Int, attribute: String? = null): JsonObject {
+        if (ids.size > MOST_ENTITIES) throw HaError("invalid_format", "The past of more than $MOST_ENTITIES entities")
+        val span = hours.coerceIn(1, if (attribute == null) MOST_HOURS else MOST_ATTRIBUTE_HOURS)
         val end = Instant.now()
-        if (attribute != null) {
-            val start = end.minus(hours.coerceIn(1, MOST_ATTRIBUTE_HOURS).toLong(), ChronoUnit.HOURS)
-            val answer = states(connection, ids.take(MOST_ATTRIBUTE_ENTITIES), start, end, attributes = true)
-            return withContext(Dispatchers.Default) { thin(pastOf(attribute, answer)) }
-        }
-        val span = hours.coerceIn(1, MOST_HOURS)
         val start = end.minus(span.toLong(), ChronoUnit.HOURS)
-        val wanted = ids.take(MOST_ENTITIES)
-        val means = if (span <= RAW_HOURS) emptyMap() else statesOf(statistics(connection, wanted, start, end, span))
-        val rest = wanted.filter { it !in means }
-        val raw = if (rest.isEmpty()) null else states(connection, rest, start, end, attributes = false) as? JsonObject
-        return withContext(Dispatchers.Default) { thin(JsonObject(raw.orEmpty() + means)) }
+        val past = HashMap<String, JsonElement>()
+        if (attribute == null && span > RAW_HOURS) past += statesOf(statistics(connection, ids, start, end, span))
+        for (some in ids.filter { it !in past }.chunked(AT_ONCE)) {
+            val states = states(connection, some, start, end, attributes = attribute != null) as? JsonObject ?: continue
+            past += withContext(Dispatchers.Default) { thin(if (attribute == null) states else pastOf(attribute, states)) }
+        }
+        return JsonObject(past)
     }
 
     private suspend fun states(connection: HaConnection, ids: List<String>, start: Instant, end: Instant, attributes: Boolean) =
@@ -107,59 +107,59 @@ object HomeReads {
                 put("end_time", end.toString())
                 putJsonArray("statistic_ids") { ids.forEach { add(it) } }
                 put("period", if (span <= FIVE_MINUTE_HOURS) "5minute" else "hour")
-                putJsonArray("types") { add("mean"); add("state") }
+                putJsonArray("types") { add("mean"); add("min"); add("max"); add("state") }
             },
             HISTORY_TIMEOUT,
         ) as? JsonObject
 
     /**
-     * The statistics of each entity as states, one for each period: its mean, or for a meter its reading. An entity
-     * without numbers has no statistics and is left out.
+     * The statistics of each entity as states: the mean of each period, or a meter's reading, and among them the lowest
+     * and the highest reading of all, which a mean would swallow. An entity without numbers has no statistics and is
+     * left out.
      */
     fun statesOf(statistics: JsonObject?): Map<String, JsonArray> = statistics.orEmpty().mapNotNull { (id, rows) ->
-        val states = (rows as? JsonArray).orEmpty().mapNotNull { row ->
-            val period = row as? JsonObject ?: return@mapNotNull null
-            val value = (period["mean"] as? JsonPrimitive)?.doubleOrNull ?: (period["state"] as? JsonPrimitive)?.doubleOrNull
-            val start = (period["start"] as? JsonPrimitive)?.doubleOrNull
-            if (value == null || start == null) return@mapNotNull null
+        val periods = (rows as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        // What the periods say in a field, each with the time a share of the way through it.
+        fun readings(field: String, share: Double) = periods.mapNotNull { period ->
+            val (start, end, value) = listOf("start", "end", field).map { (period[it] as? JsonPrimitive)?.doubleOrNull }
+            if (start == null || end == null || value == null) null else start + (end - start) * share to value
+        }
+        val means = readings("mean", 0.0).ifEmpty { readings("state", 0.0) }.ifEmpty { return@mapNotNull null }
+        val lowest = readings("min", 0.5).minByOrNull { it.second }
+        val highest = readings("max", 0.5).maxByOrNull { it.second }
+        val states = (means + listOfNotNull(lowest, highest)).sortedBy { it.first }.map { (at, value) ->
             buildJsonObject {
-                put("s", value)
-                put("lu", start / 1000)
+                // The mean of a reading that never changed comes as 15.600000000000001.
+                put("s", value.toBigDecimal(MathContext(12)).toDouble())
+                put("lu", at / 1000)
             }
         }
-        if (states.isEmpty()) null else id to JsonArray(states)
+        id to JsonArray(states)
     }.toMap()
 
     /** Each entity's past of [attribute] as if it were the state, one entry for each time it changed. */
-    fun pastOf(attribute: String, answer: JsonElement?): JsonElement? {
-        val past = answer as? JsonObject ?: return answer
-        return JsonObject(
-            past.mapValues { (_, states) ->
-                if (states !is JsonArray) return@mapValues states
-                var last: String? = null
-                JsonArray(
-                    states.mapNotNull { item ->
-                        val state = item as? JsonObject ?: return@mapNotNull null
-                        val value = (state["a"] as? JsonObject)?.get(attribute)?.let(::said)
-                            ?: if (word(state) == UNAVAILABLE) UNAVAILABLE else UNKNOWN
-                        if (value == last) return@mapNotNull null
-                        last = value
-                        buildJsonObject {
-                            put("s", value)
-                            (state["lu"] ?: state["lc"])?.let { put("lu", it) }
-                        }
-                    },
-                )
-            },
-        )
-    }
+    fun pastOf(attribute: String, past: JsonObject): JsonObject = JsonObject(
+        past.mapValues { (_, states) ->
+            if (states !is JsonArray) return@mapValues states
+            var last: String? = null
+            JsonArray(
+                states.mapNotNull { item ->
+                    val state = item as? JsonObject ?: return@mapNotNull null
+                    val value = (state["a"] as? JsonObject)?.get(attribute)?.let(::said)
+                        ?: if (word(state) == UNAVAILABLE) UNAVAILABLE else UNKNOWN
+                    if (value == last) return@mapNotNull null
+                    last = value
+                    buildJsonObject {
+                        put("s", value)
+                        (state["lu"] ?: state["lc"])?.let { put("lu", it) }
+                    }
+                },
+            )
+        },
+    )
 
-    fun thin(answer: JsonElement?): JsonElement? {
-        val past = answer as? JsonObject ?: return answer
-        return JsonObject(
-            past.mapValues { (_, states) -> if (states is JsonArray && states.size > MOST_POINTS) thinned(states) else states },
-        )
-    }
+    fun thin(past: JsonObject): JsonObject =
+        JsonObject(past.mapValues { (_, states) -> if (states is JsonArray && states.size > MOST_POINTS) thinned(states) else states })
 
     private fun thinned(states: JsonArray): JsonArray {
         val last = states.lastIndex

@@ -178,12 +178,12 @@ private fun WelcomeContent(
             .imePadding()
             .verticalScroll(rememberScrollState())
             .systemBarsPadding()
-            .padding(horizontal = Spacing.screen)
+            .padding(horizontal = Spacing.edge)
             .padding(top = Spacing.top, bottom = Spacing.section),
         verticalArrangement = Arrangement.spacedBy(Spacing.section),
     ) {
-        BrandMark(Sizes.mark)
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
+        Box(Modifier.padding(horizontal = Spacing.inset)) { BrandMark(Sizes.mark) }
+        Column(Modifier.padding(horizontal = Spacing.inset), verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
             Text(
                 stringResource(R.string.welcome_title),
                 style = MaterialTheme.typography.displaySmall,

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dashboard } from "./page.mjs";
+import { dashboard, insetsCss } from "./page.mjs";
 
 const kitchen = { "light.kitchen": { entity_id: "light.kitchen", state: "on", attributes: { brightness: 100 } } };
 const modules = [
@@ -80,6 +80,16 @@ test("a view opens inside a view transition, with its modules in and bound when 
   assert.equal((await board.told("view")).at(-1).away, true);
 });
 
+test("whoever taps on before a view has opened gets the next one, and nothing counts as an error", async () => {
+  const board = await dashboard([...modules, `<section data-view="music">Music</section>`], { states: kitchen });
+  await board.page.evaluate(() => {
+    location.hash = "lights";
+    location.hash = "music";
+  });
+  await board.page.waitForFunction(() => document.documentElement.dataset.view === "music" && !document.getAnimations().length);
+  assert.deepEqual(await board.told("error"), []);
+});
+
 test("with reduced motion, a view opens without a transition", async () => {
   const board = await dashboard(modules, { states: kitchen, script: listen, reducedMotion: "reduce" });
   await board.page.evaluate(() => (location.hash = "#lights"));
@@ -107,4 +117,61 @@ test("the app hears whether a row in sight is scrolled from its start, which a n
   await board.page.evaluate(() => (location.hash = "#home"));
   assert.deepEqual(await told(5), [true, false, true, false, true], "and counts again where it was as its view shows");
   assert.equal(await board.page.evaluate(() => document.getElementById("row").scrollLeft), 120);
+});
+
+// Notes for each frame that shows the page how far the card is lit and how far the page is scrolled.
+function watchFrames() {
+  window.shown = [];
+  const look = () => {
+    requestAnimationFrame(look);
+    if (!document.documentElement.classList.contains("malu-ready")) return;
+    window.shown.push([Number(getComputedStyle(document.getElementById("card")).opacity), Math.round(scrollY)]);
+  };
+  requestAnimationFrame(look);
+}
+
+const desk = (value) => ({ "light.desk": { entity_id: "light.desk", state: value, attributes: {}, last_changed: "2026-01-01T00:00:00Z" } });
+const lit = "#card { height: 1500px; opacity: 0.2; transition: opacity 10s; } #card[data-active] { opacity: 1; }";
+
+test("the first frame that shows the page has the states the app answered with, and what comes later glides into place", async () => {
+  const board = await dashboard([`<div id="card" data-entity="light.desk">Desk</div>`], {
+    states: desk("off"), answer: { changed: desk("on") }, answersAfter: 100, styles: lit, script: watchFrames,
+  });
+  await board.frames(5);
+  const opacities = await board.page.evaluate(() => window.shown.map(([opacity]) => opacity));
+  assert.ok(opacities.length >= 5);
+  assert.deepEqual([...new Set(opacities)], [1], "no frame shows the card unlit, or on its way");
+
+  await board.native({ t: "states", changed: desk("off") });
+  await board.frames(2);
+  const gliding = await board.page.evaluate(() => window.shown.at(-1)[0]);
+  assert.ok(gliding > 0.5 && gliding < 1, `the card jumped to ${gliding}`);
+});
+
+test("a page that is loaded anew shows where it was scrolled to from its first frame on", async () => {
+  const board = await dashboard([`<div id="card">Desk</div>`], { styles: lit, script: watchFrames });
+  await board.page.evaluate(() => scrollTo({ top: 420, behavior: "instant" }));
+  await board.frames(2);
+  await board.reload();
+  await board.frames(5);
+  assert.deepEqual([...new Set(await board.page.evaluate(() => window.shown.map(([, top]) => top)))], [420]);
+});
+
+test("the page takes over the window's insets as the app tells them, and whether the keyboard is up", async () => {
+  const board = await dashboard([`<div id="card">Desk</div>`]);
+  const top = () => board.page.evaluate(() => [parseFloat(getComputedStyle(document.body).paddingTop), document.documentElement.className]);
+  assert.deepEqual(await top(), [0, "at-start malu-ready"]);
+  await board.native({ t: "insets", css: insetsCss({ top: 48 }), keyboard: true });
+  assert.deepEqual(await top(), [48, "at-start malu-ready keyboard"]);
+  await board.native({ t: "insets", css: insetsCss({ top: 0 }), keyboard: false });
+  assert.deepEqual(await top(), [0, "at-start malu-ready"]);
+});
+
+test("an error in what a script does with a state, or later on, reaches the app with its script and line", async () => {
+  const part = `// 1\nha.on("light.kitchen", () => {\n  nowhere();\n});\n(async () => {\n  await null;\n  neither();\n})();`;
+  const board = await dashboard([`<p>Desk</p>`], { parts: [part] });
+  await board.native({ t: "states", changed: kitchen });
+  const told = (await board.told("error")).map(({ source, line, message }) => [source, line, message.split(" ")[0]]);
+  const script = "https://malu.localhost/_malu/script/0.js";
+  assert.deepEqual(told, [[script, 7, "neither"], [script, 3, "nowhere"]]);
 });

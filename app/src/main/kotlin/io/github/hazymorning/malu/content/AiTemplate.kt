@@ -59,7 +59,7 @@ object AiTemplate {
             kept.joinToString("\n")
         }
         val families = fonts.groupBy { it.family }.entries.joinToString(", ") { (family, faces) ->
-            plain(family, MAX_NAME) + faces.joinToString(", ", " (", ")") { if (it.italic) "${it.weight} italic" else "${it.weight}" }
+            plain(family, MAX_NAME) + faces.joinToString(", ", " (", ")") { (if (it.variable) "1-1000" else "${it.weight}") + if (it.italic) " italic" else "" }
         }.ifEmpty { context.getString(R.string.template_no_fonts) }
         return fill(rules, entities, actions, families)
     }

@@ -3,7 +3,9 @@ package io.github.hazymorning.malu.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.Resources
 import android.net.Uri
+import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -78,15 +81,17 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hintText
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.design.Elevation
 import io.github.hazymorning.malu.design.Sizes
@@ -156,15 +161,43 @@ fun SaveBar(dirty: Boolean, onSave: () -> Unit, modifier: Modifier = Modifier, l
     }
 }
 
+/** A question over the screen. What it says scrolls, so that large letters never push its end out of sight. */
 @Composable
-fun DiscardDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
+fun Question(
+    title: String,
+    yes: String,
+    onYes: () -> Unit,
+    onNo: () -> Unit,
+    no: String = stringResource(R.string.action_cancel),
+    or: Pair<String, () -> Unit>? = null,
+    answered: Boolean = true,
+    busy: Boolean = false,
+    says: @Composable ColumnScope.() -> Unit,
+) {
     AlertDialog(
-        onDismissRequest = onKeep,
-        title = { Text(stringResource(R.string.discard_title)) },
-        text = { Text(stringResource(R.string.discard_message)) },
-        confirmButton = { QuietButton(stringResource(R.string.action_discard), onDiscard) },
-        dismissButton = { QuietButton(stringResource(R.string.action_keep_editing), onKeep) },
+        onDismissRequest = { if (!busy) onNo() },
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
+        title = { Text(title) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(Spacing.paragraph), content = says) },
+        confirmButton = { QuietButton(yes, onYes, Modifier.testTag("yes"), enabled = answered, busy = busy) },
+        dismissButton = {
+            QuietButton(no, onNo, enabled = !busy)
+            if (or != null) QuietButton(or.first, or.second)
+        },
     )
+}
+
+@Composable
+fun DiscardQuestion(onDiscard: () -> Unit, onKeep: () -> Unit) {
+    Question(
+        title = stringResource(R.string.discard_title),
+        yes = stringResource(R.string.action_discard),
+        no = stringResource(R.string.action_keep_editing),
+        onYes = onDiscard,
+        onNo = onKeep,
+    ) {
+        Text(stringResource(R.string.discard_message))
+    }
 }
 
 @Composable
@@ -224,7 +257,7 @@ fun Field(
         TextField(
             state = state,
             modifier = fieldModifier.fillMaxWidth().semantics {
-                contentDescription = label
+                hintText = label
                 if (error != null) error(error)
             },
             enabled = enabled,
@@ -255,6 +288,27 @@ fun Field(
     }
 }
 
+/** A round surface to tap, for what is no button of a form: a symbol, a suggestion, a way on. */
+@Composable
+fun Pill(
+    onClick: () -> Unit,
+    color: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    elevation: Dp = Elevation.none,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = color,
+        contentColor = contentColor,
+        shadowElevation = elevation,
+        modifier = modifier.heightIn(min = Sizes.touch).widthIn(min = Sizes.touch).semantics { role = Role.Button },
+        content = content,
+    )
+}
+
 @Composable
 fun FloatingNote(
     text: String,
@@ -268,13 +322,13 @@ fun FloatingNote(
         shape = CircleShape,
         color = palette.raised,
         contentColor = contentColor,
-        shadowElevation = if (palette.isDark) Elevation.none else Elevation.float,
+        shadowElevation = palette.lifted(Elevation.float),
         modifier = modifier.heightIn(min = Sizes.touch),
     ) {
         Row(
             Modifier
                 .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-                .padding(horizontal = Spacing.textButton, vertical = Spacing.reach),
+                .padding(horizontal = Spacing.inset, vertical = Spacing.reach),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.inline),
         ) {
@@ -309,15 +363,11 @@ fun StateMessage(
 ) {
     val palette = MaluTheme.palette
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val room = if (constraints.hasBoundedHeight) {
-            Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
-        } else {
-            Modifier.heightIn(min = minHeight)
-        }
         Column(
             Modifier
                 .fillMaxWidth()
-                .then(room)
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
                 .padding(Spacing.screen),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -455,14 +505,10 @@ private fun Toast(data: SnackbarData, onHold: (Boolean) -> Unit) {
                 shape = MaterialTheme.shapes.medium,
                 color = palette.toast,
                 contentColor = palette.onToast,
-                shadowElevation = if (palette.isDark) Elevation.none else Elevation.toast,
+                shadowElevation = palette.lifted(Elevation.toast),
                 modifier = Modifier
                     .widthIn(max = Sizes.toast)
-                    .fillMaxWidth()
-                    .semantics {
-                        liveRegion = LiveRegionMode.Polite
-                        customActions = listOf(CustomAccessibilityAction(dismiss) { data.dismiss(); true })
-                    },
+                    .fillMaxWidth(),
             ) {
                 val action = data.visuals.actionLabel
                 Row(
@@ -474,7 +520,10 @@ private fun Toast(data: SnackbarData, onHold: (Boolean) -> Unit) {
                     Text(
                         data.visuals.message,
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f).padding(vertical = Spacing.row),
+                        modifier = Modifier.weight(1f).padding(vertical = Spacing.row).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            customActions = listOf(CustomAccessibilityAction(dismiss) { data.dismiss(); true })
+                        },
                     )
                     if (action != null) {
                         Spacer(Modifier.size(Spacing.trail))
@@ -495,7 +544,7 @@ private fun Toast(data: SnackbarData, onHold: (Boolean) -> Unit) {
 }
 
 @Composable
-fun NameDialog(
+fun NameQuestion(
     title: String,
     confirm: String,
     initial: String,
@@ -503,24 +552,16 @@ fun NameDialog(
     onDismiss: () -> Unit,
 ) {
     val name = rememberTextFieldState(initial)
-    val valid = name.text.isNotBlank()
     val done = { if (name.text.isNotBlank()) onConfirm(name.text.toString().trim()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.semantics { testTagsAsResourceId = true },
-        title = { Text(title) },
-        text = {
-            Field(
-                state = name,
-                label = stringResource(R.string.block_name),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                onKeyboardAction = { done() },
-                fieldModifier = Modifier.testTag("block-name"),
-            )
-        },
-        confirmButton = { QuietButton(confirm, done, enabled = valid, modifier = Modifier.testTag("confirm-name")) },
-        dismissButton = { QuietButton(stringResource(R.string.action_cancel), onDismiss) },
-    )
+    Question(title = title, yes = confirm, onYes = done, onNo = onDismiss, answered = name.text.isNotBlank()) {
+        Field(
+            state = name,
+            label = stringResource(R.string.block_name),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            onKeyboardAction = { done() },
+            fieldModifier = Modifier.testTag("block-name"),
+        )
+    }
 }
 
 /** Runs [work] and tells whether it went through; a cancellation is passed on. */
@@ -531,6 +572,13 @@ suspend fun succeeds(work: suspend () -> Unit): Boolean = try {
     throw e
 } catch (e: Exception) {
     false
+}
+
+/** Opens the system's file picker with [input], or says that this phone has none. */
+fun <T> ActivityResultLauncher<T>.open(input: T, toaster: Toaster, resources: Resources) = try {
+    launch(input)
+} catch (e: ActivityNotFoundException) {
+    toaster.say(resources.getString(R.string.no_file_picker))
 }
 
 /** Opens [uri] in the app that takes it, such as the browser; false when there is none. */

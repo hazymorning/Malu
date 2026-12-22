@@ -29,13 +29,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
@@ -43,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -57,13 +52,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,22 +72,24 @@ import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.design.Spacing
-import io.github.hazymorning.malu.ui.DiscardDialog
-import io.github.hazymorning.malu.ui.NameDialog
+import io.github.hazymorning.malu.ui.DiscardQuestion
+import io.github.hazymorning.malu.ui.NameQuestion
 import io.github.hazymorning.malu.ui.PageFrame
+import io.github.hazymorning.malu.ui.PageTrouble
+import io.github.hazymorning.malu.ui.Pill
 import io.github.hazymorning.malu.ui.SaveBar
 import io.github.hazymorning.malu.ui.StateMessage
 import io.github.hazymorning.malu.ui.Toasts
-import io.github.hazymorning.malu.ui.rememberPageHost
-import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.dashboard.fromPage
 import io.github.hazymorning.malu.ui.dashboard.rememberProblemText
+import io.github.hazymorning.malu.ui.rememberPageHost
+import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.settings.copyToClipboard
 import io.github.hazymorning.malu.ui.settings.singular
 import io.github.hazymorning.malu.ui.theme.CodeStyle
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
-import io.github.hazymorning.malu.web.EntityRefs
+import io.github.hazymorning.malu.ui.theme.Motion
 import io.github.hazymorning.malu.web.PageBuilder
 import io.github.hazymorning.malu.web.PageFonts
 import io.github.hazymorning.malu.web.PageHost
@@ -131,8 +129,8 @@ private fun Editor(graph: AppGraph, initial: Block, onBack: () -> Unit) {
     val context = LocalContext.current
     val toaster = rememberToaster()
     fun draft() = graph.drafts.get(id) ?: initial.content
-    val state = rememberSaveable(saver = keepingSelection(::draft)) { TextFieldState(draft(), TextRange.Zero) }
-    val text = state.text.toString()
+    val field = rememberSaveable(saver = keepingSelection { CodeField(context, draft(), it) }) { CodeField(context, draft(), TextRange.Zero) }
+    val text = field.code
     val catalog by graph.catalog.catalog.collectAsStateWithLifecycle()
     val library by graph.library.library.collectAsStateWithLifecycle()
     val name = library[id]?.name ?: initial.name
@@ -146,36 +144,23 @@ private fun Editor(graph: AppGraph, initial: Block, onBack: () -> Unit) {
     var problemsOpen by rememberSaveable { mutableStateOf(false) }
     var checked by remember { mutableStateOf(Checked("", emptyList())) }
     val runtime = remember { mutableStateListOf<Diagnostic>() }
-    val focus = remember { FocusRequester() }
-    val scroll = rememberScrollState()
 
-    // The drafts hold every change, and when the app stops also the text as typed, which may not be composed yet: a
-    // recreated activity or a new process takes the text from there.
+    // The drafts hold every change, and when the app stops also the code as typed, which may not be composed yet: a
+    // recreated activity or a new process takes the code from there.
     fun keepDraft() {
-        val now = state.text.toString()
+        val now = field.code
         if (now != saved) graph.drafts.put(id, now) else graph.drafts.remove(id)
     }
     LaunchedEffect(text, saved) { keepDraft() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keepDraft() }
-    DisposableEffect(Unit) {
-        onDispose { graph.following.closeDraft(DRAFT) }
-    }
     LaunchedEffect(text, catalog) {
         delay(LINT_DELAY)
-        val (found, refs) = withContext(Dispatchers.Default) {
-            Lint.check(kind, text, catalog) to when (kind) {
-                BlockKind.MODULE -> EntityRefs.inModule(text, catalog)
-                BlockKind.SCRIPT -> EntityRefs.inScript(text, catalog)
-                BlockKind.STYLE -> emptySet()
-            }
-        }
-        checked = Checked(text, found)
-        graph.following.draft(DRAFT, refs)
+        checked = Checked(text, withContext(Dispatchers.Default) { Lint.check(kind, text, catalog) })
     }
     LaunchedEffect(Unit) { graph.catalog.refreshIfOlderThan(CATALOG_AGE) }
 
     val problems = checked.problems + runtime
-    val selection = state.selection
+    val selection = field.selected
     val offered = produceState(Offered("", emptyList()), text, selection, catalog) {
         val suggestions = if (selection.collapsed) {
             withContext(Dispatchers.Default) { Completion.suggest(kind, text, selection.start, catalog) }
@@ -219,10 +204,10 @@ private fun Editor(graph: AppGraph, initial: Block, onBack: () -> Unit) {
             ) {
                 Icon(Icons.Copy, contentDescription = stringResource(R.string.editor_copy))
             }
-            IconButton(onClick = state.undoState::undo, enabled = state.undoState.canUndo) {
+            IconButton(onClick = field::undo, enabled = field.canUndo) {
                 Icon(Icons.Undo, contentDescription = stringResource(R.string.editor_undo))
             }
-            IconButton(onClick = state.undoState::redo, enabled = state.undoState.canRedo) {
+            IconButton(onClick = field::redo, enabled = field.canRedo) {
                 Icon(Icons.Redo, contentDescription = stringResource(R.string.editor_redo))
             }
             IconToggleButton(checked = showPreview, onCheckedChange = { showPreview = it }) {
@@ -239,15 +224,7 @@ private fun Editor(graph: AppGraph, initial: Block, onBack: () -> Unit) {
             val previewHeight = maxHeight * PREVIEW_SHARE
             val code: @Composable (Modifier) -> Unit = { modifier ->
                 Surface(modifier, shape = MaterialTheme.shapes.large, color = palette.surface, shadowElevation = palette.cardElevation) {
-                    CodeEditor(
-                        state = state,
-                        kind = kind,
-                        checked = checked,
-                        scroll = scroll,
-                        focusRequester = focus,
-                        placeholder = stringResource(kind.placeholder),
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    CodeEditor(field, kind, checked, placeholder = stringResource(kind.placeholder), Modifier.fillMaxSize())
                 }
             }
             val preview: @Composable (Modifier) -> Unit = { modifier ->
@@ -266,8 +243,8 @@ private fun Editor(graph: AppGraph, initial: Block, onBack: () -> Unit) {
                 Column(Modifier.fillMaxSize().padding(horizontal = Spacing.edge)) {
                     AnimatedVisibility(
                         visible = showPreview && !typing,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
+                        enter = fadeIn(Motion.enter()) + expandVertically(Motion.enter()),
+                        exit = fadeOut(Motion.exit()) + shrinkVertically(Motion.exit()),
                     ) {
                         Column {
                             preview(Modifier.fillMaxWidth().height(previewHeight))
@@ -285,28 +262,23 @@ private fun Editor(graph: AppGraph, initial: Block, onBack: () -> Unit) {
             text = text,
             open = problemsOpen,
             onToggle = { problemsOpen = !problemsOpen },
-            onPick = { problem ->
-                problem.rangeIn(state.text)?.let { range ->
-                    state.edit { this.selection = range }
-                    focus.requestFocus()
-                }
-            },
+            onPick = { problem -> problem.rangeIn(field.code)?.let(field::select) },
             describe = { describe(resources, it) },
         )
         SuggestionBar(
             suggestions = offered.suggestions,
             symbols = Completion.symbols(kind),
-            onSuggestion = { if (state.text.contentEquals(offered.text)) state.complete(it) },
-            onSymbol = state::type,
+            onSuggestion = { if (field.code == offered.text) field.replace(it.start, it.end, it.insert) },
+            onSymbol = field::type,
         )
-        SaveBar(dirty, { graph.library.setContent(id, state.text.toString()) }, Modifier.navigationBarsPadding())
+        SaveBar(dirty, { graph.library.setContent(id, field.code) }, Modifier.navigationBarsPadding())
     }
 
     if (confirmDiscard) {
-        DiscardDialog(
+        DiscardQuestion(
             onDiscard = {
                 confirmDiscard = false
-                state.setTextAndPlaceCursorAtEnd(saved)
+                field.replace(0, field.code.length, saved)
                 graph.drafts.remove(id)
                 onBack()
             },
@@ -315,7 +287,7 @@ private fun Editor(graph: AppGraph, initial: Block, onBack: () -> Unit) {
     }
 
     if (renaming) {
-        NameDialog(
+        NameQuestion(
             title = stringResource(R.string.block_rename),
             confirm = stringResource(R.string.action_rename),
             initial = name,
@@ -329,7 +301,7 @@ private fun Editor(graph: AppGraph, initial: Block, onBack: () -> Unit) {
 }
 
 @Composable
-private fun rememberPreviewHost(graph: AppGraph, id: String, onProblem: (Diagnostic) -> Unit): PageHost? {
+private fun rememberPreviewHost(graph: AppGraph, id: String, onProblem: (Diagnostic) -> Unit): PageHost {
     val report by rememberUpdatedState(onProblem)
     val describe = rememberProblemText()
     val listener = remember {
@@ -357,14 +329,13 @@ internal fun previewDiagnostic(problem: PageProblem, id: String, describe: (Page
 }
 
 @Composable
-private fun Preview(graph: AppGraph, host: PageHost?, draft: Block, modifier: Modifier) {
+private fun Preview(graph: AppGraph, host: PageHost, draft: Block, modifier: Modifier) {
     val palette = MaluTheme.palette
     val language = LocalConfiguration.current.locales[0].toLanguageTag()
     val fonts by graph.fonts.fonts.collectAsStateWithLifecycle()
     val font = graph.settings.settings.collectAsStateWithLifecycle().value.dashboardFont
-    LaunchedEffect(host, draft, language, fonts, font) {
+    LaunchedEffect(draft, language, fonts, font) {
         delay(PREVIEW_DELAY)
-        if (host == null) return@LaunchedEffect
         val library = graph.library.library.value
         val snapshot = graph.entities.snapshot.value
         val page = withContext(Dispatchers.Default) {
@@ -373,16 +344,9 @@ private fun Preview(graph: AppGraph, host: PageHost?, draft: Block, modifier: Mo
         host.show(page)
     }
     val description = stringResource(R.string.editor_preview)
+    val trouble = host.trouble.collectAsStateWithLifecycle().value
     Surface(modifier, shape = MaterialTheme.shapes.large, color = palette.canvas, shadowElevation = palette.cardElevation) {
-        if (host == null) {
-            StateMessage(
-                title = stringResource(R.string.webview_missing_title),
-                message = stringResource(R.string.webview_missing_message),
-                icon = Icons.Warning,
-            )
-        } else {
-            PageFrame(host, Modifier.fillMaxSize().semantics { contentDescription = description })
-        }
+        if (trouble != null) PageTrouble(host, trouble) else PageFrame(host, Modifier.fillMaxSize().semantics { contentDescription = description })
     }
 }
 
@@ -404,7 +368,7 @@ private fun ProblemBar(
             shape = MaterialTheme.shapes.medium,
             color = if (errors > 0) palette.dangerSoft else palette.sunken,
             contentColor = if (errors > 0) palette.onDangerSoft else palette.ink,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
         ) {
             Row(
                 Modifier.padding(horizontal = Spacing.inset, vertical = Spacing.row),
@@ -468,13 +432,7 @@ private fun SuggestionBar(
     ) {
         if (suggestions.isNotEmpty()) {
             suggestions.forEach { suggestion ->
-                Surface(
-                    onClick = { onSuggestion(suggestion) },
-                    shape = CircleShape,
-                    color = palette.accentSoft,
-                    contentColor = palette.onAccentSoft,
-                    modifier = Modifier.heightIn(min = Sizes.touch),
-                ) {
+                Pill({ onSuggestion(suggestion) }, color = palette.accentSoft, contentColor = palette.onAccentSoft) {
                     Column(
                         Modifier.padding(horizontal = Spacing.textButton, vertical = Spacing.line),
                         verticalArrangement = Arrangement.Center,
@@ -488,12 +446,7 @@ private fun SuggestionBar(
             }
         } else {
             symbols.forEach { symbol ->
-                Surface(
-                    onClick = { onSymbol(symbol) },
-                    shape = CircleShape,
-                    color = palette.sunken,
-                    modifier = Modifier.heightIn(min = Sizes.touch).widthIn(min = Sizes.touch),
-                ) {
+                Pill({ onSymbol(symbol) }, color = palette.sunken, contentColor = palette.ink) {
                     Box(Modifier.padding(horizontal = Spacing.textButton, vertical = Spacing.line), contentAlignment = Alignment.Center) {
                         Text(symbol.text, style = CodeStyle)
                     }
@@ -515,24 +468,15 @@ internal fun Diagnostic.rangeIn(text: CharSequence): TextRange? {
     return TextRange(start, text.indexOf('\n', start).let { if (it < 0) text.length else it })
 }
 
-internal fun TextFieldState.type(symbol: Symbol) = edit {
-    val at = selection.min
-    replace(at, selection.max, symbol.text)
-    selection = TextRange(at + symbol.before.length)
-}
-
-private fun TextFieldState.complete(suggestion: Suggestion) = edit {
-    replace(suggestion.start, suggestion.end, suggestion.insert)
-    selection = TextRange(suggestion.start + suggestion.insert.length)
-}
+internal fun CodeField.type(symbol: Symbol) = replace(selected.min, selected.max, symbol.text, caret = selected.min + symbol.before.length)
 
 /** The suggestions for [text] as it was when they were made. */
 private class Offered(val text: String, val suggestions: List<Suggestion>)
 
-/** Keeps only the selection across a recreation: the text comes back from the drafts, which hold any size. */
-private fun keepingSelection(text: () -> String) = Saver<TextFieldState, IntArray>(
-    save = { intArrayOf(it.selection.start, it.selection.end) },
-    restore = { saved -> text().let { TextFieldState(it, TextRange(saved[0], saved[1]).coerceTo(it)) } },
+/** Keeps only the selection across a recreation: the code comes back from the drafts, which hold any size. */
+private fun keepingSelection(field: (TextRange) -> CodeField) = Saver<CodeField, IntArray>(
+    save = { intArrayOf(it.selected.start, it.selected.end) },
+    restore = { (start, end) -> field(TextRange(start, end)) },
 )
 
 private fun describe(resources: Resources, problem: Diagnostic): String {
@@ -564,8 +508,6 @@ private fun describe(resources: Resources, problem: Diagnostic): String {
     }
 }
 
-private fun TextRange.coerceTo(text: String) = TextRange(start.coerceIn(0, text.length), end.coerceIn(0, text.length))
-
 private val BlockKind.placeholder: Int
     get() = when (this) {
         BlockKind.STYLE -> R.string.editor_placeholder_style
@@ -573,7 +515,6 @@ private val BlockKind.placeholder: Int
         BlockKind.SCRIPT -> R.string.editor_placeholder_script
     }
 
-private const val DRAFT = "editor"
 private const val LINT_DELAY = 250L
 private const val PREVIEW_DELAY = 450L
 private val CATALOG_AGE = 1.minutes

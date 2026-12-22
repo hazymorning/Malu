@@ -41,6 +41,7 @@ class HomeAssistantTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val light = "light.bed_light"
     private val heatPump = "climate.heatpump"
+    private val thermometer = "sensor.outside_temperature"
 
     @Before
     fun needsHomeAssistant() {
@@ -76,8 +77,7 @@ class HomeAssistantTest {
         val (connection, store) = connect()
         // Home Assistant refuses a whole subscription for one malformed ID.
         connection.follow(setOf(light, "sensor.does_not_exist", "sensor.malformed_"))
-        val initial = withTimeout(10_000) { store.snapshot.first { it.live && light in it.entities } }
-        assertEquals(setOf("sensor.does_not_exist"), initial.missing)
+        val initial = withTimeout(10_000) { store.snapshot.first { light in it.entities && it.missing == setOf("sensor.does_not_exist") } }
 
         val next = if (initial.entities.getValue(light).state == "on") "off" else "on"
         service("light", "turn_$next", light)
@@ -145,7 +145,7 @@ class HomeAssistantTest {
         val past = withTimeout(30_000) {
             var states = emptyList<String>()
             while (next !in states) {
-                val history = HomeReads.history(connection, listOf(light), hours = 1) as JsonObject
+                val history = HomeReads.history(connection, listOf(light), hours = 1)
                 states = (history[light] as? JsonArray).orEmpty().map { it.jsonObject.getValue("s").jsonPrimitive.content }
                 if (next !in states) delay(500)
             }
@@ -153,7 +153,10 @@ class HomeAssistantTest {
         }
         assertTrue(next in past)
 
-        val heating = HomeReads.history(connection, listOf(heatPump), hours = 1, attribute = "hvac_action") as JsonObject
+        val day = HomeReads.history(connection, listOf(light, thermometer), hours = 24)
+        assertEquals("a day comes with statistics or without", setOf(light, thermometer), day.keys)
+
+        val heating = HomeReads.history(connection, listOf(heatPump), hours = 1, attribute = "hvac_action")
         assertEquals("heating", (heating[heatPump] as JsonArray).last().jsonObject.getValue("s").jsonPrimitive.content)
 
         postJson("/api/config/scene/config/malu_reads", buildJsonObject {

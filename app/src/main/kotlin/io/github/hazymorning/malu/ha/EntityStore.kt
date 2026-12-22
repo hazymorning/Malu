@@ -37,10 +37,10 @@ class EntityStore {
     private val state = MutableStateFlow(EntitySnapshot())
     val snapshot: StateFlow<EntitySnapshot> = state.asStateFlow()
 
-    /** Whether Home Assistant runs; while it starts, its integrations may still add entities it lacks. */
-    private var settled = true
+    /** Whether Home Assistant said that it runs; while it starts, its integrations may still add entities it lacks. */
+    private var settled = false
 
-    /** Followed IDs that a starting Home Assistant did not know yet; they keep their last values until it runs. */
+    /** Followed IDs that Home Assistant did not know yet; they keep their last values until it runs. */
     private var pending: Set<String> = emptySet()
 
     @Synchronized
@@ -73,11 +73,11 @@ class EntityStore {
         )
     }
 
-    /** Whether Home Assistant runs; once it does, what it still lacks is missing. */
+    /** Home Assistant runs, so what it still lacks is missing. */
     @Synchronized
-    fun settle(running: Boolean) {
-        settled = running
-        if (!running || pending.isEmpty()) return
+    fun settle() {
+        settled = true
+        if (pending.isEmpty()) return
         val gone = pending
         pending = emptySet()
         state.update { it.copy(entities = it.entities - gone, missing = it.missing + gone) }
@@ -112,6 +112,7 @@ class EntityStore {
 
     @Synchronized
     fun offline() {
+        settled = false
         state.update { it.copy(live = false) }
     }
 

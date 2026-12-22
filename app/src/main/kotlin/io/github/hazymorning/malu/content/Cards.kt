@@ -1,6 +1,7 @@
 package io.github.hazymorning.malu.content
 
 import android.content.Context
+import androidx.annotation.StringRes
 import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.ha.EntityState
 import kotlinx.serialization.json.JsonArray
@@ -17,17 +18,11 @@ object Cards {
     class Texts(val string: (Int) -> String) {
         constructor(context: Context) : this(context::getString)
 
-        val volume: String get() = string(R.string.example_volume)
+        operator fun invoke(@StringRes text: Int): String = string(text)
     }
 
     /** With [where] the tile is a favorite that names the place it comes from; its more-info view also shows [info]. */
-    fun tile(
-        entity: EntityState,
-        name: String,
-        wide: Boolean = false,
-        where: String? = null,
-        info: List<EntityState> = emptyList(),
-    ): String {
+    fun tile(entity: EntityState, name: String, where: String? = null, info: List<EntityState> = emptyList()): String {
         val id = entity.entityId
         val action = actionOf(entity)
         val dims = entity.domain == "light" && entity.dims()
@@ -39,78 +34,70 @@ object Cards {
             add("data-entity" to id)
             if (action != null) add("data-action" to action) else add("data-info" to ids(info).ifEmpty { null })
             if (dims) add("data-drag" to "light")
+            // A thermostat is in its mode all season; its tile stands out while it does something about it.
+            if ("hvac_action" in entity.attributes) add("data-match" to AT_WORK)
             // A list with open items stands out.
             if (entity.domain == "todo") {
                 add("data-count" to "$id>0")
                 add("data-mark" to null)
             }
         }
-        return html(
+        return built(
             tag = "button",
-            classes = listOfNotNull("tile", "wide".takeIf { wide }, tintOf(entity)),
+            classes = listOfNotNull("tile", "wide".takeIf { entity.domain in WORDY }, tintOf(entity)).joinToString(" "),
             attributes = attributes,
-            fill = FILL.takeIf { dims },
-            icon = iconOf(entity),
-            iconAttributes = if (entity.domain == "weather") attr("data-weather", id) else "",
+            icon = (if (dims) FILL else "") + icon(iconOf(entity), attributes = if (entity.domain == "weather") attr("data-weather", id) else ""),
             name = name,
             status = statusOf(entity),
         )
     }
 
-    fun volume(entity: EntityState, label: String): String = html(
+    fun volume(entity: EntityState, label: String): String = built(
         tag = "div",
-        classes = listOf("tile", "meter", "media"),
+        classes = "tile meter media",
         attributes = listOf(
             "data-entity" to entity.entityId, "data-drag" to "volume", "role" to "slider", "aria-label" to label, "data-info" to null,
         ),
-        fill = VOLUME_FILL,
-        icon = "volume",
+        icon = VOLUME_FILL + icon("volume"),
         name = label,
         status = show(entity.entityId, "volume"),
     )
 
     /** A tile that has [player] play from its Bluetooth [source], marked while it does. */
-    fun source(player: EntityState, source: String, status: String): String = html(
+    fun source(player: EntityState, source: String, status: String): String = built(
         tag = "button",
-        classes = listOf("tile", "media"),
+        classes = "tile media",
         attributes = listOf(
             "data-entity" to player.entityId,
             "data-action" to "media_player.select_source",
             "data-params" to json("source" to source),
             "data-match" to json("attribute" to "source", "value" to source),
         ),
-        icon = "bluetooth",
+        icon = icon("bluetooth"),
         name = source,
         status = escape(status),
     )
 
-    /** A row of scenes; with [view], it shows only there. */
-    fun scenes(scenes: List<Pair<EntityState, String>>, view: String? = null): String =
-        scenes.joinToString("\n", "<div class=\"scenes\" data-scenes${view?.let { attr("data-in", it) }.orEmpty()}>\n", "\n</div>") { (scene, name) ->
-            "  <button class=\"scene\"${attr("data-entity", scene.entityId)} data-action=\"scene.turn_on\">" +
-                "<span class=\"dot\"${attr("data-tone", tone(scene.entityId).toString())}></span><span class=\"label\">${escape(name)}</span></button>"
-        }
+    fun scenes(scenes: List<Pair<EntityState, String>>): String = scenes.joinToString("\n", """<div class="scenes" data-scenes>""" + "\n", "\n</div>") { (scene, name) ->
+        """  <button class="scene"${attr("data-entity", scene.entityId)} data-action="scene.turn_on">""" +
+            """<span class="dot"${attr("data-tone", tone(scene.entityId).toString())}></span><span class="label">${escape(name)}</span></button>"""
+    }
 
     fun camera(entity: EntityState, name: String): String =
-        "<figure class=\"camera\"${attr("data-entity", entity.entityId)}><img${attr("data-camera", entity.entityId)} alt=\"\">" +
-            "<figcaption class=\"name\">${escape(name)}</figcaption></figure>"
+        """<figure class="camera"${attr("data-entity", entity.entityId)}><img${attr("data-camera", entity.entityId)} alt="">""" +
+            """<figcaption class="name">${escape(name)}</figcaption></figure>"""
 
-    fun todo(entity: EntityState): String = "<div class=\"todo\"${attr("data-todo", entity.entityId)} data-most=\"$MOST_ITEMS\"></div>"
+    fun todo(entity: EntityState): String = """<div class="todo"${attr("data-todo", entity.entityId)} data-most="$MOST_ITEMS"></div>"""
 
-    fun grid(tiles: List<String>): String = tiles.joinToString("\n", "<div class=\"grid\">\n", "\n</div>") { "  $it" }
+    fun grid(tiles: List<String>): String = tiles.joinToString("\n", """<div class="grid">""" + "\n", "\n</div>") { "  $it" }
 
     /** A heading the person types is their own text, as their modules are: a placeholder in it stays live. */
-    fun sectionTitle(title: String) = "<div class=\"section-head\"><h2>${markupFree(title)}</h2></div>"
+    fun sectionTitle(title: String) = """<div class="section-head"><h2>${markupFree(title)}</h2></div>"""
 
     fun card(entity: EntityState, texts: Texts): String = when (entity.domain) {
         "scene" -> scenes(listOf(entity to entity.friendlyName))
         "camera" -> camera(entity, entity.friendlyName)
-        "media_player" -> if (entity.hasVolume()) {
-            grid(listOf(tile(entity, entity.friendlyName), volume(entity, texts.volume)))
-        } else {
-            grid(listOf(tile(entity, entity.friendlyName, wide = true)))
-        }
-        else -> grid(listOf(tile(entity, entity.friendlyName, wide = true)))
+        else -> grid(listOfNotNull(tile(entity, entity.friendlyName), volume(entity, texts(R.string.example_volume)).takeIf { entity.hasVolume() }))
     }
 
     fun inViews(html: String, views: List<String>): String {
@@ -150,7 +137,7 @@ object Cards {
 
     fun EntityState.deviceClass(): String? = attribute("device_class")
 
-    fun EntityState.hasVolume(): Boolean = features() and VOLUME_SET != 0
+    fun EntityState.hasVolume(): Boolean = domain == "media_player" && features() and VOLUME_SET != 0
 
     fun EntityState.groups(): Boolean = features() and GROUPING != 0
 
@@ -242,37 +229,31 @@ object Cards {
         }
     }
 
-    private fun ids(entities: List<EntityState>) = entities.joinToString(" ") { it.entityId }
+    fun ids(entities: List<EntityState>) = entities.joinToString(" ") { it.entityId }
 
     private fun json(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { (key, value) -> key to JsonPrimitive(value) }).toString()
 
-    private fun html(
-        tag: String,
-        classes: List<String>,
-        attributes: List<Pair<String, String?>>,
-        icon: String,
-        name: String,
-        status: String,
-        fill: String? = null,
-        iconAttributes: String = "",
-    ): String = buildString {
-        append('<').append(tag).append(attr("class", classes.joinToString(" ")))
-        attributes.forEach { (key, value) -> append(attr(key, value)) }
-        append('>').append(fill.orEmpty())
-        append("<svg class=\"icon\"").append(iconAttributes).append("><use href=\"#").append(icon).append("\"/></svg>")
-        append("<span class=\"text\"><span class=\"name\">").append(escape(name)).append("</span>")
-        append("<span class=\"status\">").append(status).append("</span></span></").append(tag).append('>')
-    }
+    fun icon(name: String, classes: String = "", attributes: String = "") =
+        """<svg class="${"icon $classes".trim()}"$attributes><use href="#$name"/></svg>"""
+
+    /** What a tile and all its kin are built of: a glyph, a name and a line below it; [icon], [status] and [after] are markup. */
+    fun built(tag: String, classes: String, attributes: List<Pair<String, String?>>, icon: String, name: String, status: String = "", after: String = ""): String =
+        "<$tag${attr("class", classes)}${attributes.joinToString("") { (key, value) -> attr(key, value) }}>$icon" +
+            """<span class="text"><span class="name">${escape(name)}</span><span class="status">$status</span></span>$after</$tag>"""
 
     private val BRACES = Regex("""\{(?=\{)""")
     private val SWITCHING = setOf("light", "switch", "input_boolean", "automation")
+
+    /** What the second line of these says takes the width of two tiles. */
+    private val WORDY = setOf("weather", "calendar")
+    private const val AT_WORK = """{"attribute":"hvac_action","value":["preheating","heating","cooling","drying","fan"]}"""
     val OPENINGS = setOf("door", "window", "opening", "garage_door")
     private const val VOLUME_SET = 4
     private const val GROUPING = 524288
     private const val MOST_ITEMS = 8
     private const val TONES = 6
-    private const val FILL = "<span class=\"fill\"></span>"
+    private const val FILL = """<span class="fill"></span>"""
 
     /** The page fills a slider from its entity; a volume runs to 1, where the style takes a brightness's 255. */
-    const val VOLUME_FILL = "<span class=\"fill\" style=\"--max: 1\"></span>"
+    const val VOLUME_FILL = """<span class="fill" style="--max: 1"></span>"""
 }

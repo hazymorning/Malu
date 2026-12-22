@@ -14,6 +14,7 @@ Lio/github/hazymorning/malu/ui/*;
 HSPLio/github/hazymorning/malu/ui/*->**(**)**
 Lio/github/hazymorning/malu/ui/dashboard/**;
 HSPLio/github/hazymorning/malu/ui/dashboard/**->**(**)**
+HPLio/github/hazymorning/malu/ui/editor/**->**(**)**
 Lio/github/hazymorning/malu/ui/theme/**;
 HSPLio/github/hazymorning/malu/ui/theme/**->**(**)**
 Lio/github/hazymorning/malu/web/**;

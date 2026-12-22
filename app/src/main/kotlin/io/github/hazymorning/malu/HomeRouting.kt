@@ -11,9 +11,12 @@ import io.github.hazymorning.malu.ha.AddressPolicy
 import io.github.hazymorning.malu.ha.ConnectionStatus
 import io.github.hazymorning.malu.ha.HaConnection
 import io.github.hazymorning.malu.ha.NetworkFingerprint
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -25,15 +28,13 @@ class HomeRouting(private val servers: ServerStore, private val connection: HaCo
     private val awayState = MutableStateFlow(false)
     val away: StateFlow<Boolean> = awayState.asStateFlow()
 
-    private val skipsLocalState = MutableStateFlow(false)
-    /** An http address refused the login on this network and is skipped here until the next login. */
-    val skipsLocal: StateFlow<Boolean> = skipsLocalState.asStateFlow()
+    /** The http addresses that refused the login on this network, skipped until the next login. */
+    private val refused = MutableStateFlow(emptySet<HttpUrl>())
 
-    @Volatile private var refusedPlain: Pair<String?, HttpUrl>? = null
-        set(value) {
-            field = value
-            skipsLocalState.value = value != null
-        }
+    /** Whether the local address refused the login and no other one answers, which only a new login mends. */
+    val localRefused: Flow<Boolean> = combine(refused, connection.status) { refused, status ->
+        refused.isNotEmpty() && status !is ConnectionStatus.Connected
+    }
     @Volatile private var plainHere: HttpUrl? = null
 
     /** The address pages and links go to: the connected one, or without a connection the one used last. */
@@ -41,10 +42,9 @@ class HomeRouting(private val servers: ServerStore, private val connection: HaCo
         val connected = (connection.status.value as? ConnectionStatus.Connected)?.baseUrl
         if (connected != null && (connected.isHttps || connected == plainHere)) return connected
         val server = servers.server.value ?: return null
-        val skipped = refused()
-        val last = (server.lastUrl ?: server.url).toHttpUrlOrNull()?.takeIf { it != skipped }
+        val last = (server.lastUrl ?: server.url).toHttpUrlOrNull()?.takeIf { it !in refused.value }
         val home = last != null && homeHere(server)?.carries(last) == true
-        return AddressPolicy.fallback(last, server.addresses.filter { it != skipped }, home)
+        return AddressPolicy.fallback(last, server.addresses - refused.value, home)
     }
 
     /**
@@ -60,7 +60,7 @@ class HomeRouting(private val servers: ServerStore, private val connection: HaCo
         val current = network.value
         val home = AddressPolicy.home(current, server.homeNetworks)
         val all = usable(server, home)
-        val tried = refused()?.takeIf { !again && all.any { it.isHttps } }?.let { all - it } ?: all
+        val tried = if (again || all.none { it.isHttps }) all else all - refused.value
         return AddressPolicy.candidates(tried, home = home != null, last = server.lastUrl?.toHttpUrlOrNull()).also {
             awayState.value = AddressPolicy.away(server.addresses, it, current, server.homeNetworks)
         }
@@ -69,7 +69,7 @@ class HomeRouting(private val servers: ServerStore, private val connection: HaCo
     /** Where the login that [base] gave may be renewed or revoked from here. */
     fun refreshBases(base: HttpUrl, server: Server): List<HttpUrl> {
         val home = homeHere(server)
-        return AddressPolicy.refreshBases(base, usable(server, home), home != null, refused())
+        return AddressPolicy.refreshBases(base, usable(server, home) - refused.value, home != null)
     }
 
     /** Whether what [base] says about the server can be taken: only over https, or over http on a home network. */
@@ -77,14 +77,14 @@ class HomeRouting(private val servers: ServerStore, private val connection: HaCo
 
     /** On a network that only looks like home, an http address that refused the login may be another server. */
     fun refusedOverHttp(base: HttpUrl) {
-        refusedPlain = network.value?.id to base
+        refused.update { it + base }
     }
 
-    fun refused(): HttpUrl? = refusedPlain?.takeIf { it.first == network.value?.id }?.second
+    fun refused(base: HttpUrl): Boolean = base in refused.value
 
     /** Forgets what the last login met here. */
     fun reset() {
-        refusedPlain = null
+        refused.value = emptySet()
         awayState.value = false
     }
 
@@ -100,7 +100,7 @@ class HomeRouting(private val servers: ServerStore, private val connection: HaCo
     /** Confirms the network [id] as the server's home, only while the phone is still on the network the user was shown. */
     fun makeHome(id: String) {
         val confirmed = network.value?.takeIf { it.id == id && it.canBeHome } ?: return
-        refusedPlain = null
+        refused.value = emptySet()
         servers.update { it?.withHomeNetwork(confirmed.id) }
         connection.retry(closeSession = true)
     }
@@ -122,13 +122,13 @@ class HomeRouting(private val servers: ServerStore, private val connection: HaCo
 
     /** A home confirmed under the network's former ID goes on under today's. */
     @Synchronized
-    private fun onNetwork(network: NetworkFingerprint.Network?) {
+    internal fun onNetwork(network: NetworkFingerprint.Network?) {
         val previous = networkState.value
         if (network == previous) return
         val former = network?.formerId?.takeIf { it != network.id }
         if (former != null) servers.update { it?.withHomeRenamed(former, network.id) }
-        if (network?.id != previous?.id) refusedPlain = null
         networkState.value = network
+        if (network?.id != previous?.id) refused.value = emptySet()
         checkPlain()
         if (network != null) connection.retry()
     }

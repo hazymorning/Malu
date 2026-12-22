@@ -3,6 +3,7 @@ package io.github.hazymorning.malu
 import io.github.hazymorning.malu.content.Cards
 import io.github.hazymorning.malu.content.Examples
 import io.github.hazymorning.malu.content.cards
+import io.github.hazymorning.malu.content.Imported
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.CatalogStore
 import io.github.hazymorning.malu.data.LibraryStore
@@ -31,7 +32,7 @@ sealed interface Setup {
     data object Failed : Setup
 }
 
-/** What the dashboard says once, right after the start was chosen. */
+/** What came of a dashboard the user chose or loaded, said once by whichever screen shows then. */
 sealed interface StartNotice {
     data object Built : StartNotice
 
@@ -39,6 +40,11 @@ sealed interface StartNotice {
     data object Restored : StartNotice
 
     data class Imported(val count: Int, val lostFonts: Int) : StartNotice
+
+    /** The Malu dashboard took the place of [former], which an undo brings back. */
+    data class Replaced(val former: List<Block>) : StartNotice
+
+    data object NotBuilt : StartNotice
 }
 
 /** The choice of how the dashboard starts, and the Malu dashboard built from the home. */
@@ -101,11 +107,13 @@ class Onboarding(
         if (asking) setupState.value = chosen(null)
     }
 
-    /** Starts with [blocks] from a backup, of whose fonts [lostFonts] could not be added; false when the start was chosen already. */
-    fun startWith(blocks: List<Block>, lostFonts: Int = 0): Boolean {
+    /** Starts with [backup], of whose fonts [lostFonts] could not be added; false when the start was chosen already. */
+    suspend fun startWith(backup: Imported.Everything, lostFonts: Int = 0): Boolean {
         if (!asking) return false
-        library.replaceAll(blocks)
-        setupState.value = chosen(StartNotice.Imported(blocks.size, lostFonts))
+        backup.replace(library, settings)
+        // The dashboard is on the disk before the start counts as chosen.
+        withContext(Dispatchers.IO) { library.flush() }
+        setupState.value = chosen(StartNotice.Imported(backup.blocks.size, lostFonts))
         return true
     }
 
@@ -113,16 +121,22 @@ class Onboarding(
         noticeState.value = null
     }
 
-    /** Puts the Malu dashboard in place and keeps the former blocks switched off; returns them for an undo. */
-    suspend fun useExamples(): List<Block>? {
-        if (!examplesState.compareAndSet(expect = false, update = true)) return null
-        try {
-            val examples = examples()
-            val previous = library.library.value.blocks
-            library.replaceAll(previous.map { it.copy(enabled = false) } + examples)
-            return previous
-        } finally {
-            examplesState.value = false
+    /** Puts the Malu dashboard in place and keeps the former blocks switched off, also when the user leaves the screen meanwhile. */
+    fun loadExamples() {
+        if (!examplesState.compareAndSet(expect = false, update = true)) return
+        scope.launch {
+            try {
+                val examples = examples()
+                val former = library.library.value.blocks
+                library.update { it.copy(blocks = former.map { block -> block.copy(enabled = false) } + examples) }
+                noticeState.value = StartNotice.Replaced(former)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                noticeState.value = StartNotice.NotBuilt
+            } finally {
+                examplesState.value = false
+            }
         }
     }
 

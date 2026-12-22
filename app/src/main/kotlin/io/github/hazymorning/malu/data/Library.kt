@@ -31,7 +31,11 @@ data class Block(
 
 /** Everything the user built; the order within each kind is the order on the dashboard. */
 @Serializable
-data class Library(val blocks: List<Block> = emptyList()) {
+data class Library(
+    val blocks: List<Block> = emptyList(),
+    /** The devices chosen as favorites on the dashboard, in their order; null until the user has chosen. */
+    val favorites: List<String>? = null,
+) {
     fun of(kind: BlockKind): List<Block> = blocks.filter { it.kind == kind }
     fun enabled(kind: BlockKind): List<Block> = blocks.filter { it.kind == kind && it.enabled }
     operator fun get(id: String): Block? = blocks.firstOrNull { it.id == id }

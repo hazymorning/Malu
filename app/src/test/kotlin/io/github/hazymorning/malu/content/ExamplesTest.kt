@@ -217,9 +217,9 @@ class ExamplesTest {
         val html = page(blocks)
         val links = values(html, "data-view-link")
         assertEquals("the start is the first view", Examples.START, links.first())
-        val views = links.toSet()
+        val views = links.toSet() + Examples.INFO
         val shown = modules(blocks).flatMap { Cards.viewsOf(it.content) }.toSet()
-        assertEquals("every view a module names has a link, and every link leads to a view with modules", views, shown)
+        assertEquals("a link leads to every view with cards but the one that a card opens itself, and to no other", views, shown)
         assertTrue(values(html, "data-in").flatMap { it.split(' ') }.all { it in views })
         val popups = values(html, "id").toSet()
         assertTrue(values(html, "popovertarget").all { it in popups })
@@ -235,10 +235,10 @@ class ExamplesTest {
         val html = page(blocks)
         val rooms = Regex("""<a class="room" href="#([\w-]+)" data-view-link="\1" data-area="([\w-]+)">""").findAll(html).map { it.groupValues[1] to it.groupValues[2] }.toList()
         assertEquals(listOf("living_room" to "living_room", "kitchen" to "kitchen", "bedroom" to "bedroom"), rooms)
-        assertEquals(3, Regex("""<span class="picture" style="--tone: var\(--room-[1-6]\)" aria-hidden="true"><img alt="" decoding="async"></span>""").findAll(html).count())
+        assertEquals(3, Regex("""<span class="picture" style="--tone: var\(--room-[1-6]\)" aria-hidden="true"><img alt=""></span>""").findAll(html).count())
         val names = modules(blocks).map { it.name }
         assertEquals(
-            listOf("Living Room · Header", "Living Room · Media", "Living Room · Lights", "Living Room · Devices", "Living Room · Climate"),
+            listOf("Living Room · Header", "Living Room · Media", "Living Room · Lights", "Living Room · Scenes", "Living Room · Devices", "Living Room · Climate"),
             names.filter { it.startsWith("Living Room · ") },
         )
         assertTrue("Kitchen · Header" in names && "Bedroom · Lights" in names)
@@ -255,7 +255,7 @@ class ExamplesTest {
         assertTrue(head, head.contains("""<p><span data-show="sensor.living_room_temperature temp"></span> · <span data-show="sensor.living_room_humidity pct"></span> · """))
         val climate = module(blocks, "Living Room · Climate")
         assertEquals(listOf("climate.living_room", "binary_sensor.living_room_window", "fan.living_room_fan"), values(climate, "data-entity"))
-        assertTrue(climate, climate.contains("""data-entity="climate.living_room" data-info="sensor.living_room_temperature sensor.living_room_humidity">"""))
+        assertTrue(climate, climate.contains("""data-entity="climate.living_room" data-info="sensor.living_room_temperature sensor.living_room_humidity" """))
         assertEquals(listOf("cover.living_room_curtains"), values(module(blocks, "Living Room · Devices"), "data-entity"))
         assertFalse("the bedroom's one reading stands in its head", modules(blocks).any { it.name == "Bedroom · Climate" })
 
@@ -268,7 +268,7 @@ class ExamplesTest {
         val withSofa = Examples.create(english, Catalog((home + sofa).sortedBy { it.entityId }), chosen, "Our Home")
         assertTrue(module(withSofa, "Living Room · Header").contains("""<p><span data-show="sensor.living_room_sofa temp"></span>"""))
         val tiles = module(withSofa, "Living Room · Climate")
-        assertTrue(tiles, tiles.contains("""data-entity="climate.living_room" data-info="sensor.living_room_sofa sensor.living_room_humidity">"""))
+        assertTrue(tiles, tiles.contains("""data-entity="climate.living_room" data-info="sensor.living_room_sofa sensor.living_room_humidity" """))
         assertEquals(
             listOf("climate.living_room", "binary_sensor.living_room_window", "fan.living_room_fan", "sensor.living_room_temperature"),
             values(tiles, "data-entity"),
@@ -306,7 +306,7 @@ class ExamplesTest {
         // A sensor in no area may stand anywhere, such as outdoors or in a freezer.
         val none = Examples.create(english, catalog, Rooms.NONE, "Our Home")
         val climate = module(none, "Our Home · Climate")
-        assertTrue(climate, climate.contains("""data-entity="climate.living_room" data-info>"""))
+        assertTrue(climate, climate.contains("""data-entity="climate.living_room" data-info data-match="""))
         assertTrue(climate, climate.contains("""data-entity="sensor.bedroom_temperature""""))
         val head = module(none, "Our Home · Header")
         assertTrue(head, head.contains("""<p><span data-show="climate.living_room:current_temperature temp"></span> · <span data-count="""))
@@ -324,7 +324,7 @@ class ExamplesTest {
         assertEquals(names.indexOf("Lights · Header") + 1, names.indexOf("Lights · Our Home"))
         assertEquals(
             "<section data-view=\"lights\" data-where=\"Our Home\">\n  <div class=\"grid\">\n" +
-                "    <button class=\"tile wide lamp\" data-entity=\"light.all_lamps\" data-action=\"light.toggle\" data-drag=\"light\"><span class=\"fill\"></span>" +
+                "    <button class=\"tile lamp\" data-entity=\"light.all_lamps\" data-action=\"light.toggle\" data-drag=\"light\"><span class=\"fill\"></span>" +
                 "<svg class=\"icon\"><use href=\"#bulb\"/></svg><span class=\"text\"><span class=\"name\">All Lamps</span>" +
                 "<span class=\"status\"><span data-show=\"light.all_lamps light\"></span></span></span></button>\n  </div>\n</section>",
             module(blocks, "Lights · Our Home"),
@@ -342,14 +342,31 @@ class ExamplesTest {
     @Test
     fun theViewOfAllLightsShowsTheLampsWhileTheScenesStayInTheirRooms() {
         val blocks = Examples.create(english, catalog, registry, "Our Home")
-        val living = module(blocks, "Living Room · Lights")
-        assertTrue(living.startsWith("<section data-view=\"living_room lights\""))
-        assertTrue(living.contains("<h3 data-in=\"living_room\">Scenes</h3>\n  <div class=\"scenes\" data-scenes data-in=\"living_room\">"))
-        // Without its lamps a room's scenes are a part of its own view only.
-        val dark = home.filterNot { it.entityId in setOf("light.bedroom_ceiling", "light.bedside_lamp", "light.bedroom_desk") }
-        val bedroom = module(Examples.create(english, Catalog(dark.sortedBy { it.entityId }), registry, "Our Home"), "Bedroom · Scenes")
-        assertTrue(bedroom.startsWith("<section data-view=\"bedroom\" data-where=\"Bedroom\">\n  <div class=\"section-head\"><h2>Scenes</h2></div>\n  <div class=\"scenes\" data-scenes>"))
+        val lamps = module(blocks, "Bedroom · Lights")
+        assertTrue(lamps, lamps.startsWith("""<section data-view="bedroom lights" data-where="Bedroom">"""))
+        assertTrue(lamps, lamps.contains("""<h2><span data-in="lights">Bedroom</span><span data-in="bedroom">Lights</span></h2>"""))
+        val scenes = module(blocks, "Bedroom · Scenes")
+        assertTrue(scenes, scenes.startsWith("<section data-view=\"bedroom\" data-where=\"Bedroom\">\n  <div class=\"section-head\"><h2>Scenes</h2></div>\n  <div class=\"scenes\" data-scenes>"))
         checkViews(blocks)
+    }
+
+    @Test
+    fun aLampInNoAreaShowsAmongAllLightsAndCountsThereAndInTheMenu() {
+        val hall = entity("light.hall", "on", "friendly_name" to "Hall Lamp", "supported_color_modes" to listOf("brightness"), "brightness" to 120)
+        val blocks = Examples.create(english, Catalog((catalog.entities + hall).sortedBy { it.entityId }), registry, "Our Home")
+        val lamps = module(blocks, "More · Lights")
+        assertEquals(listOf("light.hall"), values(lamps, "data-entity"))
+        assertTrue(lamps, lamps.contains("""<h2><span data-in="lights">More</span><span data-in="more">Lights</span></h2>"""))
+        for (counting in listOf(module(blocks, "Lights · Header"), module(blocks, "Menu"))) {
+            assertTrue(counting, values(counting, "data-count").any { "light.hall" in it.split(' ') })
+        }
+        checkViews(blocks, entities = home + hall)
+
+        // Where no lamp has an area there is a view of all lights as well.
+        val kettle = entity("switch.kettle", "off", "friendly_name" to "Kettle")
+        val alone = Examples.create(english, Catalog(listOf(hall, kettle)), Rooms(listOf(Area("kitchen", "Kitchen", null, null)), mapOf(kettle.entityId to "kitchen")), null)
+        assertTrue(modules(alone).any { it.name == "Lights · Header" })
+        checkViews(alone, entities = listOf(hall, kettle))
     }
 
     @Test
@@ -410,6 +427,8 @@ class ExamplesTest {
         assertTrue(tile, tile.contains("""data-where="To-do list" data-entity="todo.shopping_list" data-info data-count="todo.shopping_list>0" data-mark>"""))
         assertTrue(tile, tile.contains("""<use href="#list"/>""") && tile.contains("""<span data-show="todo.shopping_list todo"></span>"""))
         assertTrue(html.contains("""data-fav="fan.living_room_fan" data-where="Living Room""""))
+        val waiting = Regex("""<template>.*?</template>""", RegexOption.DOT_MATCHES_ALL).find(module(Examples.create(english, catalog, registry, "Our Home"), "Favorites"))!!.value
+        assertEquals("those that do not show cost the page nothing", values(html, "data-fav"), values(waiting, "data-fav"))
 
         val withoutLists = Catalog(home.filter { it.domain != "todo" }.sortedBy { it.entityId })
         val plain = page(Examples.create(english, withoutLists, registry, "Our Home"))
@@ -502,7 +521,8 @@ class ExamplesTest {
         val lamp = entity("light.lamp", "off", "friendly_name" to "Lamp", "supported_color_modes" to listOf("brightness"))
         val blocks = Examples.create(english, Catalog(listOf(lamp)), Rooms.NONE, null)
         assertEquals(
-            listOf("Malu style · Basics", "Malu style · Parts", "Malu style · Views", "Your style", "Malu script · Core", "Malu script · Views"),
+            listOf("Basics", "Parts", "Views").map { "Malu style · $it" } + "Your style" +
+                listOf("Core", "Touch", "More info", "Charts", "Dials", "Lists", "Players", "Views").map { "Malu script · $it" },
             blocks.filter { it.kind != BlockKind.MODULE }.map { it.name },
         )
         assertEquals(

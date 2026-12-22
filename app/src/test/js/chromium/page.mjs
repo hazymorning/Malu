@@ -20,13 +20,15 @@ export const insetsCss = ({ top = 0, bottom = 0 }) =>
   `:root{--malu-inset-top:${top}px;--malu-inset-right:0px;--malu-inset-bottom:${bottom}px;--malu-inset-left:0px}`;
 
 // The page as the app builds it, with the scripts of its parts deferred after the runtime, an app that notes what the
-// page tells it, and a script of the page's own that runs first. Nothing leaves the machine.
+// page tells it and answers the page's hello with the states in answer, and a script of the page's own that runs first.
+// Nothing leaves the machine.
 export async function dashboard(
   modules,
-  { states = {}, styles = "", parts = [], files = {}, insets = {}, hash = "", touch = true, reducedMotion = "no-preference", script = () => {}, focus } = {},
+  { states = {}, styles = "", parts = [], files = {}, insets = {}, hash = "", touch = true, scale = 1, reducedMotion = "no-preference",
+    script = () => {}, focus, answer = {}, answersAfter = 0 } = {},
 ) {
   browser ??= await chromium.launch(engine);
-  const context = await browser.newContext({ viewport: { width: 400, height: 800 }, hasTouch: touch, isMobile: touch, reducedMotion });
+  const context = await browser.newContext({ viewport: { width: 400, height: 800 }, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch, reducedMotion });
   const page = await context.newPage();
   const boot = JSON.stringify({ states, missing: [], modules, focus }).replaceAll("<", "\\u003c");
   const scripts = Object.fromEntries(parts.map((part, index) => [`/_malu/script/${index}.js`, ["text/javascript", part]]));
@@ -34,19 +36,20 @@ export async function dashboard(
     `<meta name="viewport" content="width=device-width, initial-scale=1"><style id="malu-insets">${insetsCss(insets)}</style>` +
     `<link rel="stylesheet" href="/_malu/base.css"><style>${styles}</style>` +
     `<script id="malu-boot" type="application/json">${boot}</script><script src="/_malu/runtime.js"></script>` +
-    Object.keys(scripts).map((path) => `<script defer src="${path}"></script>`).join("") +
+    Object.keys(scripts).map((path) => `<script defer blocking="render" src="${path}"></script>`).join("") +
     `</head><body><main class="board" data-malu-root>` +
     modules.map((_, index) => `<section class="module" id="module-m${index}" data-module="Module ${index}"></section>`).join("") +
     `</main></body></html>`;
-  await page.addInitScript(() => {
+  await page.addInitScript(([data, after]) => {
     window.maluNative = {
       sent: [],
       postMessage(message) {
         this.sent.push(JSON.parse(message));
+        if (this.sent.at(-1).t === "hello") setTimeout(() => this.onmessage({ data }), after);
       },
       onmessage: null,
     };
-  });
+  }, [JSON.stringify({ t: "states", ...answer }), answersAfter]);
   await page.addInitScript(script);
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
@@ -56,11 +59,13 @@ export async function dashboard(
     if (body === undefined) return route.fulfill({ status: 404, body: "" });
     return wait(delay).then(() => route.fulfill({ contentType: type, body }));
   });
+  const ready = () => page.waitForFunction(() => window.maluNative.sent.some((message) => message.t === "ready"));
   await page.goto(`${ORIGIN}/${hash}`);
-  await page.waitForFunction(() => window.maluNative.sent.some((message) => message.t === "ready"));
+  await ready();
   const sent = () => page.evaluate(() => window.maluNative.sent);
   return {
     page,
+    reload: () => page.reload().then(ready),
     sent,
     told: async (type) => (await sent()).filter((message) => message.t === type),
     native: (message) => page.evaluate((data) => window.maluNative.onmessage({ data }), JSON.stringify(message)),

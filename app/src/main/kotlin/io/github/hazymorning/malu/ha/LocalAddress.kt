@@ -44,7 +44,7 @@ object LocalAddress {
         return addresses.isNotEmpty() && addresses.all(::isPrivate)
     }
 
-    private fun isPrivate(address: InetAddress): Boolean = when {
+    fun isPrivate(address: InetAddress): Boolean = when {
         address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress -> true
         address is Inet4Address -> {
             val bytes = address.address

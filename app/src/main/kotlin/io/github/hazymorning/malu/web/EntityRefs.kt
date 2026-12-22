@@ -1,41 +1,18 @@
 package io.github.hazymorning.malu.web
 
-import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Catalog
-import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.ha.EntityIdPattern
 
+/** Finds the entities that a card uses, for the app to list: those it binds, and any other of the home's that it mentions. */
 object EntityRefs {
     private val placeholder = Regex("""\{\{\s*([a-z0-9_]+\.[a-z0-9_]+)""")
     private val entityAttribute = Regex("""data-entity\s*=\s*["']?\s*([a-z0-9_]+\.[a-z0-9_]+)""")
-    private val mention = Regex("""(?<![\w.$])([a-z0-9_]+)\.([a-z0-9_]+)(?![\w(])""")
-
-    private val commonDomains = setOf(
-        "alarm_control_panel", "automation", "binary_sensor", "button", "calendar", "camera", "climate", "counter",
-        "cover", "date", "datetime", "device_tracker", "event", "fan", "humidifier", "image", "input_boolean",
-        "input_button", "input_datetime", "input_number", "input_select", "input_text", "lawn_mower", "light",
-        "lock", "media_player", "number", "person", "remote", "scene", "script", "select", "sensor", "siren", "sun",
-        "switch", "text", "time", "timer", "todo", "update", "vacuum", "valve", "water_heater", "weather", "zone",
-    )
+    private val mention = Regex("""(?<![\w.$])[a-z0-9_]+\.[a-z0-9_]+(?![\w(])""")
 
     fun inModule(html: String, catalog: Catalog?): Set<String> = buildSet {
-        placeholder.findAll(html).forEach { add(it.groupValues[1]) }
-        entityAttribute.findAll(html).forEach { add(it.groupValues[1]) }
-        addAll(inScript(html, catalog))
-    }.filterTo(HashSet()) { EntityIdPattern.matches(it) }
-
-    fun inScript(source: String, catalog: Catalog?): Set<String> {
-        val domains = catalog?.domains?.takeIf { it.isNotEmpty() } ?: commonDomains
-        return mention.findAll(source)
-            .filter { it.groupValues[1] in domains }
-            .map { it.value }
-            .filter { EntityIdPattern.matches(it) }
-            .filter { catalog == null || catalog.entity(it) != null }
-            .toSet()
-    }
-
-    fun inLibrary(library: Library, catalog: Catalog?): Set<String> = buildSet {
-        library.enabled(BlockKind.MODULE).forEach { addAll(inModule(it.content, catalog)) }
-        library.enabled(BlockKind.SCRIPT).forEach { addAll(inScript(it.content, catalog)) }
+        for (bound in listOf(placeholder, entityAttribute)) {
+            bound.findAll(html).map { it.groupValues[1] }.filterTo(this) { EntityIdPattern.matches(it) }
+        }
+        mention.findAll(html).map { it.value }.filterTo(this) { catalog?.entity(it) != null }
     }
 }

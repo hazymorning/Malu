@@ -1,9 +1,15 @@
 package io.github.hazymorning.malu.ui.theme
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -35,6 +41,7 @@ import io.github.hazymorning.malu.design.TypeTokens
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** The app's colors: the tones come from a look, and the app has no color of its own. */
 @Immutable
@@ -64,7 +71,10 @@ data class Palette(
     val codeString: Color get() = if (isDark) Color(0xFF7ED492) else Color(0xFF146C2E)
     val codeNumber: Color get() = if (isDark) Color(0xFFF2B8B5) else Color(0xFFB3261E)
     val codeComment: Color get() = if (isDark) Color(0xFF8E918F) else Color(0xFF747775)
-    val cardElevation: Dp get() = if (isDark) Elevation.none else Elevation.card
+    val cardElevation: Dp get() = lifted(Elevation.card)
+
+    /** The shadow of what lies [by] above the page; on a dark one it would not show. */
+    fun lifted(by: Dp): Dp = if (isDark) Elevation.none else by
 }
 
 internal val MaluLook = DashboardLook(
@@ -203,6 +213,11 @@ object Motion {
     fun <T> enter(): FiniteAnimationSpec<T> = tween(ENTER, easing = Settle)
 
     fun <T> exit(): FiniteAnimationSpec<T> = tween(EXIT, easing = FastOutLinearInEasing)
+
+    /** Shows something in place, or as it comes [from] a share of its height further down, or up below zero. */
+    fun show(from: Float = 0f): EnterTransition = fadeIn(enter()) + slideInVertically(enter()) { (it * from).roundToInt() }
+
+    fun hide(to: Float = 0f): ExitTransition = fadeOut(exit()) + slideOutVertically(exit()) { (it * to).roundToInt() }
 }
 
 val LocalGroupCorner = staticCompositionLocalOf { Radius.groupMax }

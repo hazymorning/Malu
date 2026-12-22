@@ -6,10 +6,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 /** The user's stylesheets, modules and scripts. */
-class LibraryStore(file: File, scope: CoroutineScope) {
+class LibraryStore(private val file: File, scope: CoroutineScope) {
     private val json = JsonFile(file, Library.serializer())
     private val saves = Coalesced(scope)
     private val state = MutableStateFlow(Library())
@@ -30,7 +31,15 @@ class LibraryStore(file: File, scope: CoroutineScope) {
 
     fun load() {
         val read = json.read()
-        unreadable.value = read == null && json.exists()
+        if (read == null && json.exists()) {
+            unreadable.value = true
+            try {
+                // The next change replaces the file, but an update of the app may still get something out of this copy.
+                file.copyTo(file.resolveSibling("library.unreadable.json"), overwrite = true)
+            } catch (e: IOException) {
+                // Without room for a copy, the app starts all the same.
+            }
+        }
         written = read ?: Library()
         val stored = read?.let { it.copy(blocks = it.blocks.withSafeIds()) }
         synchronized(early) {
@@ -58,7 +67,7 @@ class LibraryStore(file: File, scope: CoroutineScope) {
 
     fun addAll(blocks: List<Block>) = update { it.copy(blocks = it.blocks + blocks) }
 
-    fun replaceAll(blocks: List<Block>) = update { Library(blocks) }
+    fun setFavorites(ids: List<String>) = update { it.copy(favorites = ids) }
 
     fun rename(id: String, name: String) = edit(id) { it.copy(name = name) }
 

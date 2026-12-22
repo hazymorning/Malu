@@ -45,6 +45,7 @@
     <string name="login_failed_message">Versuche es noch einmal.</string>
 
     <string name="setup_failed">Home\u00A0Assistant antwortet nicht</string>
+    <string name="setup_away">Nicht im Heimnetz</string>
     <string name="setup_skip">Leer starten</string>
 
     <string name="open_settings">Einstellungen</string>
@@ -57,6 +58,8 @@
     <string name="webview_missing_action">Im Play Store öffnen</string>
     <string name="webview_old_title">WebView ist veraltet</string>
     <string name="webview_old_message">Das Dashboard braucht Android System WebView 117 oder neuer.</string>
+    <string name="page_stopping_title">Das Dashboard bleibt immer wieder stehen</string>
+    <string name="page_stopping_message">Eine Karte oder ein Skript hält es an. Ändere sie oder schalte sie aus.</string>
     <string name="dashboard_empty_title">Noch keine Karten</string>
     <string name="dashboard_empty_action">Karte hinzufügen</string>
 
@@ -92,6 +95,7 @@
     <string name="fonts_delete">%1$s löschen</string>
     <string name="fonts_use" tools:ignore="TypographyDashes">In Stilen: font-family: \"%1$s\" oder var(--malu-font)</string>
     <string name="fonts_italic">Kursiv</string>
+    <string name="fonts_weight_any">Alle Stärken</string>
     <string name="fonts_weight_100">Dünn</string>
     <string name="fonts_weight_200">Extraleicht</string>
     <string name="fonts_weight_300">Leicht</string>
@@ -105,7 +109,7 @@
     <string name="choice_light">Hell</string>
     <string name="choice_dark">Dunkel</string>
     <string name="settings_backup">Sicherung</string>
-    <string name="backup_what">Karten, Stile, Skripte und Schriften in einer Datei, ohne deine Anmeldung.</string>
+    <string name="backup_what">Karten, Stile, Skripte, Schriften und Favoriten in einer Datei, ohne deine Anmeldung.</string>
     <string name="settings_server">Home Assistant</string>
 
     <string name="template_copy">KI-Vorlage kopieren</string>
@@ -132,7 +136,8 @@
     <string name="save_failed">Speichern geht gerade nicht. Gib etwas Speicher frei.</string>
     <string name="share_failed">Teilen hat nicht geklappt.</string>
     <string name="import_file">Datei importieren</string>
-    <string name="import_unknown">Diese Datei kann Malu nicht importieren.</string>
+    <string name="import_unknown">Diese Datei kann Malu nicht importieren. Stammt sie aus einer neueren Version von Malu, aktualisiere zuerst die App.</string>
+    <string name="no_file_picker">Auf diesem Handy gibt es keine App, um Dateien auszuwählen.</string>
     <string name="import_too_large">Diese Datei ist zu groß für Malu.</string>
     <string name="import_single">%2$s „%1$s“ hinzugefügt</string>
     <string name="import_replaced">Alles ersetzt</string>
@@ -325,6 +330,12 @@
     <string name="style_own">Eigener Stil</string>
     <string name="style_own_hint">Eigene Regeln. Sie kommen nach dem Malu-Stil und haben Vorrang. App-Updates ändern dieses Stylesheet nie. Zum Beispiel eine weiße Seite:</string>
     <string name="script_part_core">Malu-Skript · Kern</string>
+    <string name="script_part_touch">Malu-Skript · Bedienung</string>
+    <string name="script_part_details">Malu-Skript · Mehr-Info</string>
+    <string name="script_part_charts">Malu-Skript · Verläufe</string>
+    <string name="script_part_dials">Malu-Skript · Regler</string>
+    <string name="script_part_lists">Malu-Skript · Listen</string>
+    <string name="script_part_players">Malu-Skript · Player</string>
     <string name="script_part_views">Malu-Skript · Ansichten</string>
     <string name="script_part_music">Malu-Skript · Musik</string>
     <string name="block_part_current">Wird von der App aktuell gehalten</string>

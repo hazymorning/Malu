@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -25,8 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -36,28 +32,31 @@ import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
+import io.github.hazymorning.malu.data.Catalog
 import io.github.hazymorning.malu.design.Elevation
 import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.design.Spacing
+import io.github.hazymorning.malu.ui.ActionRow
 import io.github.hazymorning.malu.ui.MaluSheet
+import io.github.hazymorning.malu.ui.Pill
 import io.github.hazymorning.malu.ui.PrimaryButton
+import io.github.hazymorning.malu.ui.SheetTitle
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
+import io.github.hazymorning.malu.ui.theme.Motion
 import io.github.hazymorning.malu.web.EntityRefs
 
 @Composable
-internal fun EditBar(background: Color, ink: Color, muted: Color, onHeight: (Dp) -> Unit, onDone: () -> Unit) {
+internal fun EditBar(onHeight: (Dp) -> Unit, onDone: () -> Unit) {
     val palette = MaluTheme.palette
     val density = LocalDensity.current
-    Surface(color = background, contentColor = ink, shadowElevation = if (palette.isDark) Elevation.none else Elevation.bar) {
+    Surface(color = palette.canvas, shadowElevation = palette.lifted(Elevation.bar)) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .onSizeChanged { onHeight(with(density) { it.height.toDp() }) }
-                .heightIn(min = Sizes.row)
-                .padding(start = Spacing.screen, end = Spacing.edge)
-                .padding(vertical = Spacing.row),
+                .padding(horizontal = Spacing.inset, vertical = Spacing.row),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.line)) {
@@ -65,33 +64,21 @@ internal fun EditBar(background: Color, ink: Color, muted: Color, onHeight: (Dp)
                 Text(
                     stringResource(R.string.edit_hint),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = muted,
+                    color = palette.inkMuted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.size(Spacing.trail))
-            Surface(
-                onClick = onDone,
-                shape = CircleShape,
-                color = palette.accent,
-                contentColor = palette.onAccent,
-                modifier = Modifier.heightIn(min = Sizes.touch),
-            ) {
-                Text(
-                    stringResource(R.string.edit_done),
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = Spacing.inset, vertical = Spacing.reach),
-                )
-            }
+            PrimaryButton(stringResource(R.string.edit_done), onDone)
         }
     }
 }
 
 @Composable
-internal fun AddBar(background: Color, onAdd: () -> Unit) {
+internal fun AddBar(onAdd: () -> Unit) {
     val palette = MaluTheme.palette
-    Surface(color = background, shadowElevation = if (palette.isDark) Elevation.none else Elevation.bar) {
+    Surface(color = palette.canvas, shadowElevation = palette.lifted(Elevation.bar)) {
         PrimaryButton(
             text = stringResource(R.string.card_add),
             onClick = onAdd,
@@ -105,10 +92,10 @@ internal fun AddBar(background: Color, onAdd: () -> Unit) {
 }
 
 @Composable
-internal fun BinBar(background: Color, over: Boolean) {
+internal fun BinBar(over: Boolean) {
     val palette = MaluTheme.palette
-    val tone by animateColorAsState(if (over) palette.ink else palette.surface)
-    Surface(color = background, shadowElevation = if (palette.isDark) Elevation.none else Elevation.bar) {
+    val tone by animateColorAsState(if (over) palette.ink else palette.surface, Motion.enter())
+    Surface(color = palette.canvas, shadowElevation = palette.lifted(Elevation.bar)) {
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.edge, vertical = Spacing.row)) {
             Surface(
                 shape = CircleShape,
@@ -151,45 +138,41 @@ internal fun ModuleSheet(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val palette = MaluTheme.palette
     MaluSheet(onDismiss = onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
-            Column(Modifier.padding(horizontal = Spacing.inset), verticalArrangement = Arrangement.spacedBy(Spacing.line)) {
-                Text(block.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (uses != null) {
-                    Text(
-                        uses,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.inkMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.line)) {
+                    SheetTitle(block.name, maxLines = 2)
+                    if (uses != null) {
+                        Text(
+                            uses,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaluTheme.palette.inkMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = Spacing.inset),
+                        )
+                    }
                 }
-            }
-            if (leads.isNotEmpty()) {
-                FlowRow(
-                    Modifier.padding(horizontal = Spacing.inset),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.buttons),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.buttons),
-                ) {
-                    leads.forEachIndexed { index, name -> LeadButton(name) { onLead(index) } }
-                }
-            }
-            Row(Modifier.padding(horizontal = Spacing.inset), horizontalArrangement = Arrangement.spacedBy(Spacing.buttons)) {
-                MoveButton(stringResource(R.string.block_move_up), Icons.MoveUp, canMoveUp, Modifier.weight(1f)) {
-                    onMove(true)
-                }
-                MoveButton(stringResource(R.string.block_move_down), Icons.MoveDown, canMoveDown, Modifier.weight(1f)) {
-                    onMove(false)
+                if (leads.isNotEmpty()) {
+                    FlowRow(
+                        Modifier.padding(horizontal = Spacing.inset),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.buttons),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.buttons),
+                    ) {
+                        leads.forEachIndexed { index, name -> LeadButton(name) { onLead(index) } }
+                    }
                 }
             }
             Column {
-                SheetRow(stringResource(R.string.module_edit), Icons.Edit, onEdit)
-                SheetRow(stringResource(R.string.module_add_below), Icons.Add, onAddBelow)
-                SheetRow(stringResource(R.string.block_rename), Icons.Title, onRename)
-                SheetRow(stringResource(R.string.block_duplicate), Icons.Copy, onDuplicate)
-                SheetRow(stringResource(R.string.module_hide), Icons.Hide, onHide)
-                SheetRow(stringResource(R.string.action_delete), Icons.Delete, onDelete)
+                ActionRow(stringResource(R.string.module_edit), Icons.Edit, onEdit)
+                ActionRow(stringResource(R.string.module_add_below), Icons.Add, onAddBelow)
+                ActionRow(stringResource(R.string.block_move_up), Icons.MoveUp, { onMove(true) }, enabled = canMoveUp)
+                ActionRow(stringResource(R.string.block_move_down), Icons.MoveDown, { onMove(false) }, enabled = canMoveDown)
+                ActionRow(stringResource(R.string.block_rename), Icons.Title, onRename)
+                ActionRow(stringResource(R.string.block_duplicate), Icons.Copy, onDuplicate)
+                ActionRow(stringResource(R.string.module_hide), Icons.Hide, onHide)
+                ActionRow(stringResource(R.string.action_delete), Icons.Delete, onDelete)
             }
         }
     }
@@ -198,13 +181,7 @@ internal fun ModuleSheet(
 @Composable
 private fun LeadButton(name: String, onClick: () -> Unit) {
     val palette = MaluTheme.palette
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = palette.surface,
-        contentColor = palette.ink,
-        modifier = Modifier.heightIn(min = Sizes.touch),
-    ) {
+    Pill(onClick, color = palette.surface, contentColor = palette.ink) {
         Row(
             Modifier.padding(horizontal = Spacing.textButton, vertical = Spacing.reach),
             verticalAlignment = Alignment.CenterVertically,
@@ -216,46 +193,7 @@ private fun LeadButton(name: String, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun MoveButton(text: String, icon: ImageVector, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val palette = MaluTheme.palette
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
-        color = palette.surface,
-        contentColor = if (enabled) palette.ink else palette.inkFaint,
-        modifier = modifier.heightIn(min = Sizes.button),
-    ) {
-        Row(
-            Modifier.padding(horizontal = Spacing.inset, vertical = Spacing.row),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(Sizes.glyphSmall))
-            Spacer(Modifier.size(Spacing.inline))
-            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun SheetRow(text: String, icon: ImageVector, onClick: () -> Unit) {
-    val palette = MaluTheme.palette
-    Surface(onClick = onClick, color = Color.Transparent, contentColor = palette.ink, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.heightIn(min = Sizes.option).padding(horizontal = Spacing.inset, vertical = Spacing.row),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = null, tint = palette.inkMuted, modifier = Modifier.size(Sizes.glyph))
-            Spacer(Modifier.size(Spacing.glyph))
-            Text(text, style = MaterialTheme.typography.bodyLarge)
-        }
-    }
-}
-
-internal fun usesOf(graph: AppGraph, block: Block): String? {
-    val catalog = graph.catalog.catalog.value
+internal fun usesOf(block: Block, catalog: Catalog?): String? {
     val names = EntityRefs.inModule(block.content, catalog).map { catalog?.entity(it)?.friendlyName ?: it }.sorted()
     return names.takeIf { it.isNotEmpty() }?.joinToString(", ")
 }

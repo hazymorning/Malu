@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { native, scriptPart, style } from "./page.mjs";
+import { malu } from "./malu.mjs";
+import { native, style } from "./page.mjs";
 import { board } from "./parts.mjs";
 
-const parts = [style, scriptPart("script-music.js")];
+const parts = [style, malu("script-music.js")];
 
 const ALL = 1 | 4 | 8 | 16 | 32 | 128 | 2048 | 16384 | 32768 | 262144 | 524288;
 const HALL = "media_player.hall";
@@ -16,7 +17,7 @@ const speaker = (id, state, more = {}) => ({
 const song = (title, more = {}) => ({ media_title: title, media_artist: "Band", ...more });
 
 const LINKS = `<a href="#home" data-view-link="home">Home</a><a href="#media" data-view-link="media">Media</a>`;
-const TOP = `<div class="top" data-view="media group"><a class="round key" href="#" data-view-link="start" data-back></a>
+const TOP = `<div class="top" data-view="media group"><a class="round key" href="#" data-view-link="home" data-back></a>
   <button class="pick" popovertarget="speakers" data-in="media"><span class="name" data-picked></span></button>
   <a class="round key" href="#group" data-view-link="group" data-in="media"><span class="badge" data-together></span></a></div>`;
 const player = (ids, { volumes = true } = {}) => `<section class="player" data-view="media" data-speakers="${ids.join(" ")}">
@@ -219,6 +220,25 @@ test("in a group the keys go to the leader, the volume is that of all, and a ste
   assert.equal(popup.querySelector(`[data-entity="${DEN}"]`).getAttribute("aria-label"), "Volume of Den");
 });
 
+test("what a script says of the speaker shown changes with it", async (t) => {
+  const mine = "(window.maluStyle ??= []).push(({ draw, music, setText }) => draw('#mine', (element) => setText(element, music.now().title)));";
+  const page = await home(t, [speaker(HALL, "playing", song("Song")), speaker(DEN, "paused", song("Other")), speaker(KITCHEN, "idle")],
+    { modules: [LINKS, TOP, player([HALL, DEN, KITCHEN]), `<p id="mine" data-view="media"></p>`], more: [mine] });
+  assert.equal(page.$("#mine").textContent, "Song");
+  page.$(`[data-speaker="${DEN}"]`).click();
+  await page.tick(40);
+  assert.deepEqual([page.$("[data-picked]").textContent, page.$("#mine").textContent], ["Den", "Other"]);
+});
+
+test("a group is led by the member that reports group_role master, else by the first there is", async (t) => {
+  const members = (more = {}) => ({ group_members: ["media_player.gone", DEN, HALL], ...more });
+  const page = await home(t, [speaker(HALL, "playing", song("Song", members({ group_role: "Master" }))), speaker(DEN, "playing", song("Song", members())), speaker(KITCHEN, "idle")]);
+  assert.equal(key(page, "media_next_track").dataset.entity, HALL, "wherever it stands among them");
+  changed(page, speaker(HALL, "playing", song("Song", members())));
+  await page.tick(40);
+  assert.equal(key(page, "media_next_track").dataset.entity, DEN);
+});
+
 test("a speaker alone has its own volume, its steps, and no volumes of each", async (t) => {
   const page = await home(t, [speaker(HALL, "playing", song("Song")), speaker(DEN, "idle"), speaker(KITCHEN, "idle")]);
   const level = page.$(".player .level");
@@ -360,7 +380,7 @@ test("the mini player shows one card for each group that plays, names its rooms,
   assert.ok(cards()[0].classList.contains("active") && !cards()[1].classList.contains("active"), "a paused one rests");
   assert.equal(cards()[0].querySelector(".main").dataset.entity, HALL);
   assert.equal(cards()[0].querySelector(".bar").dataset.playback, HALL);
-  assert.ok(page.document.documentElement.classList.contains("mini-two"));
+  assert.ok(!page.$(".mini-dots").hidden);
   assert.deepEqual([...page.document.querySelectorAll(".mini-dots span")].map((dot) => dot.className), ["on", ""]);
 
   cards()[1].querySelector(".mini-open").click();
@@ -368,7 +388,6 @@ test("the mini player shows one card for each group that plays, names its rooms,
   assert.equal(page.window.location.hash, "#media");
   assert.equal(page.$("[data-picked]").textContent, "Kitchen", "the card's speaker shows");
   assert.ok(page.$(".mini").hidden);
-  assert.ok(!page.document.documentElement.classList.contains("mini-on"));
   page.window.location.hash = "#group";
   await page.tick(60);
   assert.ok(page.$(".mini").hidden, "it rests in the group view too");

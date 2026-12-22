@@ -1,16 +1,25 @@
 package io.github.hazymorning.malu.ha
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.sin
 
 class HomeReadsTest {
@@ -21,7 +30,7 @@ class HomeReadsTest {
 
     private fun past(id: String, states: List<JsonElement>) = buildJsonObject { put(id, JsonArray(states)) }
 
-    private fun thinned(id: String, states: List<JsonElement>) = (HomeReads.thin(past(id, states)) as JsonObject)[id] as JsonArray
+    private fun thinned(id: String, states: List<JsonElement>) = HomeReads.thin(past(id, states))[id] as JsonArray
 
     @Test
     fun aShortPastStaysAsItIs() {
@@ -119,23 +128,77 @@ class HomeReadsTest {
     }
 
     @Test
-    fun aLongPastOfNumbersComesFromTheStatisticsAsMeansAndMeterReadings() {
+    fun aLongPastOfNumbersComesFromTheStatisticsAsMeansWithTheLowestAndTheHighestReading() {
         val statistics = HaJson.parseToJsonElement(
             """
-            {"sensor.kitchen":[{"start":1700000000000,"end":1700000300000,"mean":21.25},{"start":1700000300000,"end":1700000600000,"mean":null}],
+            {"sensor.kettle":[{"start":1700000000000,"end":1700000300000,"mean":4.000000000000001,"min":1.5,"max":9},
+                              {"start":1700000300000,"end":1700000600000,"mean":1200.5,"min":3,"max":2100},
+                              {"start":1700000600000,"end":1700000900000,"mean":null},
+                              {"start":1700000900000,"end":1700001200000,"mean":5,"min":2,"max":2000}],
              "sensor.energy":[{"start":1700000000000,"end":1700003600000,"state":1520.5}],
              "sensor.words":[]}
             """,
         ).jsonObject
-        fun mean(value: Double) = buildJsonObject {
+        fun reading(value: Double, after: Int) = buildJsonObject {
             put("s", value)
-            put("lu", 1_700_000_000.0)
+            put("lu", 1_700_000_000.0 + after)
         }
+        val kettle = listOf(reading(4.0, 0), reading(1.5, 150), reading(1200.5, 300), reading(2100.0, 450), reading(5.0, 900))
         assertEquals(
-            mapOf("sensor.kitchen" to JsonArray(listOf(mean(21.25))), "sensor.energy" to JsonArray(listOf(mean(1520.5)))),
+            mapOf("sensor.kettle" to JsonArray(kettle), "sensor.energy" to JsonArray(listOf(reading(1520.5, 0)))),
             HomeReads.statesOf(statistics),
         )
         assertEquals(emptyMap<String, JsonArray>(), HomeReads.statesOf(null))
+    }
+
+    /** What [ask] gets from a home that keeps statistics of two sensors, and the lists of IDs whose states it was asked for. */
+    private fun <T> asked(ask: suspend (HaConnection) -> T): Pair<T, List<List<String>>> = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        FakeHomeAssistant().use { home ->
+            home.on["recorder/statistics_during_period"] = { socket, message ->
+                val row = """[{"start":1700000000000,"end":1700000300000,"mean":21,"min":20,"max":22}]"""
+                socket.answer(message, """{"sensor.0":$row,"sensor.1":$row}""")
+            }
+            val states = CopyOnWriteArrayList<List<String>>()
+            home.on["history/history_during_period"] = { socket, message ->
+                val ids = message.getValue("entity_ids").jsonArray.map { it.jsonPrimitive.content }
+                states += ids
+                socket.answer(message, ids.joinToString(",", "{", "}") { """"$it":[{"s":"on","a":{"mode":"eco"},"lu":1700000000}]""" })
+            }
+            try {
+                val connection = HaConnection(lazyOf(OkHttpClient()), scope, { listOf(home.base) }, { _, _ -> "valid" }, EntityStore())
+                connection.start()
+                withTimeout(20_000) { ask(connection) } to states
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun theDayOfManyEntitiesLeavesNoneOutAndUnpacksOnlyAFewAtATime() {
+        val ids = List(30) { "sensor.$it" }
+        val (past, asked) = asked { HomeReads.history(it, ids, hours = 24) }
+        assertEquals(ids.toSet(), past.keys)
+        assertEquals("numbers come from the statistics", ids.drop(2), asked.flatten())
+        assertTrue("$asked", asked.all { it.size <= 4 })
+        assertEquals("a few hours come as they were", ids, asked { HomeReads.history(it, ids, hours = 6) }.second.flatten())
+    }
+
+    @Test
+    fun anAttributesPastLeavesNoneOutEither() {
+        val ids = List(5) { "climate.$it" }
+        val (past, asked) = asked { HomeReads.history(it, ids, hours = 24, attribute = "mode") }
+        assertEquals(ids.toSet(), past.keys)
+        assertEquals(List(5) { "eco" }, past.values.map { it.jsonArray.single().jsonObject.getValue("s").jsonPrimitive.content })
+        assertTrue("$asked", asked.all { it.size <= 4 })
+    }
+
+    @Test
+    fun aPastOfFarTooManyEntitiesIsRefused() {
+        val (failure, asked) = asked { runCatching { HomeReads.history(it, List(1_000) { n -> "sensor.$n" }, hours = 24) }.exceptionOrNull() }
+        assertEquals("invalid_format", (failure as? HaError)?.code)
+        assertEquals(emptyList<List<String>>(), asked)
     }
 
     @Test
@@ -164,12 +227,12 @@ class HomeReadsTest {
                 heater("off", null, 19.6, 6.0),
             ),
         )
-        val actions = HomeReads.pastOf("hvac_action", answer) as JsonObject
+        val actions = HomeReads.pastOf("hvac_action", answer)
         assertEquals(
             past("climate.bath", listOf(state("idle", 1.0), state("heating", 3.0), state("unavailable", 4.0), state("heating", 5.0), state("unknown", 6.0))),
             actions,
         )
-        val temperatures = (HomeReads.pastOf("current_temperature", answer) as JsonObject)["climate.bath"] as JsonArray
+        val temperatures = HomeReads.pastOf("current_temperature", answer)["climate.bath"] as JsonArray
         assertEquals(listOf("19.5", "19.7", "unavailable", "19.6"), temperatures.map { it.jsonObject.getValue("s").jsonPrimitive.content })
     }
 }

@@ -1,14 +1,11 @@
 package io.github.hazymorning.malu.ui.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,20 +26,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.Here
 import io.github.hazymorning.malu.R
-import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ha.ConnectionStatus
 import io.github.hazymorning.malu.ha.LocalAddress
 import io.github.hazymorning.malu.ha.NetworkFingerprint
 import io.github.hazymorning.malu.ha.normalizeServerUrl
 import io.github.hazymorning.malu.ui.BandRow
-import io.github.hazymorning.malu.ui.DiscardDialog
+import io.github.hazymorning.malu.ui.DiscardQuestion
 import io.github.hazymorning.malu.ui.Field
 import io.github.hazymorning.malu.ui.GroupedPage
+import io.github.hazymorning.malu.ui.Question
 import io.github.hazymorning.malu.ui.QuietButton
 import io.github.hazymorning.malu.ui.Route
 import io.github.hazymorning.malu.ui.SaveBar
 import io.github.hazymorning.malu.ui.SettingsGroup
 import io.github.hazymorning.malu.ui.onboarding.CertificateQuestion
+import io.github.hazymorning.malu.ui.onboarding.HomeQuestion
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.theme.Icons
 import kotlinx.coroutines.Dispatchers
@@ -56,8 +54,11 @@ fun ConnectionScreen(graph: AppGraph, onBack: () -> Unit, onNavigate: (Route) ->
     val toaster = rememberToaster()
     val server by graph.servers.server.collectAsStateWithLifecycle()
     val status by graph.connection.status.collectAsStateWithLifecycle()
-    val internalField = rememberTextFieldState(server?.internalUrl.orEmpty())
-    val externalField = rememberTextFieldState(server?.externalUrl.orEmpty())
+    val given = listOf(server?.internalUrl.orEmpty(), server?.externalUrl.orEmpty())
+    // What the fields hold unless the user types: Home Assistant may name other addresses while the page is open.
+    var filled by rememberSaveable { mutableStateOf(given) }
+    val internalField = rememberTextFieldState(given[0])
+    val externalField = rememberTextFieldState(given[1])
     val internal = internalField.text.toString()
     val external = externalField.text.toString()
     var internalError by remember { mutableStateOf<String?>(null) }
@@ -68,14 +69,20 @@ fun ConnectionScreen(graph: AppGraph, onBack: () -> Unit, onNavigate: (Route) ->
     var confirmHome by rememberSaveable { mutableStateOf<String?>(null) }
     // Home networks matter only to a server with an http address.
     val plain = remember(server) { server?.addresses?.any { !it.isHttps } == true }
-    val skipsLocal by graph.routing.skipsLocal.collectAsStateWithLifecycle()
+    val refused by graph.routing.localRefused.collectAsStateWithLifecycle(false)
     val network by graph.routing.network.collectAsStateWithLifecycle()
     val here = Here.of(network, server)
     // A question about one network is dropped once the phone is on another.
     LaunchedEffect(here?.id) { if (here?.id != confirmHome) confirmHome = null }
     var signingOut by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf<ConnectionStatus.CertificateChanged?>(null) }
-    val changed = internal.trim() != server?.internalUrl.orEmpty() || external.trim() != server?.externalUrl.orEmpty()
+    val changed = listOf(internal.trim(), external.trim()) != filled
+    fun fill(internal: String, external: String) {
+        internalField.setTextAndPlaceCursorAtEnd(internal)
+        externalField.setTextAndPlaceCursorAtEnd(external)
+        filled = listOf(internal, external)
+    }
+    LaunchedEffect(given) { if (!changed && given != filled) fill(given[0], given[1]) }
     // A way off the page that waits for the user to discard the changed addresses.
     var held by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun leave(move: () -> Unit) {
@@ -117,8 +124,7 @@ fun ConnectionScreen(graph: AppGraph, onBack: () -> Unit, onNavigate: (Route) ->
                     addressesSet = true,
                 )
             }
-            internalField.setTextAndPlaceCursorAtEnd(local?.toString().orEmpty())
-            externalField.setTextAndPlaceCursorAtEnd(outside?.toString().orEmpty())
+            fill(local?.toString().orEmpty(), outside?.toString().orEmpty())
             graph.connection.retry(closeSession = true)
             toaster.say(resources.getString(R.string.addresses_saved))
         }
@@ -136,12 +142,11 @@ fun ConnectionScreen(graph: AppGraph, onBack: () -> Unit, onNavigate: (Route) ->
         },
         modifier = Modifier.imePadding(),
     ) {
-        val refused = skipsLocal && status !is ConnectionStatus.Connected
         val newCertificate = status as? ConnectionStatus.CertificateChanged
         SettingsGroup {
             band {
                 BandRow(
-                    title = if (refused) stringResource(R.string.connection_local_refused) else statusText(status),
+                    title = statusText(status, refused),
                     glyph = Icons.Home,
                     busy = status == ConnectionStatus.Connecting,
                     trailingControl = when {
@@ -215,7 +220,7 @@ fun ConnectionScreen(graph: AppGraph, onBack: () -> Unit, onNavigate: (Route) ->
     }
 
     held?.let { move ->
-        DiscardDialog(
+        DiscardQuestion(
             onDiscard = {
                 held = null
                 move()
@@ -224,41 +229,30 @@ fun ConnectionScreen(graph: AppGraph, onBack: () -> Unit, onNavigate: (Route) ->
         )
     }
 
-    val asked = here?.takeIf { it.id == confirmHome }
-    if (asked != null) {
-        val vpn = asked.kind == NetworkFingerprint.Kind.VPN
-        AlertDialog(
-            onDismissRequest = { confirmHome = null },
-            title = { Text(stringResource(if (vpn) R.string.home_network_confirm_vpn_title else R.string.home_network_confirm_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.paragraph)) {
-                    Text(stringResource(if (vpn) R.string.home_network_confirm_vpn_message else R.string.home_network_confirm_message))
-                    if (!vpn && !asked.router) Text(stringResource(R.string.home_network_confirm_plain))
-                }
+    here?.takeIf { it.id == confirmHome }?.let { asked ->
+        HomeQuestion(
+            here = asked,
+            onHome = {
+                confirmHome = null
+                graph.routing.makeHome(asked.id)
             },
-            confirmButton = {
-                QuietButton(stringResource(R.string.home_network_confirm), onClick = {
-                    confirmHome = null
-                    graph.routing.makeHome(asked.id)
-                })
-            },
-            dismissButton = { QuietButton(stringResource(R.string.action_cancel), { confirmHome = null }) },
+            onDismiss = { confirmHome = null },
         )
     }
 
     if (confirmLogout) {
-        AlertDialog(
-            onDismissRequest = { if (!signingOut) confirmLogout = false },
-            title = { Text(stringResource(R.string.logout_title)) },
-            text = { Text(stringResource(R.string.logout_message)) },
-            confirmButton = {
-                QuietButton(stringResource(R.string.connection_logout), enabled = !signingOut, onClick = {
-                    signingOut = true
-                    scope.launch { graph.signOut() }
-                })
+        Question(
+            title = stringResource(R.string.logout_title),
+            yes = stringResource(R.string.connection_logout),
+            onYes = {
+                signingOut = true
+                scope.launch { graph.signOut() }
             },
-            dismissButton = { QuietButton(stringResource(R.string.action_cancel), { confirmLogout = false }, enabled = !signingOut) },
-        )
+            onNo = { confirmLogout = false },
+            busy = signingOut,
+        ) {
+            Text(stringResource(R.string.logout_message))
+        }
     }
 }
 

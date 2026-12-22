@@ -1,0 +1,162 @@
+package io.github.hazymorning.malu.ui
+
+import android.app.Application
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import io.github.hazymorning.malu.AppGraph
+import io.github.hazymorning.malu.Setup
+import io.github.hazymorning.malu.content.Cards
+import io.github.hazymorning.malu.content.MaluStyle
+import io.github.hazymorning.malu.data.Block
+import io.github.hazymorning.malu.data.BlockKind
+import io.github.hazymorning.malu.design.Spacing
+import io.github.hazymorning.malu.ui.blocks.BlocksScreen
+import io.github.hazymorning.malu.ui.cards.AddCardScreen
+import io.github.hazymorning.malu.ui.dashboard.AddBar
+import io.github.hazymorning.malu.ui.dashboard.EditBar
+import io.github.hazymorning.malu.ui.dashboard.ModuleSheet
+import io.github.hazymorning.malu.ui.onboarding.SetupScreen
+import io.github.hazymorning.malu.ui.onboarding.WelcomeScreen
+import io.github.hazymorning.malu.ui.settings.BackupScreen
+import io.github.hazymorning.malu.ui.settings.ConnectionScreen
+import io.github.hazymorning.malu.ui.settings.FontsScreen
+import io.github.hazymorning.malu.ui.settings.LicencesScreen
+import io.github.hazymorning.malu.ui.settings.SettingsScreen
+import io.github.hazymorning.malu.ui.settings.UpdatesSheet
+import io.github.hazymorning.malu.ui.theme.MaluTheme
+import io.github.hazymorning.malu.web.PageHost
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.math.abs
+
+/** What holds for every screen of the app, measured on each at the size of a phone. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "de-w411dp-h911dp-420dpi", application = Application::class)
+class ScreensTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val nothing = {}
+
+    private fun screens(graph: AppGraph): Map<String, @Composable () -> Unit> {
+        graph.library.addAll(MaluStyle.blocks(Cards.Texts(rule.activity)))
+        val card = Block(kind = BlockKind.MODULE, name = "Licht", content = "<section></section>")
+        return mapOf(
+            "settings" to { SettingsScreen(graph, nothing, {}, nothing) },
+            "connection" to { ConnectionScreen(graph, nothing, {}) },
+            "backup" to { BackupScreen(graph, nothing) },
+            "fonts" to { FontsScreen(graph, nothing) },
+            "licences" to { LicencesScreen(nothing) },
+            "styles" to { BlocksScreen(graph, BlockKind.STYLE, nothing, {}, nothing) },
+            "add a card" to { AddCardScreen(graph, null, nothing, {}, {}) },
+            "start" to { SetupScreen(graph, Setup.Choose) },
+            "welcome" to { WelcomeScreen(graph) {} },
+            "a card's sheet" to {
+                ModuleSheet(card, "Lampe", listOf("Bad"), {}, true, false, nothing, nothing, nothing, {}, nothing, nothing, nothing, nothing)
+            },
+            "updates" to { UpdatesSheet(graph, nothing) },
+            "a question" to { DiscardQuestion(nothing, nothing) },
+            "a page that keeps stopping" to {
+                PageTrouble(rememberPageHost(graph, object : PageHost.Listener {}), PageHost.Trouble.STOPPING, nothing, "Einstellungen" to nothing)
+            },
+            "the bar of edit mode" to { EditBar({}, nothing) },
+            "the bar below" to { AddBar(nothing) },
+        )
+    }
+
+    private fun onEach(check: (screen: String, nodes: List<SemanticsNode>) -> Unit) {
+        val screens = screens(signedIn(rule.activity.application))
+        var shown by mutableStateOf<@Composable () -> Unit>({})
+        rule.setContent { MaluTheme { Surface(Modifier.fillMaxSize()) { shown() } } }
+        for ((name, screen) in screens) {
+            shown = screen
+            rule.waitForIdle()
+            // A sheet and a question lie in a window of their own, the last one.
+            check(name, rule.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().last().below())
+        }
+    }
+
+    private fun SemanticsNode.below(): List<SemanticsNode> = children.flatMap { listOf(it) + it.below() }
+
+    // Where a node lies, also when that is out of sight.
+    private val SemanticsNode.top get() = positionInRoot.y
+    private val SemanticsNode.bottom get() = positionInRoot.y + size.height
+
+    @Test
+    fun everySectionKeepsItsDistance() {
+        val wrong = mutableListOf<String>()
+        var measured = 0
+        onEach { screen, nodes ->
+            val density = nodes.first().layoutInfo.density.density
+            // A row counts as a whole, not by the words in it.
+            val seen = nodes.filter { it.children.isEmpty() || it.config.isMergingSemanticsOfDescendants }
+            nodes.filter { SemanticsProperties.Heading in it.config }.drop(1).forEach { title ->
+                val above = (title.top - seen.map { it.bottom }.filter { it <= title.top }.max()) / density
+                val under = (seen.map { it.top }.filter { it >= title.bottom }.min() - title.bottom) / density
+                val words = title.config[SemanticsProperties.Text].joinToString()
+                if (abs(above - Spacing.section.value) > ROUNDING) wrong += "$screen: $above dp above „$words“"
+                if (abs(under - Spacing.heading.value) > ROUNDING) wrong += "$screen: $under dp under „$words“"
+                measured++
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+        assertEquals("sections measured", true, measured >= 7)
+    }
+
+    @Test
+    fun whateverIsTappedSaysWhatItIs() {
+        val mute = mutableListOf<String>()
+        onEach { screen, nodes ->
+            nodes.filter { hasClickAction().matches(it) && it.config.getOrNull(SemanticsActions.SetText) == null }
+                // Material's own shade beside a sheet fills the window; a tap on it closes the sheet.
+                .filter { it.config.getOrNull(SemanticsProperties.Role) == null && it.size != it.root?.semanticsOwner?.rootSemanticsNode?.size }
+                .forEach { mute += "$screen: ${it.config}" }
+        }
+        assertEquals(emptyList<String>(), mute)
+    }
+
+    @Test
+    fun aQuestionCanBeReadToItsEndInLargeLetters() {
+        val end = "Hier endet, was zu lesen war."
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                MaluTheme {
+                    Question("Vertrauen?", "Ja", nothing, nothing) {
+                        repeat(12) { Text("Ein Absatz, der in großen Buchstaben über mehrere Zeilen läuft.") }
+                        Text(end)
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(end).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Ja").assertIsDisplayed()
+    }
+
+    private companion object {
+        /** A distance falls on whole pixels, one of which is less than half a dp here. */
+        const val ROUNDING = 0.8f
+    }
+}

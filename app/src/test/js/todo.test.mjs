@@ -95,6 +95,41 @@ test("a list that cannot be read is read again after its wait", async (t) => {
   assert.equal(reads().length, 2);
 });
 
+test("a list is read again as the app comes back or its view opens, once a minute has passed, as its count tells no new text", async (t) => {
+  const { page, asked, read, rows } = await list(t, [item("1", "Milk"), item("2", "Eggs")]);
+  const back = async () => {
+    page.document.dispatchEvent(new page.window.Event("visibilitychange"));
+    await page.tick(20);
+  };
+  await page.tick(20000);
+  await back();
+  assert.equal(asked("todo.get_items").length, 1, "within the minute it stays as it is");
+  await page.tick(40000);
+  await back();
+  assert.equal(asked("todo.get_items").length, 2);
+  await read([item("1", "Oat milk"), item("2", "Eggs")]);
+  assert.deepEqual(rows("open"), ["Oat milk", "Eggs"]);
+});
+
+test("the items the phone kept of a list show at once at the next start, and are read anew", async (t) => {
+  const card = `<div class="todo" data-todo="todo.shopping"></div>`;
+  const kept = { "todo.shopping": [item("1", "Milk"), item("2", "Eggs"), null, "junk"] };
+  const page = await board(t, [card], {
+    states: { "todo.shopping": shopping(2) },
+    stub: (window) => window.localStorage.setItem("malu.lists", JSON.stringify(kept)),
+  });
+  const rows = () => [...page.document.querySelectorAll(".todo-open .name")].map((name) => name.textContent);
+  assert.deepEqual(rows(), ["Milk", "Eggs"]);
+  page.$(".todo-item .check").click();
+  const [reading, ticked] = page.calls();
+  assert.deepEqual([reading.action, ticked.action, ticked.data.item], ["todo.get_items", "todo.update_item", "1"], "a tap on one acts on its item");
+  native(page, { t: "result", id: reading.id, ok: true, response: { "todo.shopping": { items: [item("2", "Eggs"), item("3", "Tea"), item("1", "Milk")] } } });
+  await page.tick(20);
+  assert.deepEqual(rows(), ["Eggs", "Tea", "Milk"]);
+  assert.equal(page.$('[data-key="1"] .check').getAttribute("aria-checked"), "true", "and an answer older than the tap leaves it");
+  assert.deepEqual(JSON.parse(page.window.localStorage.getItem("malu.lists"))["todo.shopping"].map(({ summary }) => summary), ["Eggs", "Tea", "Milk"]);
+});
+
 test("a to-do item or an event whose text holds braces with a NUL between them shows that text, not an entity", async (t) => {
   const summary = "Milk {\u0000{lock.door}}";
   const page = await board(t,
@@ -122,7 +157,7 @@ test("a to-do item or an event whose text holds braces with a NUL between them s
   answer("calendar.get_events", { "calendar.family": { events: [{ summary, start: "2026-12-15T10:00:00+00:00", end: "2026-12-15T11:00:00+00:00" }] } });
   await page.tick(40);
 
-  const shown = [page.$(".todo-item .name"), page.$("[data-events] .name")];
+  const shown = [page.$(".todo-item .name"), page.$("[data-block='events'] .name")];
   assert.ok(shown.every(Boolean), "both show");
   for (const element of shown) assert.doesNotMatch(element.textContent, /locked/, "the text, not the lock");
   assert.ok(!page.needed().includes("lock.door"), "no other entity is read");

@@ -1,15 +1,14 @@
 // Malu script: music. It acts only through Home Assistant's media player actions; what a player cannot do does not show.
 (window.maluStyle ??= []).push((style) => {
   const {
-    html, all, editing, friendly, listOf, setText, pictureSource, setPicture, LANG, word, number, percent, esc, svg,
-    attributes, tile, levelRow, live, show, refuse, redraw, step, cover, appName, dragAs, opens, closeSheet, pullable,
-    goBack, leaderOf, deviceOf, controlOf, supports, still, offer, playerKey, CLOCK, SOUNDING, GONE, exists, listed,
-    mean, samples,
+    html, all, goBack, refuse, exists, friendly, listOf, setText, fill, made, esc, svg, still, MOVE, pictureSource,
+    setPicture, samples, cover, listed, mean, number, percent, word, draw, redraw, supports, attributes, live, tile, GONE,
+    dragAs, closeSheet, pullable, opens, appName, deviceOf, controlOf, SOUNDING, levelRow, playerKey, T, texts, share,
   } = style;
 
-  const T = {
+  texts({
     de: {
-      nothing: "Nichts läuft", music: "Musik", play: "Wiedergabe", pause: "Pause",
+      nothing: "Nichts läuft", music: "Musik", openMedia: "Medien öffnen", play: "Wiedergabe",
       chooseNow: (name) => `Lautsprecher wählen, gerade ${name}`, group: "Gruppieren",
       groupCount: (n) => `Gruppieren, ${n} Lautsprecher spielen zusammen`, all: "Alle",
       allVolume: (n) => `Lautstärke aller ${n} Lautsprecher`,
@@ -21,7 +20,7 @@
       leads: "Gibt den Ton an", along: "Spielt mit", with: (names) => `Mit ${names}`,
     },
     en: {
-      nothing: "Nothing playing", music: "Music", play: "Play", pause: "Pause",
+      nothing: "Nothing playing", music: "Music", openMedia: "Open media", play: "Play",
       chooseNow: (name) => `Choose speaker, now ${name}`, group: "Group speakers",
       groupCount: (n) => `Group speakers, ${n} play together`, all: "All",
       allVolume: (n) => `Volume of all ${n} speakers`,
@@ -32,14 +31,14 @@
       togetherWith: (name) => `Together with ${name}`, join: "Add", joining: "Joining …", leaving: "Leaving …",
       leads: "Leads the group", along: "Plays along", with: (names) => `With ${names}`,
     },
-  }[LANG];
+  });
 
   const REPEATS = ["off", "all", "one"];
   // How long a tap that groups speakers waits for them to report it.
   const JOIN_WAIT = 15000;
   const PICKED = "malu.music";
-  // gap and fade are those of the title's style.
-  const MARQUEE = { wait: 2600, speed: 30, gap: 48, fade: 20 };
+  // A long title rests this long, in milliseconds, then runs so many pixels a second.
+  const MARQUEE = { wait: 2600, speed: 30 };
 
   const playerOf = () => document.querySelector(".player[data-speakers]");
   const speakers = () => listOf(playerOf()?.dataset.speakers);
@@ -55,6 +54,13 @@
     else if (element.getAttribute(name) !== value) element.setAttribute(name, value);
   };
 
+  // A group's leader: the member that reports group_role master, else the first of group_members.
+  const leaderOf = (id) => {
+    const members = ha.attr(id, "group_members");
+    if (!Array.isArray(members) || members.length < 2 || !members.includes(id)) return id;
+    const present = members.filter(exists);
+    return present.find((member) => String(ha.attr(member, "group_role")).toLowerCase() === "master") ?? present[0] ?? id;
+  };
   const groupOf = (id) => {
     const lead = leaderOf(id);
     const members = ha.attr(lead, "group_members");
@@ -94,7 +100,11 @@
     const saved = localStorage.getItem(PICKED);
     return list.includes(saved) ? saved : list.find((id) => sounding(nowOf(id))) ?? list[0];
   };
-  const pick = (id) => localStorage.setItem(PICKED, id);
+  // Whatever shows the speaker picked, also in a script of one's own, is drawn with it.
+  const pick = (id) => {
+    localStorage.setItem(PICKED, id);
+    redraw();
+  };
   const speakerIn = (now, list) => now.group.find((id) => list.includes(id));
 
   function playing(list) {
@@ -144,7 +154,7 @@
     };
     back.onload = reveal;
     back.onerror = speak;
-    if (back.getAttribute("src") !== wanted) back.src = wanted;
+    setPicture(back, picture);
     if (!back.complete || !back.naturalWidth) return true;
     reveal();
     return false;
@@ -180,7 +190,8 @@
     tint.style.setProperty("--cover-tone", `rgb(${sum.map((part) => Math.round(part / 64)).join(" ")})`);
   }
 
-  // A title too long for its line runs; it measures only when its text or width changes, and rests out of sight.
+  // A title too long for its line runs until its copy stands in its place. It measures only when its text or width changes,
+  // and rests out of sight. Only its transform moves, which costs the page nothing while it goes on.
   const marquees = new WeakMap();
   function runTitle(title, measure) {
     const run = title.querySelector(".run");
@@ -191,28 +202,20 @@
     const was = marquees.get(title);
     const look = `${said.textContent}|${moving}`;
     if (!measure && was?.look === look) return;
-    was?.animations.forEach((animation) => animation.cancel());
-    const width = moving ? said.scrollWidth : 0;
-    const long = width > title.clientWidth + 1;
-    title.classList.toggle("running", long);
-    setText(copy, long ? said.textContent : "");
-    const animations = [];
-    if (long) {
-      const distance = width + MARQUEE.gap;
-      const total = MARQUEE.wait + (distance / MARQUEE.speed) * 1000;
-      const rest = MARQUEE.wait / total;
-      const edge = Math.min(0.04, (1 - rest) / 4);
-      const timing = { duration: total, iterations: Infinity, easing: "linear" };
-      animations.push(run.animate([
-        { transform: "translateX(0)", offset: 0 }, { transform: "translateX(0)", offset: rest },
-        { transform: `translateX(${(-distance).toFixed(1)}px)`, offset: 1 },
-      ], timing), title.animate([
-        { "--title-fade": "0px", offset: 0 }, { "--title-fade": "0px", offset: rest },
-        { "--title-fade": `${MARQUEE.fade}px`, offset: rest + edge }, { "--title-fade": `${MARQUEE.fade}px`, offset: 1 - edge },
-        { "--title-fade": "0px", offset: 1 },
-      ], timing));
+    was?.animation?.cancel();
+    title.classList.remove("running");
+    setText(copy, "");
+    let animation = null;
+    if (moving && said.scrollWidth > said.clientWidth + 1) {
+      title.classList.add("running");
+      setText(copy, said.textContent);
+      const distance = copy.getBoundingClientRect().left - said.getBoundingClientRect().left;
+      const duration = MARQUEE.wait + (distance / MARQUEE.speed) * 1000;
+      animation = run.animate([
+        { transform: "translateX(0)" }, { transform: "translateX(0)", offset: MARQUEE.wait / duration }, { transform: `translateX(${-distance}px)` },
+      ], { duration, iterations: Infinity });
     }
-    marquees.set(title, { look, animations });
+    marquees.set(title, { look, animation });
   }
   const titles = new ResizeObserver((entries) => entries.forEach(({ target }) => runTitle(target, true)));
 
@@ -230,6 +233,8 @@
     skipping = null;
   }
 
+  // What the player says, a title and a second line, for each place that says it.
+  const spoken = new WeakMap();
   function stage(player, now) {
     const art = player.querySelector(":scope > .art");
     let loading = false;
@@ -244,19 +249,19 @@
     // The second line names the speaker where nothing else fills it, so that the title keeps its place.
     const second = now.artist || nameOf(now.id);
     const said = `${now.title}\n${second}`;
-    if (words && words.dataset.said !== said) {
+    if (words && spoken.get(words) !== said) {
       sayWhenReady(said, () => {
-        const before = words.dataset.said;
-        words.dataset.said = said;
+        const before = spoken.get(words);
+        spoken.set(words, said);
         const title = player.querySelector(".title");
         setText(title?.querySelector(".said") ?? title, now.title);
         if (title) runTitle(title, true);
         setText(player.querySelector(".artist"), second);
         skipped();
-        if (before !== undefined && at(playerView()) && !still()) {
-          words.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+        if (before && at(playerView()) && !still()) {
+          words.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
         }
-      }, loading && words.dataset.said !== undefined);
+      }, loading && spoken.has(words));
     } else if (skipping && ha.attr(skipping.id, "media_position_updated_at") !== skipping.since) {
       skipped();
     }
@@ -303,7 +308,7 @@
     const stop = now.kind === "told" && now.stop;
     const power = !stop && now.state === "off" && supports(now.lead, "turnOn");
     const [action, entity, label] = stop ? ["media_player.media_stop", now.control, stop]
-      : power ? ["media_player.turn_on", now.lead, style.T.turnOn]
+      : power ? ["media_player.turn_on", now.lead, T.turnOn]
         : ["media_player.media_play_pause", now.control, now.state === "playing" || now.state === "buffering" ? T.pause : T.play];
     set(main, "data-action", action);
     set(main, "data-entity", entity);
@@ -339,27 +344,29 @@
     const row = holder.closest(".level-row");
     (row ?? holder).hidden = !ids.length && now.kind !== "gone";
     for (const key of row ? all(":scope > .step-key", row) : []) key.disabled = !ids.length;
-    if (holder.classList.contains("sliding") || holder.style.getPropertyValue("--drag")) return;
+    if (holder.hasAttribute("data-held")) return;
     const together = now.group.length > 1;
     const levels = ids.map((id) => number(ha.attr(id, "volume_level")) ?? 0);
     const average = mean(levels) || 0;
     set(holder, "data-entity", together ? null : now.id);
     set(holder, "data-drag", together ? "group" : "volume");
     holder.classList.toggle("on", together && now.group.some((id) => ha.state(id) === "playing"));
-    if (together) holder.querySelector(".fill")?.style.setProperty("--level", String(Math.round(average * 100) / 100));
-    setText(holder.querySelector(".name"), together ? T.all : style.T.volume);
+    setText(holder.querySelector(".name"), together ? T.all : T.volume);
     const muted = ids.length > 0 && ids.every((id) => ha.attr(id, "is_volume_muted") === true);
-    setText(holder.querySelector(".status"), !ids.length ? word("unavailable") : muted ? style.T.muted : percent(average * 100));
-    set(holder, "aria-label", together ? T.allVolume(now.group.length) : style.T.volume);
+    setText(holder.querySelector(".status"), !ids.length ? word("unavailable") : muted ? T.muted : percent(average * 100));
+    set(holder, "aria-label", together ? T.allVolume(now.group.length) : T.volume);
   }
   // A group's volume moves all in the proportions they had when it began: one at 0 stays there, a quiet one falls silent
   // only with all, and a muted one sounds again once the level rises.
   let leveling = null;
+  const levelsOf = () => volumesOf(nowOf(picked())).map((id) => [id, number(ha.attr(id, "volume_level")) ?? 0]);
+  const meanOf = (levels) => mean(levels.map(([, level]) => level)) || 0;
   dragAs("group", {
+    level: () => Math.round(meanOf(levelsOf()) * 100) / 100,
     set: (share, holder, last) => {
       if (!leveling) {
-        const levels = volumesOf(nowOf(picked())).map((id) => [id, number(ha.attr(id, "volume_level")) ?? 0]);
-        leveling = { levels, average: mean(levels.map(([, each]) => each)) || 0 };
+        const levels = levelsOf();
+        leveling = { levels, average: meanOf(levels) };
       }
       for (const [id, before] of leveling.levels) {
         const scaled = leveling.average > 0 ? (before * share) / leveling.average : share;
@@ -375,15 +382,8 @@
 
   const volumeSpec = (id, extra = {}) => ({
     id, tint: "media", icon: "volume", name: nameOf(id), status: live(id, "volume"), meter: true, drag: "volume", fill: true,
-    extra: { "aria-label": style.T.volumeOf(nameOf(id)), ...extra },
+    extra: { "aria-label": T.volumeOf(nameOf(id)), ...extra },
   });
-  const made = (markup) => {
-    const template = document.createElement("template");
-    template.innerHTML = markup;
-    const element = template.content.firstElementChild;
-    all("[data-show]", element).forEach(show);
-    return element;
-  };
   function spread(player, now) {
     const holder = player.querySelector(".level[aria-controls]");
     const popup = holder && document.getElementById(holder.getAttribute("aria-controls"));
@@ -392,10 +392,7 @@
     const grouped = now.group.length > 1;
     holder.querySelector(".spread")?.toggleAttribute("hidden", !grouped);
     if (!grouped) return closeSheet(popup);
-    const ids = roomsOf(now);
-    if (list.dataset.shown === ids.join(" ")) return;
-    list.dataset.shown = ids.join(" ");
-    list.replaceChildren(...ids.map((id) => made(tile(volumeSpec(id)))));
+    fill(list, roomsOf(now).map((id) => tile(volumeSpec(id))).join(""));
   }
   function spreadTap(holder) {
     const popup = document.getElementById(holder.getAttribute("aria-controls"));
@@ -410,16 +407,14 @@
     const list = holder?.querySelector(".grid");
     if (!list) return;
     const ids = roomsOf(now);
-    if (holder.dataset.shown === ids.join(" ")) return;
-    const smooth = !arrived && !still() && holder.dataset.shown !== undefined;
-    const rows = all(":scope > .level-row", list);
-    const spots = new Map(smooth ? rows.map((row) => [row, row.getBoundingClientRect()]) : []);
+    const have = new Map(all(":scope > .level-row", list).map((row) => [row.querySelector("[data-entity]").dataset.entity, row]));
+    if ([...have.keys()].join(" ") === ids.join(" ")) return;
+    const smooth = !arrived && !still() && have.size > 0;
+    const spots = new Map(smooth ? [...have.values()].map((row) => [row, row.getBoundingClientRect()]) : []);
     const from = smooth ? holder.offsetHeight : 0;
-    holder.dataset.shown = ids.join(" ");
     shifts.forEach((animation) => animation.cancel());
     shifts = [];
     holder.classList.remove("moving");
-    const have = new Map(rows.map((row) => [row.querySelector("[data-entity]")?.dataset.entity, row]));
     for (const [id, row] of have) if (!ids.includes(id)) row.remove();
     const added = [];
     ids.forEach((id, index) => {
@@ -428,18 +423,17 @@
       if (list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null);
     });
     if (!smooth) return;
-    const ease = "cubic-bezier(.4, 0, .2, 1)";
-    for (const row of added) shifts.push(row.animate([{ opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1 }], { duration: 220, delay: 160, easing: "ease-out", fill: "backwards" }));
+    for (const row of added) shifts.push(row.animate([{ opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1 }], { ...MOVE, delay: MOVE.duration / 2, fill: "backwards" }));
     for (const [row, was] of spots) {
       if (!row.isConnected) continue;
       const place = row.getBoundingClientRect();
       const [dx, dy] = [was.left - place.left, was.top - place.top];
-      if (Math.abs(dx) + Math.abs(dy) > 0.5) shifts.push(row.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration: 320, easing: ease }));
+      if (Math.abs(dx) + Math.abs(dy) > 0.5) shifts.push(row.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], MOVE));
     }
     const to = holder.offsetHeight;
     if (Math.abs(to - from) < 1) return;
     holder.classList.add("moving");
-    const growth = holder.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 320, easing: ease });
+    const growth = holder.animate([{ height: `${from}px` }, { height: `${to}px` }], MOVE);
     growth.onfinish = () => holder.classList.remove("moving");
     shifts.push(growth);
   }
@@ -468,11 +462,8 @@
     setText(document.querySelector("[data-together-line]"), now.group.length > 1 ? namesOf(now.group) : T.only(nameOf(now.id)));
     setText(document.querySelector("[data-together-title]"), T.togetherWith(nameOf(now.id)));
     const others = supports(now.id, "group") ? list.filter((id) => id !== now.id && supports(id, "group")) : [];
-    if (holder.dataset.shown !== `${now.id} ${others.join(" ")}`) {
-      holder.dataset.shown = `${now.id} ${others.join(" ")}`;
-      holder.innerHTML = others.map((id) => `<button class="tile media join" data-join="${esc(id)}" aria-pressed="false">${svg("check", "tick")}`
-        + `<span class="text"><span class="name">${esc(nameOf(id))}</span><span class="status"></span></span></button>`).join("");
-    }
+    fill(holder, others.map((id) => `<button class="tile media join" data-join="${esc(id)}" aria-pressed="false">${svg("check", "tick")}`
+      + `<span class="text"><span class="name">${esc(nameOf(id))}</span><span class="status"></span></span></button>`).join(""));
     for (const row of all("[data-join]", holder)) {
       const id = row.dataset.join;
       const inside = now.group.includes(id);
@@ -500,11 +491,11 @@
         : ["media_player.join", { group_members: [id] }, lead];
     ha.haptic();
     moving.set(id, !inside);
-    redraw();
+    again();
     const done = await answered([ha.call(action, data, { entity_id: target })], () => groupOf(anchor).includes(id) === !inside);
     moving.delete(id);
     if (!done) refuse(row);
-    redraw();
+    again();
   }
 
   let party = "";
@@ -537,13 +528,13 @@
     ha.haptic();
     party = grouped ? "parting" : "gathering";
     if (list.includes(lead)) pick(lead);
-    redraw();
+    again();
     const done = await (grouped
       ? answered(members.map((id) => ha.call("media_player.unjoin", {}, { entity_id: id })), () => list.every((id) => groupOf(id).length === 1))
       : answered([ha.call("media_player.join", { group_members: members }, { entity_id: lead })], () => members.every((id) => groupOf(lead).includes(id))));
     party = "";
     if (!done) refuse(key);
-    redraw();
+    again();
   }
 
   function sayOf(now, id) {
@@ -572,7 +563,6 @@
     ha.haptic();
     pick(row.dataset.speaker);
     closeSheet(row.closest("[popover]"));
-    redraw();
   }
 
   function top(now, list) {
@@ -604,7 +594,7 @@
     const dots = aside?.querySelector(".mini-dots");
     if (!track || !dots) return;
     const view = playerView();
-    const open = { href: `#${view}`, label: style.T.openMedia, icon: "music", keys: "" };
+    const open = { href: `#${view}`, label: T.openMedia, icon: "music", keys: "" };
     const cards = at(view) || at(groupView()) ? [] : [
       ...playing(list).map((now) => ({
         ...open, hold: now.lead, listen: speakerIn(now, list), icon: now.icon, playback: now.control,
@@ -634,8 +624,6 @@
     });
     if (aside.hidden !== !cards.length) aside.hidden = !cards.length;
     if (dots.hidden !== cards.length < 2) dots.hidden = cards.length < 2;
-    html.classList.toggle("mini-on", cards.length > 0);
-    html.classList.toggle("mini-two", cards.length > 1);
   }
   document.addEventListener("scroll", (event) => {
     const track = event.target;
@@ -690,30 +678,23 @@
     ["[data-join]", together],
     ["[data-party]", partyTap],
     ["[data-listen]", (link) => pick(link.dataset.listen)],
-    ["[data-view-link]", (link) => {
-      if (link.dataset.viewLink !== playerView()) return;
-      arrive();
-      redraw();
-    }],
+    ["[data-view-link]", (link) => link.dataset.viewLink === playerView() && arrive()],
   ];
   document.addEventListener("click", (event) => {
-    if (editing() || event.defaultPrevented) return;
+    if (event.defaultPrevented) return;
     for (const [selector, act] of TAPS) {
       const element = event.target.closest?.(selector);
       if (element) return act(element);
     }
   });
 
-  // A render follows the speakers, their twins and groups; with hooks, which may read anything, every change.
-  const follows = (only, list) => !only || [...only].some((id) => id !== CLOCK
-    && (tellers.length > 0 || makers.length > 0 || list.includes(deviceOf(id)) || list.some((each) => groupOf(each).includes(id))));
   // A player first seen in its own view arrives as if by a link: the page opened there, or its module came late.
   const met = new WeakSet();
   let seen = null;
-  function listening(only) {
+  function listening() {
     const player = playerOf();
     const list = listOf(player?.dataset.speakers);
-    if (!list.length || !follows(only, list)) return;
+    if (!list.length) return;
     const view = html.dataset.view;
     if (!met.has(player)) {
       met.add(player);
@@ -740,19 +721,20 @@
   }
   // The mini player is drawn from the player, so the player's module goes in before the page appears.
   if (document.querySelector(".mini")) dispatchEvent(new CustomEvent("malu-place", { detail: { selector: ".player[data-speakers]" } }));
-  step(listening, "views");
+  const again = draw("html", listening);
+  addEventListener("malu-modules", () => again());
 
   // tell(teller) says what a speaker plays where Home Assistant cannot, card(maker) adds a card to the mini player, now(id)
   // reads what a speaker plays, without an id the one shown.
-  offer("music", {
+  share({ music: {
     tell: (teller) => {
       tellers.push(teller);
-      redraw();
+      again();
     },
     card: (maker) => {
       makers.push(maker);
-      redraw();
+      again();
     },
     now: (id) => (id ? nowOf(id) : speakers().length ? nowOf(picked()) : null),
-  });
+  } });
 });

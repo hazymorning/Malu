@@ -28,7 +28,7 @@ class CardsTest {
     @Test
     fun theCardPickerMakesCardsOfTheSameStyle() {
         val lamp = entity("light.floor_lamp", "on", "friendly_name" to "Floor Lamp", "supported_color_modes" to listOf("brightness"))
-        assertTrue(Cards.card(lamp, texts).contains("""<button class="tile wide lamp" data-entity="light.floor_lamp" data-action="light.toggle" data-drag="light">"""))
+        assertTrue(Cards.card(lamp, texts).contains("""<button class="tile lamp" data-entity="light.floor_lamp" data-action="light.toggle" data-drag="light">"""))
         val switch = entity("switch.coffee_machine", "off", "friendly_name" to "Coffee Machine")
         assertTrue(Cards.card(switch, texts).contains("""data-action="switch.toggle""""))
         val thermostat = entity("climate.living_room", "heat", "friendly_name" to "Thermostat")
@@ -78,6 +78,19 @@ class CardsTest {
         val speaker = entity("media_player.den", "on", "supported_features" to 4)
         assertTrue(Cards.volume(speaker, "Volume").contains("""<span class="fill" style="--max: 1"></span>"""))
         assertFalse(Cards.card(speaker, texts).contains("{{"))
+    }
+
+    @Test
+    fun aThermostatStandsOutOnlyWhileItWorksIfItTells() {
+        val telling = entity("climate.bath", "heat", "friendly_name" to "Bath", "hvac_action" to "idle")
+        assertTrue(
+            Cards.tile(telling, "Bath"),
+            Cards.tile(telling, "Bath").startsWith(
+                """<button class="tile heat" data-entity="climate.bath" data-info data-match='{"attribute":"hvac_action","value":["preheating","heating","cooling","drying","fan"]}'>""",
+            ),
+        )
+        val silent = entity("climate.hall", "heat", "friendly_name" to "Hall")
+        assertFalse("one that does not tell goes by its mode", Cards.tile(silent, "Hall").contains("data-match"))
     }
 
     @Test

@@ -12,19 +12,13 @@ import com.android.tools.lint.detector.api.Severity
 import com.android.tools.lint.detector.api.SourceCodeScanner
 import com.intellij.psi.PsiMethod
 import org.jetbrains.uast.UBinaryExpression
-import org.jetbrains.uast.UBlockExpression
 import org.jetbrains.uast.UCallExpression
 import org.jetbrains.uast.UElement
 import org.jetbrains.uast.UExpression
-import org.jetbrains.uast.UExpressionList
-import org.jetbrains.uast.UIfExpression
 import org.jetbrains.uast.ULiteralExpression
 import org.jetbrains.uast.UPolyadicExpression
 import org.jetbrains.uast.UQualifiedReferenceExpression
-import org.jetbrains.uast.UReferenceExpression
-import org.jetbrains.uast.USwitchClauseExpressionWithBody
-import org.jetbrains.uast.USwitchExpression
-import org.jetbrains.uast.UYieldExpression
+import org.jetbrains.uast.USimpleNameReferenceExpression
 import org.jetbrains.uast.UastBinaryOperator
 import org.jetbrains.uast.skipParenthesizedExprDown
 
@@ -44,8 +38,10 @@ class HardcodedTextDetector : Detector(), SourceCodeScanner {
 
         override fun visitBinaryExpression(node: UBinaryExpression) {
             if (node.operator != UastBinaryOperator.ASSIGN) return
-            val target = (node.leftOperand as? UReferenceExpression)?.resolvedName ?: return
-            if (target in SEMANTIC_PROPERTIES) check(context, node.rightOperand)
+            // By the name as written: a property resolves to its setter.
+            val left = node.leftOperand.skipParenthesizedExprDown()
+            val target = (left as? UQualifiedReferenceExpression)?.selector ?: left
+            if ((target as? USimpleNameReferenceExpression)?.identifier in SEMANTIC_PROPERTIES) check(context, node.rightOperand)
         }
     }
 
@@ -68,17 +64,9 @@ class HardcodedTextDetector : Detector(), SourceCodeScanner {
         }
     }
 
-    /** The expressions whose value [expression] takes: itself, each branch it chooses from, or the words of a pair. */
-    private fun values(expression: UExpression): List<UExpression> = when (val inner = expression.skipParenthesizedExprDown()) {
-        is UIfExpression -> listOfNotNull(inner.thenExpression, inner.elseExpression).flatMap(::values)
-        is USwitchExpression -> inner.body.expressions.filterIsInstance<USwitchClauseExpressionWithBody>()
-            .mapNotNull { it.body.expressions.lastOrNull() }
-            .flatMap(::values)
-        is UYieldExpression -> listOfNotNull(inner.expression).flatMap(::values)
-        is UBlockExpression -> listOfNotNull(inner.expressions.lastOrNull()).flatMap(::values)
-        is UExpressionList -> listOfNotNull(inner.expressions.lastOrNull()).flatMap(::values)
-        else -> wordsOfPair(inner)?.let(::values) ?: listOf(inner)
-    }
+    /** The expressions whose value [expression] takes, of words with their action only the words. */
+    private fun values(expression: UExpression): List<UExpression> =
+        expression.outcomes().flatMap { wordsOfPair(it)?.let(::values) ?: listOf(it) }
 
     private fun constantText(expression: UExpression): String? = when (val inner = expression.skipParenthesizedExprDown()) {
         is ULiteralExpression -> inner.value as? String
@@ -99,9 +87,9 @@ class HardcodedTextDetector : Detector(), SourceCodeScanner {
         private val TEXT_PARAMETERS = setOf(
             "text", "contentDescription", "label", "title", "message", "placeholder", "actionLabel",
             "stateDescription", "onClickLabel", "onLongClickLabel", "supportingText", "hint",
-            "subtitle", "error", "confirm", "action", "secondary",
+            "subtitle", "error", "confirm", "action", "secondary", "yes", "no", "or",
         )
-        private val SEMANTIC_PROPERTIES = setOf("contentDescription", "stateDescription", "paneTitle")
+        private val SEMANTIC_PROPERTIES = setOf("contentDescription", "stateDescription", "paneTitle", "hintText")
         private val UI_PACKAGES = listOf("androidx.compose.", "android.widget.", "android.app.")
         // The app's own classes that put text in front of people outside of a composable.
         private val UI_CLASSES = setOf("io.github.hazymorning.malu.ui.Toaster")

@@ -1,9 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { SCRIPTS, malu } from "../malu.mjs";
 import { dashboard } from "./page.mjs";
 
-const malu = (name) => readFileSync(new URL(`../../../main/resources/malu/${name}`, import.meta.url), "utf8");
 
 test("the engine paints the look in whatever color space it is declared, and a module's stylesheet that loads later counts", async () => {
   const board = await dashboard([`<link rel="stylesheet" href="/raised.css"><p>Home</p>`], {
@@ -66,6 +65,227 @@ test("a stylesheet's own rules for a card or a key win over the press the parts 
   }
 });
 
+test("every kind of card looks the same at rest and the same while it is on, and one that can do nothing is pale", async () => {
+  const board = await dashboard([
+    `<div id="rest"><button class="tile"></button><button class="scene"></button><button class="chip"></button><div class="todo-item"></div>
+      <div class="day"></div><div class="chart"><p>21°</p></div><button class="tile" data-active data-match="{}"></button></div>
+    <div id="on"><button class="tile" data-active></button><button class="tile on"></button><button class="scene on"></button>
+      <button class="chip on"></button><div class="todo-item editing"></div><button class="tile on" data-active data-match="{}"></button></div>
+    <div id="idle"><button class="tile" disabled></button><button class="tile on" disabled></button></div>`,
+  ], { styles: [parts, malu("style-views.css"), "* { transition: none !important; }"].join("\n") });
+  const looks = (id) => board.page.evaluate((holder) => [...new Set([...document.getElementById(holder).children].map((card) => {
+    const style = getComputedStyle(card);
+    return [style.backgroundColor, style.boxShadow, style.outlineColor, style.borderRadius].join(" | ");
+  }))], id);
+  const [rest, on] = [await looks("rest"), await looks("on")];
+  assert.equal(rest.length, 1, rest.join("\n"));
+  assert.equal(on.length, 1, on.join("\n"));
+  assert.notEqual(rest[0], on[0]);
+  const shape = (look) => look.split(" | ")[1].replace(/rgba?\([^)]*\)/g, "").trim();
+  assert.equal(shape(rest[0]), shape(on[0]), "the shadow only takes on its color, so that no blur is drawn anew");
+  assert.deepEqual(await board.page.evaluate(() => [...document.getElementById("idle").children].map((card) => getComputedStyle(card).opacity)), ["0.5", "1"]);
+});
+
+test("a card that goes on starts each of its transitions once, a room with a photo as well", async () => {
+  const pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=";
+  const board = await dashboard([`<a class="room" data-press><span class="picture"><img src="${pixel}" alt=""></span>
+      <span class="text"><span class="name">Kitchen</span><span class="status">On</span></span></a>
+    <button class="tile"><svg class="icon"></svg><span class="text"><span class="name">Lamp</span><span class="status">On</span></span></button>
+    <button class="chip"><svg class="icon"></svg><span class="label">Dock</span></button>
+    <button class="scene"><span class="dot"></span><span class="label">Evening</span></button>`],
+  { styles: `${[parts, malu("style-views.css")].join("\n")} :root { --rest-shade: #FFFFFF; --rest-haze: #EEEEEE; --rest-filter: brightness(.5); --ink-lit: #000000; }` });
+  const started = await board.page.evaluate(async () => {
+    const seen = {};
+    for (const type of ["transitionrun", "transitioncancel"]) {
+      document.addEventListener(type, ({ target, pseudoElement, propertyName }) => {
+        const key = `${target.closest(".room, .tile, .chip, .scene").classList[0]} ${target.classList[0] ?? target.localName}${pseudoElement} ${propertyName}`;
+        seen[key] = [...(seen[key] ?? []), type];
+      });
+    }
+    for (const card of document.querySelectorAll(".room, .tile, .chip, .scene")) card.classList.add("on");
+    await new Promise((done) => setTimeout(done, 900));
+    return seen;
+  });
+  for (const [what, events] of Object.entries(started)) assert.deepEqual(events, ["transitionrun"], what);
+  const rooms = Object.keys(started).filter((what) => what.startsWith("room")).sort();
+  assert.deepEqual(rooms, ["room img filter", "room room box-shadow", "room room::after --haze", "room room::after --shade"]);
+});
+
+for (const reducedMotion of ["no-preference", "reduce"]) {
+  test(`a sheet, a popup and a fold ${reducedMotion === "reduce" ? "are there at once where less motion is wanted" : "come in moving"}`, async () => {
+    const board = await dashboard([`<div class="sheet" id="sheet" popover="manual">Sheet</div><div class="popup volumes" id="popup" popover="manual">Popup</div>
+      <details class="more" id="fold"><summary><span>More</span><span>Less</span><svg class="icon"></svg></summary><div style="height: 200px">Rest</div></details>`],
+    { styles: [parts, malu("style-views.css"), malu("style-music.css")].join("\n"), reducedMotion });
+    const moving = () => board.page.evaluate(() => new Set(document.getAnimations().map((animation) => animation.transitionProperty)
+      .filter((name) => !["opacity", "content-visibility"].includes(name))).size);
+    await board.page.evaluate(() => {
+      for (const id of ["sheet", "popup"]) document.getElementById(id).showPopover();
+      document.getElementById("fold").open = true;
+    });
+    assert.equal(await moving() > 0, reducedMotion !== "reduce");
+    await board.page.waitForFunction(() => document.getAnimations().length === 0);
+    await board.page.evaluate(() => {
+      for (const id of ["sheet", "popup"]) document.getElementById(id).hidePopover();
+      document.getElementById("fold").open = false;
+    });
+    assert.equal(await moving() > 0, reducedMotion !== "reduce");
+  });
+}
+
+test("a name that needs a second line has it, its row grows as a whole, and a tap beside the words still counts", async () => {
+  const tile = (id, name) => `<div class="tile" id="${id}"><button class="press"><svg class="icon"></svg><span class="text"><span class="name">${name}</span>
+    <span class="status">Off</span></span></button></div>`;
+  const board = await dashboard([`<div class="grid">${tile("lamp", "Counter Lamp")}${tile("desk", "Desk")}${tile("fan", "Fan")}${tile("oven", "Oven")}</div>`],
+    { styles: parts });
+  const seen = await board.page.evaluate(() => ["lamp", "desk", "fan"].map((id) => {
+    const card = document.getElementById(id);
+    const name = card.querySelector(".name");
+    return { height: card.offsetHeight, pressed: card.querySelector(".press").offsetHeight, cut: name.scrollHeight > name.clientHeight };
+  }));
+  assert.deepEqual(seen, [{ height: 92, pressed: 92, cut: false }, { height: 92, pressed: 92, cut: false }, { height: 72, pressed: 72, cut: false }]);
+});
+
+test("a name takes its second line between two words, whatever the browser would part to balance them", async () => {
+  const names = ["Drucker Galerie", "Coffee Machine", "Heizung Küche"];
+  const board = await dashboard([`<div class="grid" lang="de">${names.map((name) =>
+    `<div class="tile"><svg class="icon"></svg><span class="text"><span class="name">${name}</span></span></div>`).join("")}</div>`], { styles: parts });
+  const lines = await board.page.evaluate(() => Array.from(document.querySelectorAll(".name"), ({ firstChild: text }) => {
+    const top = (at) => {
+      const range = document.createRange();
+      range.setStart(text, at);
+      range.setEnd(text, at + 1);
+      return range.getBoundingClientRect().top;
+    };
+    return Array.from(text.data, (letter, at) => (at && letter !== " " && top(at) > top(at - 1) + 5 ? `/${letter}` : letter)).join("");
+  }));
+  assert.deepEqual(lines, names.map((name) => name.replace(" ", " /")));
+});
+
+// Android's font size reaches the page as the WebView's text zoom, which makes letters and px heights of lines larger.
+const zoomed = (css, zoom) => css.replace(/(\d+)px\/(\d+)(px)?/g, (_, size, line, px) => `${size * zoom}px/${px ? `${line * zoom}px` : line}`)
+  .replace(/(font-size|line-height): (\d+)px/g, (_, name, size) => `${name}: ${size * zoom}px`);
+
+test("with letters half as large again, words stay in their cards and a count in the middle of its badge", async () => {
+  const words = `<span class="text"><span class="name">Counter Lamp</span><span class="status">Off</span></span>`;
+  const board = await dashboard([`<div class="section-head"><h2>Kitchen</h2><button id="edit">Edit</button></div>
+    <div class="grid"><button class="tile"><svg class="icon"></svg>${words}</button><button class="tile"></button></div>
+    <div class="chips"><button class="chip"><span class="label">Dock the robot</span></button><button class="chip"></button></div>
+    <a class="round key"><svg class="icon"></svg><span class="badge">10</span></a>`], { styles: zoomed([parts, malu("style-views.css")].join("\n"), 1.5) });
+  const seen = await board.page.evaluate(() => {
+    const written = (element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect();
+    };
+    const inside = [[".section-head", "h2"], [".tile", ".name"], [".tile", ".status"], [".chip", ".label"]].map(([holder, word]) => {
+      const [outer, inner] = [document.querySelector(holder).getBoundingClientRect(), written(document.querySelector(`${holder} ${word}`))];
+      return inner.top >= outer.top && inner.bottom <= outer.bottom;
+    });
+    const [badge, count] = [document.querySelector(".badge").getBoundingClientRect(), written(document.querySelector(".badge"))];
+    return { inside, off: Math.abs((badge.top + badge.bottom) / 2 - (count.top + count.bottom) / 2) };
+  });
+  assert.deepEqual(seen.inside, [true, true, true, true]);
+  assert.ok(seen.off < 1, `the count is ${seen.off} px off the middle`);
+});
+
+test("cards are never narrower than on a phone, however wide the window is", async () => {
+  const board = await dashboard([`<div class="grid">${'<button class="tile"></button>'.repeat(8)}</div>
+    <div class="grid three">${'<button class="scene"></button>'.repeat(8)}</div>`], { styles: parts, touch: false });
+  for (const width of [320, 360, 411, 412, 599, 600, 640, 700, 800, 944, 1200, 1660]) {
+    await board.page.setViewportSize({ width, height: 800 });
+    const [cards, small] = await board.page.evaluate(() => [...document.querySelectorAll(".grid")].map((grid) => {
+      const [first] = grid.children;
+      return { columns: getComputedStyle(grid).gridTemplateColumns.split(" ").length, width: first.offsetWidth, room: grid.offsetWidth };
+    }));
+    assert.ok(cards.columns === 2 ? cards.width > cards.room * 0.45 : cards.width >= 192, `${width}: ${JSON.stringify(cards)}`);
+    assert.ok(small.columns === 3 ? small.width > small.room * 0.28 : small.width >= 128, `${width}: ${JSON.stringify(small)}`);
+  }
+});
+
+test("keys stand on the lines of the cards, and a remote's pad has its arrows around the main key", async () => {
+  const key = (id) => `<button class="tile key${id === "ok" ? " main" : ""}" id="${id}"></button>`;
+  const board = await dashboard([`<div class="grid"><div class="keys">${key("back")}${key("home")}</div><button class="tile" id="power"></button>
+    <div class="pad">${["up", "left", "ok", "right", "down"].map(key).join("")}</div>
+    <div class="level-row"><button class="step-key" id="less"></button><div class="tile wide" id="level"></div><button class="step-key" id="more"></button></div></div>`],
+  { styles: parts });
+  const box = await board.page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[id]:is(.tile, .step-key)")].map((each) => {
+    const { left, right, top } = each.getBoundingClientRect();
+    return [each.id, { left: Math.round(left), right: Math.round(right), top: Math.round(top), middle: Math.round((left + right) / 2) }];
+  })));
+  assert.deepEqual([box.back.left, box.back.right, box.power.right], [box.less.left, box.less.right, box.more.right]);
+  assert.ok(box.home.right < box.power.left && box.less.right < box.level.left && box.level.right < box.more.left);
+  assert.deepEqual([box.up.middle, box.down.middle], [box.ok.middle, box.ok.middle]);
+  assert.deepEqual([box.left.top, box.right.top], [box.ok.top, box.ok.top]);
+  assert.ok(box.up.top < box.ok.top && box.ok.top < box.down.top && box.left.right < box.ok.left && box.ok.right < box.right.left);
+});
+
+test("chips stand in twos or threes by their number, or as a card says, and their words are whole beside a glyph", async () => {
+  const chip = `<button class="chip"><svg class="icon"></svg><span class="label">Cancel it</span></button>`;
+  const row = (count, extra = "") => `<div class="chips${extra}">${chip.repeat(count)}</div>`;
+  const board = await dashboard([[1, 2, 3, 4, 5, 6, 7].map((count) => row(count)).join("") + row(3, " two") + row(4, " three")], { styles: parts });
+  const seen = await board.page.evaluate(() => [...document.querySelectorAll(".chips")].map((chips) => ({
+    columns: getComputedStyle(chips).gridTemplateColumns.split(" ").length,
+    cut: [...chips.querySelectorAll(".label")].some((label) => label.scrollWidth > label.clientWidth),
+  })));
+  assert.deepEqual(seen.map(({ columns }) => columns), [2, 2, 3, 2, 3, 3, 3, 2, 3]);
+  assert.ok(seen.every(({ cut }) => !cut));
+});
+
+test("a title goes with a chart, a forecast or a map that has nothing to show, and comes with what they get", async () => {
+  const board = await dashboard([`<section data-view="tent"><h3>Heat</h3><div class="chart" id="chart"></div><h3>Days</h3><div class="days" id="days"></div>
+      <h3>Map</h3><figure class="map"><img id="map" alt="Map of the tent"></figure></section>
+    <section class="block" id="block"><div class="section-head"><h2>Heat</h2></div><div class="chart" id="inner"></div></section>`],
+  { styles: [parts, malu("style-views.css")].join("\n") });
+  const shown = () => board.page.evaluate(() => [...document.querySelectorAll("h2, h3")].filter((title) => title.offsetHeight).map((title) => title.textContent));
+  assert.deepEqual(await shown(), []);
+  await board.page.evaluate(() => {
+    for (const id of ["chart", "days", "inner"]) document.getElementById(id).innerHTML = "<p>21°</p>";
+    document.getElementById("map").src = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+  });
+  assert.deepEqual(await shown(), ["Heat", "Days", "Map", "Heat"]);
+});
+
+test("a level ends at its share in a sharp edge, on a card that is on and on one at rest, and is round once it is full", async () => {
+  const levels = [1, 5, 38, 50, 96, 100];
+  const scale = 2.625;
+  const tile = (level, look) => `<div class="tile meter${look}"><span class="fill" style="--level: ${level}; --max: 100"></span></div>`;
+  const board = await dashboard([`<div class="grid">${levels.map((level) => tile(level, " on") + tile(level, "")).join("")}</div>`], { scale, styles: `${parts}
+    :root { --fill: #C00000; --fill-rest: #0000C0; --on: #FFFFFF; --rest: #FFFFFF; --shadow-on: none; --shadow-off: none; --hairline: transparent; }` });
+  await board.page.waitForFunction(() => !document.getAnimations().length);
+  const picture = (await board.page.screenshot()).toString("base64");
+  // For each card the end of its level in CSS pixels, halfway down and close to a corner, and the pixels that are of neither color.
+  const cards = await board.page.evaluate(async ({ picture, scale }) => {
+    const image = Object.assign(new Image(), { src: `data:image/png;base64,${picture}` });
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d");
+    canvas.drawImage(image, 0, 0);
+    return Array.from(document.querySelectorAll(".tile"), (card) => {
+      const { left, top, width, height } = card.getBoundingClientRect();
+      const row = (y) => {
+        const { data } = canvas.getImageData(Math.round(left * scale), Math.round((top + y) * scale), Math.round(width * scale), 1);
+        const green = Array.from({ length: data.length / 4 }, (_, pixel) => data[pixel * 4 + 1]);
+        const end = green.findLastIndex((value) => value < 40) + 1;
+        return { end: end / scale, blurred: green.slice(end, end + 6).filter((value) => value < 215).length };
+      };
+      return { width, ...row(height / 2), corner: row(7).end };
+    });
+  }, { picture, scale });
+  levels.forEach((level, index) => {
+    const [on, rest] = cards.slice(index * 2);
+    assert.ok(Math.abs(on.end - (on.width * level) / 100) < 0.6, `${level} % ends at ${on.end} of ${on.width}`);
+    assert.ok(Math.abs(rest.end - (5 + ((rest.width - 10) * level) / 100)) < 0.6, `${level} % at rest ends at ${rest.end} of ${rest.width}`);
+    if (level < 96) assert.deepEqual([on.blurred, rest.blurred], [0, 0], `${level} % has no soft edge`);
+    else if (level === 100) assert.ok(on.corner < on.end - 3 && rest.corner < rest.end - 3, "a full level is as round as its card");
+  });
+});
+
+test("a chart has its height before the words under it come", async () => {
+  const chart = (words) => `<div class="chart heat"><p class="changes">${words}</p><p class="note"><span class="key" hidden></span><span class="spent">${words}</span></p></div>`;
+  const board = await dashboard([chart(""), chart("On for 2 h.")], { styles: [parts, malu("style-views.css")].join("\n") });
+  const [before, after] = await board.page.evaluate(() => [...document.querySelectorAll(".chart")].map((each) => each.offsetHeight));
+  assert.equal(before, after);
+});
+
 test("a line chart's drawing keeps to the card's padding as its head and hours do", async () => {
   const board = await dashboard([
     `<div class="chart heat" id="chart" data-kind="line"><div class="head"><span class="value">22°</span><span class="range">20° to 24°</span></div>
@@ -77,7 +297,7 @@ test("a line chart's drawing keeps to the card's padding as its head and hours d
     const chart = box("#chart");
     return ["#chart > .head", "#chart > svg", "#chart > .axis"].map((selector) => [box(selector).left - chart.left, chart.right - box(selector).right]);
   });
-  assert.deepEqual(sides, [[18, 18], [18, 18], [18, 18]]);
+  assert.deepEqual(sides, [[24, 24], [24, 24], [24, 24]]);
 });
 
 test("a cover that shows one flat colour, such as a black frame, counts as none and its icon shows; a cover with something in it stays", async () => {
@@ -87,7 +307,7 @@ test("a cover that shows one flat colour, such as a black frame, counts as none 
   const tile = (id) => `<button class="tile media" data-entity="${id}" data-info><svg class="icon"></svg>`
     + `<span class="text"><span class="name">${id}</span><span class="status"></span></span></button>`;
   const board = await dashboard([tile("media_player.tv") + tile("media_player.radio")], {
-    parts: [malu("script-core.js")],
+    parts: SCRIPTS.map(malu),
     states: { "media_player.tv": player("media_player.tv", "a"), "media_player.radio": player("media_player.radio", "a") },
     files: {
       "/api/media_player_proxy/media_player.tv": svg(`<rect width="64" height="64" fill="#000"/>`),

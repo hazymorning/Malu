@@ -1,8 +1,6 @@
 package io.github.hazymorning.malu.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +45,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.design.Elevation
@@ -54,6 +53,7 @@ import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
+import io.github.hazymorning.malu.ui.theme.Motion
 import kotlinx.coroutines.launch
 
 val LocalBesideList = staticCompositionLocalOf { false }
@@ -109,7 +109,7 @@ fun GroupedPage(
             }
             if (toaster != null) Toasts(toaster, Modifier.align(Alignment.BottomCenter).then(clear))
         }
-        AnimatedContent(bottomBar, contentKey = { it != null }, transitionSpec = { fadeIn() togetherWith fadeOut() }) { bar ->
+        AnimatedContent(bottomBar, contentKey = { it != null }, transitionSpec = { Motion.show() togetherWith Motion.hide() }) { bar ->
             bar?.invoke()
         }
     }
@@ -143,17 +143,19 @@ fun MaluSheet(
         val window = LocalWindowInfo.current.containerSize.height
         val room = if (window > 0) with(density) { (window - WindowInsets.statusBars.getTop(density)).toDp() } else Dp.Unspecified
         Column(Modifier.fillMaxWidth().heightIn(max = room).padding(vertical = Spacing.inset)) {
-            Column(Modifier.weight(1f, fill = false)) { content() }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
     }
 }
 
 @Composable
-fun SheetTitle(text: String) {
+fun SheetTitle(text: String, maxLines: Int = Int.MAX_VALUE) {
     Text(
         text,
         style = MaterialTheme.typography.titleLarge,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(horizontal = Spacing.inset).semantics { heading() },
     )
 }

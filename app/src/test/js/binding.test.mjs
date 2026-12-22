@@ -139,7 +139,7 @@ test("what Home Assistant reports never becomes a placeholder, wherever a script
   page.$("#cover").setAttribute("src", ha.attr("event.feed", "picture"));
   page.$("#styled").style.backgroundImage = `url("${ha.attr("event.feed", "picture")}")`;
   page.push({ changed: { "event.feed": feed("Later {{{{ lock.door }}") } });
-  page.$("#late").innerHTML = ha.literal(ha.attr("event.feed", "title"));
+  page.$("#late").innerHTML = ha.attr("event.feed", "title");
   const areas = ha.areas();
   native(page, { t: "result", id: page.sent.filter((message) => message.t === "read").at(-1).id, ok: true,
     response: [{ area_id: "hall", name: "Hall {{ lock.door }}", picture: null }] });
@@ -152,7 +152,6 @@ test("what Home Assistant reports never becomes a placeholder, wherever a script
   assert.equal(page.$("#cover").getAttribute("src"), "https://pictures.example/cover.png?home={{ zone.home.latitude }}");
   assert.doesNotMatch(page.$("#styled").getAttribute("style"), /52\.52/);
   assert.ok(!page.needed().includes("lock.door") && !page.needed().includes("zone.home"), "no other entity is read");
-  assert.equal(ha.literal(42), "42", "ha.literal only makes text");
 });
 
 test("a bound address leads only to the web, to mail or to a phone, and what an entity holds never becomes script", async () => {
@@ -307,4 +306,20 @@ test("a toggle says whether it is on, unless it says by data-match when it is ch
   await settle();
   assert.equal(page.$("#toggle").getAttribute("aria-pressed"), "false");
   assert.equal(page.$("#matched").getAttribute("aria-pressed"), null);
+});
+
+test("a script that fails at every entity says so once for each message", async () => {
+  const page = await dashboard([`<p>{{ light.kitchen }}</p>`]);
+  let heard = 0;
+  page.window.ha.on("*", () => {
+    heard += 1;
+    throw new Error("Broken");
+  });
+  const errors = () => page.sent.filter((message) => message.t === "error").map((message) => message.message);
+  const changed = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [`sensor.s${index}`, { entity_id: `sensor.s${index}`, state: "1", attributes: {} }]));
+  page.push({ changed });
+  assert.equal(heard, 300, "it still hears of each");
+  assert.deepEqual(errors(), ["Broken"]);
+  page.push({ changed: { "light.kitchen": light("on", 1) } });
+  assert.deepEqual(errors(), ["Broken", "Broken"]);
 });

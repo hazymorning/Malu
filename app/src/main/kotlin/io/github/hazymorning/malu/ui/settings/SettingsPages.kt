@@ -13,6 +13,7 @@ import io.github.hazymorning.malu.content.Transfer
 import io.github.hazymorning.malu.ui.BandRow
 import io.github.hazymorning.malu.ui.GroupedPage
 import io.github.hazymorning.malu.ui.SettingsGroup
+import io.github.hazymorning.malu.ui.open
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.succeeds
 import io.github.hazymorning.malu.ui.theme.Icons
@@ -40,7 +41,7 @@ fun BackupScreen(graph: AppGraph, onBack: () -> Unit) {
                 BandRow(
                     title = stringResource(R.string.backup_export),
                     glyph = Icons.Download,
-                    onClick = { export.launch(Transfer.backupName()) },
+                    onClick = { export.open(Transfer.backupName(), toaster, resources) },
                 )
             }
             band {
@@ -73,5 +74,6 @@ fun BackupScreen(graph: AppGraph, onBack: () -> Unit) {
 
 /** The whole library with its fonts; a font that cannot be read fails the backup rather than going missing from it. */
 private fun everything(graph: AppGraph): (OutputStream) -> Unit = { out ->
-    Transfer.backup(out, graph.library.library.value, graph.fonts.fonts.value.associateWith(graph.fonts::file))
+    val font = graph.settings.settings.value.dashboardFont
+    Transfer.backup(out, graph.library.library.value, graph.fonts.fonts.value.associateWith(graph.fonts::file), font)
 }

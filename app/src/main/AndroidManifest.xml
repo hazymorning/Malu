@@ -56,6 +56,17 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Android's own emoji will do: before Android 15, this has Google Play services fetch a font at every start. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
+
         <meta-data
             android:name="android.webkit.WebView.EnableSafeBrowsing"
             android:value="false" />

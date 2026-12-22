@@ -20,6 +20,37 @@ const settled = async (board) => {
   await board.frames();
 };
 
+test("while the dashboard is edited, nothing on the page reacts, and a tap names its module with where its links lead", async () => {
+  const board = await dashboard([
+    `<a id="link" href="#lights" data-view-link="lights">Lights <button id="inner" data-entity="light.desk" data-action="light.toggle">Lamp</button></a>
+     <a href="#hidden" data-view-link="hidden" hidden>Hidden</a><a id="scene" href="#" data-action="scene.turn_on">Evening</a>
+     <input id="name" value="Desk"><a id="settings" class="malu-settings" href="#">Settings</a>`,
+  ], { states: { "light.desk": { entity_id: "light.desk", state: "off", attributes: {} } } });
+  await board.page.evaluate(() => {
+    window.heard = [];
+    for (const type of ["pointerdown", "pointerup", "touchstart", "touchend", "click", "contextmenu", "focusin"]) {
+      document.body.addEventListener(type, (event) => window.heard.push(`${type} ${event.target.id}`), true);
+    }
+  });
+  await board.native({ t: "editing", on: true });
+  const places = await Promise.all(["#link", "#inner", "#scene", "#name", "#settings"].map((selector) => board.center(selector)));
+  await board.page.keyboard.press("Tab");
+  assert.equal(await board.page.evaluate(() => document.activeElement.dataset.frame), "m0", "a key reaches the frame, not what lies in it");
+  for (const [x, y] of places) await board.tap(x, y);
+  assert.deepEqual(await board.page.evaluate(() => window.heard), []);
+  assert.deepEqual([...(await board.told("call")), ...(await board.told("settings"))], []);
+  assert.equal(await board.page.evaluate(() => location.hash), "");
+  assert.deepEqual((await board.told("module")).map(({ id, leads }) => [id, leads]), places.map(() => ["m0", ["Lights Lamp"]]));
+
+  await board.native({ t: "lead", id: "m0", index: 0 });
+  assert.equal(await board.page.evaluate(() => location.hash), "#lights", "the app's choice from the module's actions leads there");
+  assert.deepEqual(await board.told("call"), [], "without switching the lamp in it");
+
+  await board.native({ t: "editing", on: false });
+  await board.tap(...(await board.center("#inner")));
+  assert.equal((await board.told("call")).length, 1, "after editing, the lamp switches again");
+});
+
 test("a held card follows the finger while the others make room, and the app hears the new order", async () => {
   const board = await dashboard([card("A"), card("B"), card("C")], { styles });
   await board.native({ t: "editing", on: true });
@@ -86,6 +117,57 @@ test("a card still held when editing ends goes back to its place, and the app he
   assert.deepEqual([...(await board.told("order")), ...(await board.told("remove"))], []);
 });
 
+test("a card that the app moves glides to its place with its frame, and what the app takes away is gone", async () => {
+  const board = await dashboard([card("A"), card("B"), card("C")], { styles });
+  await board.native({ t: "editing", on: true, selected: "m0" });
+  const before = await boxOf(board, "#module-m1");
+  await board.native({ t: "cards", cards: [["m1", "Bad"], ["m0", "Module 0"], ["m2", "Module 2"]] });
+  const [first] = await board.page.evaluate(() => [document.querySelector("#module-m1").getBoundingClientRect().top]);
+  assert.ok(Math.abs(first - before.top) < 20, "it begins where it lay");
+  await settled(board);
+  const tops = await Promise.all(["m1", "m0", "m2"].map(async (id) => [(await boxOf(board, `#module-${id}`)).top, (await boxOf(board, `[data-frame="${id}"]`)).top + 8]));
+  assert.deepEqual(tops.map(([own]) => own), tops.map(([, frame]) => frame), "each frame lies on its card");
+  assert.ok(tops[0][0] < tops[1][0] && tops[1][0] < tops[2][0]);
+  assert.equal(await board.page.innerText('[data-frame="m1"]'), "Bad");
+  assert.ok(await board.page.evaluate(() => document.querySelector('[data-frame="m0"]').classList.contains("malu-selected")));
+
+  await board.native({ t: "cards", cards: [["m1", "Bad"], ["m2", "Module 2"]] });
+  await settled(board);
+  assert.deepEqual(await board.page.evaluate(() => Array.from(document.querySelectorAll("[data-frame]"), (frame) => frame.dataset.frame)), ["m1", "m2"]);
+  assert.deepEqual(await order(board), ["module-m1", "module-m2"]);
+});
+
+test("the chosen card stays in sight where the app moves it, and a row that leaves scrolled counts no more", async () => {
+  const row = `<div id="row" style="display: flex; width: 200px; overflow-x: auto">${'<span style="flex: none; width: 150px">Room</span>'.repeat(4)}</div>`;
+  const board = await dashboard([card("A"), card("B", 900), card("C", 900), row], { styles });
+  await board.page.evaluate(() => (document.getElementById("row").scrollLeft = 120));
+  await board.page.waitForFunction(() => window.maluNative.sent.some((message) => message.t === "scrolled"));
+  await board.native({ t: "editing", on: true, selected: "m0" });
+  await board.native({ t: "cards", cards: [["m1", "B"], ["m2", "C"], ["m0", "A"]] });
+  await board.page.waitForFunction(() => {
+    const box = document.getElementById("module-m0").getBoundingClientRect();
+    return !document.getAnimations().length && box.top > 0 && box.bottom < innerHeight / 2;
+  });
+  assert.deepEqual((await board.told("scrolled")).map((message) => message.on), [true, false]);
+});
+
+test("a card held while the cards change goes back to its place among them", async () => {
+  const board = await dashboard([card("A"), card("B"), card("C")], { styles });
+  await board.native({ t: "editing", on: true });
+  const hand = await finger(board.page);
+  await hand.down(...(await frameAt(board, "m0")));
+  await lifted(board);
+  const [x, y] = await frameAt(board, "m2");
+  await hand.move(x, y + 40, 12);
+  await board.native({ t: "cards", cards: [["m0", "Module 0"], ["m2", "Module 2"]] });
+  await hand.move(x, y + 80, 4);
+  await hand.up();
+  await settled(board);
+  assert.deepEqual(await order(board), ["module-m0", "module-m2"]);
+  assert.deepEqual((await board.told("drag")).map((message) => message.phase), ["start", "end"]);
+  assert.deepEqual([...(await board.told("order")), ...(await board.told("module"))], []);
+});
+
 test("a lifted card holds the page still, and outside editing no listener of a moving finger holds up the page's scrolling", async () => {
   const board = await dashboard([card("A", 500), card("B", 500), card("C", 500)], { styles });
   const holding = async () => {
@@ -132,13 +214,13 @@ test("frames follow their modules as one grows and as the insets change, also on
   assert.equal(await gap("m1"), -8);
   assert.equal((await boxOf(board, '[data-frame="m0"]')).height, 236);
 
-  await board.page.evaluate((css) => (document.getElementById("malu-insets").textContent = css), insetsCss({ top: 60 }));
+  await board.native({ t: "insets", css: insetsCss({ top: 60 }), keyboard: false });
   await board.frames(3);
   assert.equal(await gap("m0"), -8);
 
   const short = await dashboard([card("A")], { styles });
   await short.native({ t: "editing", on: true });
-  await short.page.evaluate((css) => (document.getElementById("malu-insets").textContent = css), insetsCss({ top: 60 }));
+  await short.native({ t: "insets", css: insetsCss({ top: 60 }), keyboard: false });
   await short.frames(3);
   const frame = await boxOf(short, '[data-frame="m0"]');
   assert.equal(frame.top, (await boxOf(short, "#module-m0")).top - 8);

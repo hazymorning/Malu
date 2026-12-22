@@ -2,9 +2,7 @@ package io.github.hazymorning.malu.data
 
 import io.github.hazymorning.malu.ha.TrustedCertificate
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -45,24 +43,8 @@ data class Server(
 
 private const val MAX_HOME_NETWORKS = 8
 
-class ServerStore(file: File, scope: CoroutineScope) {
-    private val json = JsonFile(file, Server.serializer())
-    private val saves = Coalesced(scope)
-    private val state = MutableStateFlow<Server?>(null)
-
-    val server: StateFlow<Server?> = state.asStateFlow()
-
-    fun load() {
-        state.value = json.read()
-    }
-
-    @Synchronized
-    fun update(transform: (Server?) -> Server?) {
-        val next = transform(state.value)
-        if (next == state.value) return
-        state.value = next
-        saves.launch { json.writeLatest { state.value } }
-    }
+class ServerStore(file: File, scope: CoroutineScope) : Stored<Server?>(file, Server.serializer(), null, scope) {
+    val server: StateFlow<Server?> get() = value
 
     companion object {
         const val FILE = "server.json"

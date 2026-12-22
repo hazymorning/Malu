@@ -44,14 +44,12 @@ class AddressPolicyTest {
     }
 
     @Test
-    fun theRefreshTokenGoesOverHttpOnlyAtHomeAndNeverToTheAddressThatRefusedTheLogin() {
+    fun theRefreshTokenGoesOverHttpOnlyAtHomeAndToAnHttpsAddressFirst() {
         assertEquals(listOf(plain), AddressPolicy.refreshBases(plain, listOf(plain), home = true))
         assertEquals(emptyList<HttpUrl>(), AddressPolicy.refreshBases(plain, listOf(plain), home = false))
-        assertEquals(emptyList<HttpUrl>(), AddressPolicy.refreshBases(plain, listOf(plain), home = true, refused = plain))
         assertEquals(listOf(secure, plain), AddressPolicy.refreshBases(plain, listOf(plain, secure), home = true))
         assertEquals(listOf(secure), AddressPolicy.refreshBases(plain, listOf(plain, secure), home = false))
-        assertEquals(listOf(secure), AddressPolicy.refreshBases(plain, listOf(plain, secure), home = true, refused = plain))
-        assertEquals(listOf(secure), AddressPolicy.refreshBases(secure, listOf(plain, secure), home = true, refused = plain))
+        assertEquals(listOf(secure), AddressPolicy.refreshBases(secure, listOf(plain, secure), home = true))
     }
 
     @Test

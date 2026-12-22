@@ -6,10 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -18,18 +14,16 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.systemGestures
-import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -57,7 +50,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.core.graphics.ColorUtils
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -68,7 +60,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.eventFlow
 import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.R
-import io.github.hazymorning.malu.StartNotice
 import io.github.hazymorning.malu.appupdate.UpdateMessages
 import io.github.hazymorning.malu.content.cards
 import io.github.hazymorning.malu.data.BlockKind
@@ -79,19 +70,18 @@ import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ha.ConnectionStatus
 import io.github.hazymorning.malu.ui.FloatingNote
-import io.github.hazymorning.malu.ui.NameDialog
+import io.github.hazymorning.malu.ui.NameQuestion
 import io.github.hazymorning.malu.ui.PageFrame
+import io.github.hazymorning.malu.ui.PageTrouble
+import io.github.hazymorning.malu.ui.Pill
 import io.github.hazymorning.malu.ui.Route
+import io.github.hazymorning.malu.ui.StartNotices
 import io.github.hazymorning.malu.ui.StateMessage
 import io.github.hazymorning.malu.ui.Toasts
 import io.github.hazymorning.malu.ui.openLink
 import io.github.hazymorning.malu.ui.rememberPageHost
 import io.github.hazymorning.malu.ui.rememberToaster
-import io.github.hazymorning.malu.ui.settings.loadMaluDashboard
-import io.github.hazymorning.malu.ui.settings.withLostFonts
-import io.github.hazymorning.malu.ui.theme.Dark
 import io.github.hazymorning.malu.ui.theme.Icons
-import io.github.hazymorning.malu.ui.theme.Light
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import io.github.hazymorning.malu.ui.theme.Motion
 import io.github.hazymorning.malu.ui.theme.SettingsTheme
@@ -104,16 +94,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.ceil
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
  * The dashboard's page and what the app shows around it. It stays composed under the other screens: [covered] says that
- * one is over it or on its way, [hidden] that one has come all the way, so that the page need not be drawn.
+ * one is over it or on its way, [hidden] that one has come all the way, so that the page need not be drawn. A hidden page
+ * is not paused, as it would let go of what it has drawn and come back blank for a moment.
  */
 @Composable
 fun DashboardScreen(
@@ -139,25 +128,27 @@ fun DashboardScreen(
     val loaded by graph.ready.collectAsStateWithLifecycle()
     val status by graph.connection.status.collectAsStateWithLifecycle()
     val away by graph.routing.away.collectAsStateWithLifecycle()
-    val skipsLocal by graph.routing.skipsLocal.collectAsStateWithLifecycle()
+    val localRefused by graph.routing.localRefused.collectAsStateWithLifecycle(false)
+    val catalog by graph.catalog.catalog.collectAsStateWithLifecycle()
     val building by graph.onboarding.buildingExamples.collectAsStateWithLifecycle()
-    val notice by graph.onboarding.startNotice.collectAsStateWithLifecycle()
     val fonts by graph.fonts.fonts.collectAsStateWithLifecycle()
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
-    // The local address refused the login: a new login is what brings it back.
-    val loginRequired = status is ConnectionStatus.LoginRequired || skipsLocal && status !is ConnectionStatus.Connected
+    val loginRequired = status is ConnectionStatus.LoginRequired || localRefused
     val certificateChanged = status is ConnectionStatus.CertificateChanged
-    if (!covered) UpdateMessages(toaster.state)
+    if (!covered) {
+        UpdateMessages(graph, toaster.state)
+        StartNotices(graph, toaster, onEdit = { onEditingChange(true) })
+    }
 
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     // A card just added: outlined on the page, its sheet closed, so that the person sees what they made.
     var marked by rememberSaveable { mutableStateOf<String?>(null) }
     var chosenLeads by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
-    var editBar by remember { mutableStateOf(Sizes.editRoom) }
+    var editBar by remember { mutableStateOf(Spacing.editRoom) }
     var dragging by remember { mutableStateOf(false) }
     var overBin by remember { mutableStateOf(false) }
-    var page by remember { mutableStateOf(PageState()) }
+    val page = remember { PageState() }
     val removals = remember { RecentRemovals() }
 
     fun removeModule(id: String) {
@@ -201,7 +192,9 @@ fun DashboardScreen(
             }
 
             override fun onGone() {
-                page = PageState()
+                page.forget()
+                dragging = false
+                overBin = false
             }
 
             override fun onModule(id: String, leads: List<String>) {
@@ -251,14 +244,14 @@ fun DashboardScreen(
             override fun covered(): Boolean = stillCovered
         }
     }
-    val outdated = remember { PageHost.outdated() }
-    val host = if (outdated) null else rememberPageHost(graph, listener)
+    val host = rememberPageHost(graph, listener)
+    val trouble = host.trouble.collectAsStateWithLifecycle().value
     // Pausing the timers of one WebView pauses those of all, so a host that goes leaves them running.
     DisposableEffect(host) {
-        onDispose { host?.webView?.resumeTimers() }
+        onDispose { host.webView?.resumeTimers() }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { host?.webView?.pauseTimers() }
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { host?.webView?.resumeTimers() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { host.webView?.pauseTimers() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { host.webView?.resumeTimers() }
 
     val insets by rememberPageInsets()
     // Until the page tells, one that names the settings element is taken to have its own.
@@ -266,10 +259,12 @@ fun DashboardScreen(
         listOf(BlockKind.MODULE, BlockKind.SCRIPT).any { kind -> library.enabled(kind).any { SETTINGS_MARK in it.content } }
     }
     val ownSettings = page.ownSettings ?: guessedOwn
-    val editRoom = max(EDIT_ROOM, ceil(editBar.value).toInt())
+    val editTop = ceil(editBar.value).toInt()
+    val editRoom = Spacing.editRoom.value.roundToInt()
+    val settingsRoom = Spacing.settingsRoom.value.roundToInt()
     val pageInsets = when {
-        editing -> insets.copy(top = insets.top + editRoom, bottom = insets.bottom + ADD_ROOM)
-        !ownSettings -> insets.copy(bottom = insets.bottom + SETTINGS_ROOM, room = SETTINGS_ROOM)
+        editing -> insets.copy(top = insets.top + editTop, bottom = insets.bottom + editRoom)
+        !ownSettings -> insets.copy(bottom = insets.bottom + settingsRoom, room = settingsRoom)
         else -> insets
     }
     val latestInsets by rememberUpdatedState(pageInsets)
@@ -279,8 +274,8 @@ fun DashboardScreen(
     val look = settings.dashboardLook(isSystemInDarkTheme())
     val pageColor = look?.page
     LaunchedEffect(pageColor) { onBackground(pageColor) }
-    LaunchedEffect(host, library, language, loaded, fonts, font) {
-        if (host == null || !loaded) return@LaunchedEffect
+    LaunchedEffect(library, language, loaded, fonts, font) {
+        if (!loaded) return@LaunchedEffect
         // While another screen covers a dashboard with cards, as the editor does, a rebuild waits for the changes to
         // pause, so that a run of them loads the page once; the dashboard showing again ends the wait.
         if (page.cards) withTimeoutOrNull(COVERED_REBUILD_WAIT) { snapshotFlow { stillCovered }.first { !it } }
@@ -290,11 +285,11 @@ fun DashboardScreen(
             PageBuilder.dashboard(library, snapshot, insets, language, PageFonts(fonts, font))
         }
         if (host.show(next)) page.drawn = false
-        page.key = next.key
         page.cards = library.cards().isNotEmpty()
-        graph.startPicture.keepOnly(next.key)
+        // The key takes a while to work out, and only the picture for the next start needs it.
+        page.key = withContext(Dispatchers.Default) { next.key }.also(graph.startPicture::keepOnly)
     }
-    LaunchedEffect(host, pageInsets) { host?.setInsets(pageInsets) }
+    LaunchedEffect(pageInsets) { host.setInsets(pageInsets) }
     LaunchedEffect(editing) {
         if (!editing) {
             chosen = null
@@ -311,25 +306,12 @@ fun DashboardScreen(
         }
     }
     val block = chosen?.let { library[it] }
-    LaunchedEffect(host, editing, block?.id, marked) { host?.setEditing(editing, block?.id ?: marked) }
-    LaunchedEffect(notice, covered) {
-        val told = notice ?: return@LaunchedEffect
-        if (covered) return@LaunchedEffect
-        graph.onboarding.noticeShown()
-        when (told) {
-            StartNotice.Built -> toaster.say(resources.getString(R.string.start_built), resources.getString(R.string.action_edit)) {
-                onEditingChange(true)
-            }
-            StartNotice.Restored -> toaster.say(resources.getString(R.string.start_restored))
-            is StartNotice.Imported ->
-                toaster.say(resources.withLostFonts(resources.getQuantityString(R.plurals.import_added, told.count, told.count), told.lostFonts))
-        }
-    }
+    LaunchedEffect(editing, block?.id, marked) { host.setEditing(editing, block?.id ?: marked) }
     BackHandler(enabled = editing && !covered) { onEditingChange(false) }
-    BackHandler(enabled = page.away && !covered) { host?.back() }
-    BackHandler(enabled = page.popups && !editing && !covered) { host?.closePopups() }
+    BackHandler(enabled = page.away && !covered) { host.back() }
+    BackHandler(enabled = page.popups && !editing && !covered) { host.closePopups() }
     // Without a page, or with no card for it to draw, the screen shows as it is.
-    LaunchedEffect(host == null, empty) { if (host == null || empty) shown() }
+    LaunchedEffect(trouble != null, empty) { if (trouble != null || empty) shown() }
 
     val disconnected = status is ConnectionStatus.Offline || status is ConnectionStatus.Connecting
     var showOffline by remember { mutableStateOf(false) }
@@ -346,40 +328,27 @@ fun DashboardScreen(
     }
     val openSettings = { onNavigate(Route.Settings) }
     val palette = MaluTheme.palette
-    val base = pageColor ?: palette.canvas.toArgb()
-    val lightPage = ColorUtils.calculateLuminance(base) > 0.5
-    val barInk = if (lightPage) Light.ink else Dark.ink
-    val barMuted = Color(ColorUtils.blendARGB(base, if (lightPage) android.graphics.Color.BLACK else android.graphics.Color.WHITE, BAR_MUTED))
 
     val density = LocalDensity.current
     val keyboard = WindowInsets.ime
     val typing by remember(keyboard, density) { derivedStateOf { keyboard.getBottom(density) > 0 } }
     val showHint = loginRequired || certificateChanged || showOffline
-    val atStart = host != null && page.drawn && !hidden && !empty && !covered && !editing && !page.popups && !page.away &&
+    val atStart = page.drawn && !hidden && !empty && !covered && !editing && !page.popups && !page.away &&
         !page.scrolled && !showHint && !typing && toaster.state.currentSnackbarData == null && !opening()
-    if (host != null) KeepStartPicture(graph.startPicture, host, page.key, atStart)
+    KeepStartPicture(graph.startPicture, host, page.key, atStart)
 
     Box(Modifier.fillMaxSize()) {
-        if (host != null) {
+        if (trouble == null) {
             val description = stringResource(R.string.dashboard_description)
-            PageFrame(host, Modifier.fillMaxSize().imePadding().semantics { contentDescription = description }) {
+            // The page takes its new height once, not anew for every frame of the keyboard's way.
+            val room = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.imeAnimationTarget)
+            PageFrame(host, room.semantics { contentDescription = description }) {
                 it.visibility = if (hidden || empty) View.INVISIBLE else View.VISIBLE
-                it.setBackgroundColor(base)
+                it.setBackgroundColor(pageColor ?: palette.canvas.toArgb())
             }
         }
         when {
-            outdated -> StateMessage(
-                title = stringResource(R.string.webview_old_title),
-                message = stringResource(R.string.webview_old_message),
-                action = stringResource(R.string.webview_missing_action) to ::openWebViewUpdate,
-            )
-            host == null -> StateMessage(
-                title = stringResource(R.string.webview_missing_title),
-                message = stringResource(R.string.webview_missing_message),
-                icon = Icons.Warning,
-                action = stringResource(R.string.webview_missing_action) to ::openWebViewUpdate,
-                secondary = stringResource(R.string.open_settings) to openSettings,
-            )
+            trouble != null -> PageTrouble(host, trouble, ::openWebViewUpdate, stringResource(R.string.open_settings) to openSettings)
             empty && unreadable -> StateMessage(
                 title = stringResource(R.string.library_unreadable),
                 message = stringResource(R.string.library_unreadable_message),
@@ -390,23 +359,24 @@ fun DashboardScreen(
             empty -> DashboardEmpty(
                 building = building,
                 onAdd = { onNavigate(Route.AddCard()) },
-                onLoad = { scope.launch { loadMaluDashboard(graph, resources, toaster) } },
-                modifier = Modifier.navigationBarsPadding().padding(bottom = Sizes.settingsRoom),
+                onLoad = graph.onboarding::loadExamples,
+                modifier = Modifier.navigationBarsPadding().padding(bottom = Spacing.settingsRoom),
             )
         }
-        AnimatedVisibility(
-            visible = host != null && !hidden && !editing && !page.popups && if (empty) !unreadable else !ownSettings,
-            enter = fadeIn(Motion.enter()),
-            exit = fadeOut(Motion.exit()),
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Spacing.float),
-        ) {
-            SettingsButton(onClick = openSettings)
-        }
-        if (host != null && !covered && !editing) {
+        // What the app puts over the page takes on the page's look.
+        SettingsTheme(look) {
             AnimatedVisibility(
-                visible = showHint,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                visible = trouble == null && !hidden && !editing && !page.popups && if (empty) !unreadable else !ownSettings,
+                enter = Motion.show(),
+                exit = Motion.hide(),
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Spacing.float),
+            ) {
+                SettingsButton(onClick = openSettings)
+            }
+            AnimatedVisibility(
+                visible = showHint && trouble == null && !covered && !editing,
+                enter = Motion.show(),
+                exit = Motion.hide(),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -421,25 +391,22 @@ fun DashboardScreen(
                     onConnection = { onNavigate(Route.Connection) },
                 )
             }
-        }
-        // What the app puts over the page in edit mode takes on the page's look.
-        SettingsTheme(look) {
             AnimatedVisibility(
                 visible = editing && !covered,
-                enter = fadeIn() + slideInVertically { -it / 2 },
-                exit = fadeOut() + slideOutVertically { -it / 2 },
+                enter = Motion.show(from = -0.5f),
+                exit = Motion.hide(to = -0.5f),
                 modifier = Modifier.align(Alignment.TopCenter),
             ) {
-                EditBar(Color(base), barInk, barMuted, onHeight = { editBar = it }) { onEditingChange(false) }
+                EditBar(onHeight = { editBar = it }) { onEditingChange(false) }
             }
             AnimatedVisibility(
                 visible = editing && !covered,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
+                enter = Motion.show(from = 0.5f),
+                exit = Motion.hide(to = 0.5f),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                AnimatedContent(dragging, transitionSpec = { fadeIn() togetherWith fadeOut() }) { held ->
-                    if (held) BinBar(Color(base), overBin) else AddBar(Color(base)) { onNavigate(Route.AddCard()) }
+                AnimatedContent(dragging, transitionSpec = { Motion.show() togetherWith Motion.hide() }) { held ->
+                    if (held) BinBar(overBin) else AddBar { onNavigate(Route.AddCard()) }
                 }
             }
             Toasts(
@@ -447,7 +414,7 @@ fun DashboardScreen(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .then(if (editing) Modifier.padding(bottom = Sizes.addRoom) else Modifier),
+                    .then(if (editing) Modifier.padding(bottom = Spacing.editRoom) else Modifier),
             )
             if (editing && !covered && block != null) {
                 fun close() {
@@ -455,11 +422,11 @@ fun DashboardScreen(
                 }
                 ModuleSheet(
                     block = block,
-                    uses = remember(block.content) { usesOf(graph, block) },
+                    uses = remember(block.content, catalog) { usesOf(block, catalog) },
                     leads = chosenLeads?.takeIf { it.first == block.id }?.second.orEmpty(),
                     onLead = { index ->
                         close()
-                        host?.openLead(block.id, index)
+                        host.openLead(block.id, index)
                     },
                     canMoveUp = moveTarget(graph, block.id, up = true) != null,
                     canMoveDown = moveTarget(graph, block.id, up = false) != null,
@@ -486,7 +453,7 @@ fun DashboardScreen(
                 )
             }
             renaming?.let { library[it] }?.let { named ->
-                NameDialog(
+                NameQuestion(
                     title = stringResource(R.string.block_rename),
                     confirm = stringResource(R.string.action_rename),
                     initial = named.name,
@@ -501,7 +468,7 @@ fun DashboardScreen(
     }
 }
 
-/** What the page in the host has told and been given; the page of a new host starts from nothing. */
+/** What the page in the host has told, which [forget] drops as its WebView goes, and what it was given. */
 private class PageState {
     var drawn by mutableStateOf(false)
     var popups by mutableStateOf(false)
@@ -514,6 +481,14 @@ private class PageState {
     var key by mutableStateOf<String?>(null)
     /** Whether that page has cards. */
     var cards = false
+
+    fun forget() {
+        drawn = false
+        popups = false
+        away = false
+        scrolled = false
+        ownSettings = null
+    }
 }
 
 /**
@@ -527,10 +502,11 @@ private fun KeepStartPicture(pictures: StartPicture, host: PageHost, page: Strin
     LaunchedEffect(host, page, atStart) {
         if (!atStart || page == null) return@LaunchedEffect
         fun keep() {
-            if (host.webView.scrollY == 0 && host.untouchedFor(START_UNTOUCHED)) pictures.take(activity, page, host.contentVersion)
+            if (host.webView?.scrollY == 0) pictures.take(activity, page, host.contentVersion)
         }
         delay(START_SETTLE)
-        keep()
+        if (host.untouchedFor(START_UNTOUCHED)) keep()
+        // The swipe that leaves the app is a touch as well, so on leaving only what shows counts.
         lifecycle.eventFlow.filter { it == Lifecycle.Event.ON_PAUSE }.collect { keep() }
     }
 }
@@ -544,7 +520,6 @@ private fun rememberPageInsets(): State<Insets> {
     val bars = WindowInsets.systemBars
     val cutout = WindowInsets.displayCutout
     val keyboard = WindowInsets.ime
-    val tappable = WindowInsets.tappableElement
     val gestures = WindowInsets.systemGestures
     return remember(density, direction, view) {
         // The page ends above the keyboard, so what the keyboard covers needs no room on it.
@@ -556,7 +531,6 @@ private fun rememberPageInsets(): State<Insets> {
                 right = safe.getRight(density, direction).toCss(scale),
                 bottom = safe.getBottom(density).toCss(scale),
                 left = safe.getLeft(density, direction).toCss(scale),
-                bar = tappable.getBottom(density).toCss(scale),
                 edgeLeft = gestures.getLeft(density, direction).toCss(scale),
                 edgeRight = gestures.getRight(density, direction).toCss(scale),
                 keyboard = keyboard.getBottom(density) > 0,
@@ -578,7 +552,6 @@ private fun viewInsets(view: View): Insets? {
         right = safe.right.toCss(scale),
         bottom = (safe.bottom - keyboard.bottom).coerceAtLeast(0).toCss(scale),
         left = safe.left.toCss(scale),
-        bar = window.getInsets(WindowInsetsCompat.Type.tappableElement()).bottom.toCss(scale),
         edgeLeft = gestures.left.toCss(scale),
         edgeRight = gestures.right.toCss(scale),
         keyboard = keyboard.bottom > 0,
@@ -611,13 +584,12 @@ internal fun DashboardEmpty(building: Boolean, onAdd: () -> Unit, onLoad: () -> 
 @Composable
 private fun SettingsButton(onClick: () -> Unit) {
     val palette = MaluTheme.palette
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
+    Pill(
+        onClick,
         color = palette.raised,
         contentColor = palette.inkMuted,
-        shadowElevation = if (palette.isDark) Elevation.none else Elevation.float,
-        modifier = Modifier.size(Sizes.touch).testTag("open-settings"),
+        modifier = Modifier.testTag("open-settings"),
+        elevation = palette.lifted(Elevation.float),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(Icons.Settings, contentDescription = stringResource(R.string.open_settings), modifier = Modifier.size(Sizes.glyph))
@@ -737,9 +709,5 @@ private const val COVERED_REBUILD_WAIT = 750L
 // How long the start view shows unchanged, and the page untouched, before it is kept as the picture for the next start.
 private const val START_SETTLE = 1_500L
 private const val START_UNTOUCHED = 1_000L
-private const val BAR_MUTED = 0.55f
 // The class or id of a page's own element for the settings.
 private const val SETTINGS_MARK = "malu-settings"
-private val SETTINGS_ROOM = Sizes.settingsRoom.value.roundToInt()
-private val EDIT_ROOM = Sizes.editRoom.value.roundToInt()
-private val ADD_ROOM = Sizes.addRoom.value.roundToInt()

@@ -41,6 +41,13 @@ class PageFontsTest {
     }
 
     @Test
+    fun aFontThatDrawsEveryWeightIsAskedForEach() {
+        val font = FontFile("inter", "Inter", 400, false, "ttf", "f", variable = true)
+        val page = PageBuilder.dashboard(Library(emptyList()), EntitySnapshot(), Insets(), "en", PageFonts(listOf(font), "Inter")).text()
+        assertTrue(page, page.contains("@font-face{font-family:\"Inter\";src:url(\"/_malu/font/inter.f.ttf\") format(\"truetype\");font-weight:1 1000;"))
+    }
+
+    @Test
     fun cabinComesWithTheAppForAnyDashboard() {
         val page = PageBuilder.dashboard(Library(emptyList()), EntitySnapshot(), Insets(), "en", PageFonts(emptyList(), PageBuilder.CABIN)).text()
         assertTrue(page.contains("@font-face{font-family:\"Cabin\";src:url(\"/_malu/cabin.woff2\") format(\"woff2\");font-weight:400 700;font-display:block}"))

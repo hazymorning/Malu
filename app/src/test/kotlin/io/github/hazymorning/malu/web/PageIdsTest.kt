@@ -40,7 +40,7 @@ class PageIdsTest {
         val clock = Block(id = "clock", kind = BlockKind.SCRIPT, name = "Clock", content = "tick()")
         val shown = page(clock)
         val path = "${PageBuilder.SCRIPT_PATH}${address("tick()")}.js"
-        assertTrue("<script defer src=\"$path\" data-script=\"Clock\"></script>" in shown.text())
+        assertTrue("<script defer blocking=\"render\" src=\"$path\" data-script=\"Clock\"></script>" in shown.text())
         assertEquals(clock, shown.scripts[path])
         assertEquals(16, address("tick()").length)
         assertFalse(path in page(clock.copy(content = "tock()")).scripts)
@@ -62,6 +62,7 @@ class PageIdsTest {
         assertTrue("<script src=\"/_malu/runtime.ab.js\"></script>" in html)
         assertTrue(html.indexOf("id=\"malu-boot\"") < html.indexOf("/_malu/runtime.ab.js"))
         assertTrue("<meta name=\"malu-load\" content=\"8\">" in page(lights).html(load = 8, opening = false, runtime = "r", base = "b"))
+        assertTrue("<meta name=\"malu-load\" content=\"1\" data-preview>" in PageBuilder.preview(Library(listOf(lights)), lights, EntitySnapshot(), "en").text())
     }
 
     @Test
@@ -71,24 +72,12 @@ class PageIdsTest {
     }
 
     @Test
-    fun aPageIsTheSameWhileWhatItShowsIs() {
+    fun aPageKeepsItsKeyWhileWhatItShowsStays() {
         val shown = page(lights, heating)
         val live = EntitySnapshot(entities = mapOf("light.hall" to EntityState("light.hall", "on")))
-        assertTrue(page(lights, heating, snapshot = live, insets = Insets(top = 24)).sameAs(shown, arranged = null))
-        assertEquals(shown.key, page(lights, heating, snapshot = live).key)
-        assertFalse(page(lights, heating.copy(content = "<p>Warm</p>")).sameAs(shown, arranged = null))
-        assertFalse(page(lights, heating, language = "de").sameAs(shown, arranged = null))
+        assertEquals(shown.key, page(lights, heating, snapshot = live, insets = Insets(top = 24)).key)
         assertNotEquals(shown.key, page(lights, heating, language = "de").key)
-    }
-
-    @Test
-    fun aPageRearrangedByTheUserIsTheSameOnlyInTheOrderItWasMovedTo() {
-        val shown = page(lights, heating)
-        val moved = page(heating, lights)
-        assertFalse(moved.sameAs(shown, arranged = null))
-        assertTrue(moved.sameAs(shown, arranged = listOf("heating", "lights")))
-        assertFalse(page(heating, lights.copy(name = "Lamps")).sameAs(shown, arranged = listOf("heating", "lights")))
-        assertNotEquals(shown.key, moved.key)
+        assertNotEquals(shown.key, page(heating, lights).key)
     }
 
     private fun boot(page: Page): JsonObject =

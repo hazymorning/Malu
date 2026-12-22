@@ -2,11 +2,13 @@ package io.github.hazymorning.malu.ui.blocks
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,30 +54,34 @@ import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.content.Cards
 import io.github.hazymorning.malu.content.MaluStyle
 import io.github.hazymorning.malu.content.Transfer
-import io.github.hazymorning.malu.content.withMaluStyle
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
+import io.github.hazymorning.malu.data.Catalog
 import io.github.hazymorning.malu.design.Elevation
 import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ui.BandRow
 import io.github.hazymorning.malu.ui.LazyBand
-import io.github.hazymorning.malu.ui.NameDialog
+import io.github.hazymorning.malu.ui.NameQuestion
 import io.github.hazymorning.malu.ui.NoticeBand
 import io.github.hazymorning.malu.ui.PageHeader
 import io.github.hazymorning.malu.ui.RowIconButton
 import io.github.hazymorning.malu.ui.SettingsGroup
 import io.github.hazymorning.malu.ui.Toasts
 import io.github.hazymorning.malu.ui.bandShape
-import io.github.hazymorning.malu.ui.rememberToaster
-import io.github.hazymorning.malu.ui.succeeds
 import io.github.hazymorning.malu.ui.dashboard.usesOf
+import io.github.hazymorning.malu.ui.groupGap
+import io.github.hazymorning.malu.ui.open
+import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.settings.BackupQuestion
 import io.github.hazymorning.malu.ui.settings.rememberTransfer
 import io.github.hazymorning.malu.ui.settings.title
+import io.github.hazymorning.malu.ui.succeeds
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (String) -> Unit, onAddCard: () -> Unit) {
@@ -110,16 +117,11 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
         if (kind == BlockKind.MODULE) onAddCard() else creating = true
     }
 
-    // The style Malu's cards are made for, offered while it is missing or switched off.
-    val maluStyleThere = MaluStyle.isIn(library)
-    val offerMaluStyle = ready && kind == BlockKind.STYLE && !MaluStyle.isOn(library)
-
-    fun addMaluStyle() {
-        val done = if (maluStyleThere) R.string.card_style_enabled else R.string.card_style_added
-        graph.library.update { it.withMaluStyle(Cards.Texts(context)) }
-        toaster.say(resources.getString(done))
+    // What a row says reads its whole block, so it is worked out away from the main thread.
+    val lines by produceState(emptyMap<String, Line>(), blocks, catalog) {
+        value = withContext(Dispatchers.Default) { blocks.associate { it.id to lineOf(it, catalog) } }
     }
-
+    val offerMaluStyle = ready && kind == BlockKind.STYLE && !MaluStyle.isOn(library)
     val offerMusic = ready && !offerMaluStyle && MaluStyle.missingMusic(library).any { it.kind == kind }
 
     fun addMusic() {
@@ -131,8 +133,10 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
     // A part of the Malu style the user changed, of which the app has a newer release: the release replaces the changes,
     // which an undo brings back, or the changes stay and the notice goes until the next release.
     fun takeUpdate(block: Block) {
-        graph.library.edit(block.id, MaluStyle::taken)
-        toaster.say(resources.getString(R.string.block_update_taken, block.name), undo = { graph.library.edit(block.id) { block } })
+        val former = library.blocks
+        val texts = Cards.Texts(context)
+        graph.library.update { MaluStyle.taken(it, block, texts) }
+        toaster.say(resources.getString(R.string.block_update_taken, block.name), undo = { graph.library.update { it.copy(blocks = former) } })
     }
 
     fun keepOwn(block: Block) {
@@ -164,16 +168,7 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.section)) {
                     PageHeader(stringResource(kind.title), onBack, hint = stringResource(kind.description))
                     SettingsGroup {
-                        if (offerMaluStyle) {
-                            band {
-                                BandRow(
-                                    title = stringResource(if (maluStyleThere) R.string.card_style_enable else R.string.card_style_add),
-                                    glyph = Icons.Palette,
-                                    onClick = ::addMaluStyle,
-                                    modifier = Modifier.testTag("card-style"),
-                                )
-                            }
-                        }
+                        if (offerMaluStyle) band { MaluStyleRow(graph, library, toaster) }
                         if (offerMusic) {
                             band {
                                 BandRow(
@@ -232,35 +227,21 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
                     }
                 }
                 else -> {
-                    item(key = "gap") { Spacer(Modifier.height(Spacing.listTop)) }
+                    groupGap()
                     itemsIndexed(blocks, key = { _, block -> block.id }) { index, block ->
                         val dragging = reorder.dragging == block.id
                         LazyBand(
                             index = index,
                             count = blocks.size,
-                            first = Spacing.between,
                             modifier = Modifier
                                 .then(if (dragging) Modifier.zIndex(1f) else Modifier.animateItem())
                                 .graphicsLayer { translationY = if (dragging) reorder.offset else 0f },
                         ) {
-                            val uses = kind == BlockKind.MODULE && block.enabled && !MaluStyle.isSprite(block.content)
-                            // Parts of the Malu style say whether the app keeps them current, the user changed them, or
-                            // the app has a newer release than the one they were changed from.
-                            val part = MaluStyle.partOf(block)
-                            val changed = remember(block.content, block.base) { part != null && MaluStyle.changed(block) }
-                            val update = remember(block.content, block.base) { MaluStyle.update(block) != null }
+                            val line = lines[block.id]
                             BlockRow(
                                 block = block,
-                                line = when {
-                                    !block.enabled -> stringResource(if (kind == BlockKind.MODULE) R.string.block_hidden else R.string.block_off)
-                                    update -> stringResource(R.string.block_update_available)
-                                    uses -> remember(block.content, catalog) { usesOf(graph, block) }
-                                    kind == BlockKind.MODULE -> stringResource(R.string.cards_sprite_line)
-                                    changed -> stringResource(R.string.block_part_changed)
-                                    part != null -> stringResource(R.string.block_part_current)
-                                    else -> null
-                                },
-                                lineLines = if (uses) 1 else Int.MAX_VALUE,
+                                line = line?.text?.let { stringResource(it) } ?: line?.uses,
+                                lineLines = if (line?.uses != null) 1 else Int.MAX_VALUE,
                                 dragging = dragging,
                                 onDragStart = { reorder.start(block.id) },
                                 onDrag = reorder::drag,
@@ -276,12 +257,12 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
                                 },
                                 onExport = {
                                     exporting = block.id
-                                    exportFile.launch(Transfer.fileName(block))
+                                    exportFile.open(Transfer.fileName(block), toaster, resources)
                                 },
                                 onShare = { share(block) },
                                 onDelete = { delete(block) },
-                                onTakeUpdate = if (update) ({ takeUpdate(block) }) else null,
-                                onKeepOwn = if (update) ({ keepOwn(block) }) else null,
+                                onTakeUpdate = if (line?.outdated == true) ({ takeUpdate(block) }) else null,
+                                onKeepOwn = if (line?.outdated == true) ({ keepOwn(block) }) else null,
                             )
                         }
                     }
@@ -292,7 +273,7 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
     }
 
     if (creating) {
-        NameDialog(
+        NameQuestion(
             title = stringResource(kind.create),
             confirm = stringResource(R.string.action_create),
             initial = stringResource(kind.defaultName, blocks.size + 1),
@@ -304,7 +285,7 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
         )
     }
     renaming?.let { library[it] }?.let { block ->
-        NameDialog(
+        NameQuestion(
             title = stringResource(R.string.block_rename),
             confirm = stringResource(R.string.action_rename),
             initial = block.name,
@@ -317,6 +298,24 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
     }
 
     BackupQuestion(transfer, graph, toaster)
+}
+
+/** What a row says under its block's name: a [text] of the app or the devices the block [uses]. */
+private class Line(@StringRes val text: Int? = null, val uses: String? = null, val outdated: Boolean = false)
+
+private fun lineOf(block: Block, catalog: Catalog?): Line {
+    val state = MaluStyle.stateOf(block)
+    val outdated = state == MaluStyle.State.OUTDATED
+    val module = block.kind == BlockKind.MODULE
+    return when {
+        !block.enabled -> Line(if (module) R.string.block_hidden else R.string.block_off, outdated = outdated)
+        outdated -> Line(R.string.block_update_available, outdated = true)
+        module && MaluStyle.isSprite(block.content) -> Line(R.string.cards_sprite_line)
+        module -> Line(uses = usesOf(block, catalog))
+        state == MaluStyle.State.CHANGED -> Line(R.string.block_part_changed)
+        state == MaluStyle.State.CURRENT -> Line(R.string.block_part_current)
+        else -> Line()
+    }
 }
 
 /** Something to do with a block, offered both in its menu and to accessibility services. */
@@ -411,8 +410,12 @@ private fun BlockRow(
 @Composable
 private fun MenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
     DropdownMenuItem(
-        text = { Text(text, style = MaterialTheme.typography.bodyLarge) },
-        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(Sizes.glyph)) },
+        text = {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.glyph), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = MaluTheme.palette.inkMuted, modifier = Modifier.size(Sizes.glyph))
+                Text(text, style = MaterialTheme.typography.bodyLarge)
+            }
+        },
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = Spacing.textButton),
         modifier = Modifier.heightIn(min = Sizes.menuItem),

@@ -2,12 +2,10 @@ package io.github.hazymorning.malu.ui.editor
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.ui.theme.Palette
-import kotlin.math.min
 
 enum class Token { TAG, ATTRIBUTE, STRING, NUMBER, COMMENT, PLACEHOLDER, KEYWORD }
 
@@ -34,43 +32,34 @@ object Highlighter {
         BlockKind.SCRIPT -> js(text, 0, text.length)
     }
 
-    /**
-     * Hands [add] the styles of [text] in the order they apply: ink for all of it, then the tokens of [highlighted] and
-     * the problems of [checked], both laid from the text they were found in onto this one.
-     */
-    fun styles(text: CharSequence, highlighted: Highlighted?, checked: Checked, palette: Palette, add: (SpanStyle, Int, Int) -> Unit) {
-        // The ink comes first and covers everything: the text field folds every later range into it, which keeps thousands of styles linear.
-        add(SpanStyle(color = palette.ink), 0, text.length)
-        if (highlighted != null) {
-            val shift = Shift(highlighted.text, text)
-            for (span in highlighted.spans) {
-                val range = shift.map(span.start, span.end)?.takeUnless { it.collapsed } ?: continue
-                val style = when (span.token) {
-                    Token.TAG, Token.KEYWORD -> SpanStyle(fontWeight = FontWeight.SemiBold)
-                    Token.ATTRIBUTE -> SpanStyle(color = palette.codeAttribute)
-                    Token.STRING -> SpanStyle(color = palette.codeString)
-                    Token.NUMBER -> SpanStyle(color = palette.codeNumber)
-                    Token.COMMENT -> SpanStyle(color = palette.codeComment)
-                    Token.PLACEHOLDER -> SpanStyle(color = palette.ink, background = if (whole(text, range)) palette.accentSoft else Color.Unspecified)
-                }
-                add(style, range.start, range.end)
+    /** Hands [add] the look of the [spans] and [problems] of [text] that reach into [sight]. */
+    fun styles(text: CharSequence, spans: List<Span>, problems: List<Diagnostic>, palette: Palette, sight: IntRange, add: (SpanStyle, Int, Int) -> Unit) {
+        for (span in spans) {
+            if (span.end <= sight.first || span.start > sight.last) continue
+            val style = when (span.token) {
+                Token.TAG, Token.KEYWORD -> SpanStyle(fontWeight = FontWeight.SemiBold)
+                Token.ATTRIBUTE -> SpanStyle(color = palette.codeAttribute)
+                Token.STRING -> SpanStyle(color = palette.codeString)
+                Token.NUMBER -> SpanStyle(color = palette.codeNumber)
+                Token.COMMENT -> SpanStyle(color = palette.codeComment)
+                Token.PLACEHOLDER -> SpanStyle(color = palette.ink, background = if (whole(text, span)) palette.accentSoft else Color.Unspecified)
             }
+            add(style, span.start, span.end)
         }
-        val shift = Shift(checked.text, text)
-        for (problem in checked.problems) {
-            val range = problem.range?.let { shift.map(it.start, it.end) } ?: continue
+        for (problem in problems) {
+            val range = problem.range ?: continue
             // A problem without length, such as a missing value, underlines the character after it.
             val end = if (range.collapsed) range.end + 1 else range.end
-            if (end > text.length) continue
+            if (end > text.length || end <= sight.first || range.start > sight.last) continue
             val color = if (problem.severity == Severity.ERROR) palette.danger else palette.warning
             add(SpanStyle(textDecoration = TextDecoration.Underline, color = color), range.start, end)
         }
     }
 
     /** A placeholder lies on its tone once it is closed and holds no brace; `ha` in a script always does. */
-    private fun whole(text: CharSequence, range: TextRange): Boolean {
-        if (!text.startsWith("{{", range.start)) return true
-        return range.length >= 4 && text.startsWith("}}", range.end - 2) && (range.start + 2 until range.end - 2).none { text[it] in "{}" }
+    private fun whole(text: CharSequence, span: Span): Boolean {
+        if (!text.startsWith("{{", span.start)) return true
+        return span.end - span.start >= 4 && text.startsWith("}}", span.end - 2) && (span.start + 2 until span.end - 2).none { text[it] in "{}" }
     }
 
     private fun html(text: String): List<Span> {
@@ -248,38 +237,4 @@ object Highlighter {
     }
 
     private fun Quote.span(start: Int) = Span(start, end, if (kind == Quote.Kind.STRING) Token.STRING else Token.COMMENT)
-}
-
-/** Lays ranges found in [before] onto [after], across the one stretch in which the two differ. */
-internal class Shift(before: CharSequence, after: CharSequence) {
-    private val head: Int
-    private val changedEnd: Int
-    private val insertedEnd: Int
-    private val delta = after.length - before.length
-
-    init {
-        val shorter = min(before.length, after.length)
-        var same = 0
-        while (same < shorter && before[same] == after[same]) same++
-        var tail = 0
-        while (tail < shorter - same && before[before.length - 1 - tail] == after[after.length - 1 - tail]) tail++
-        head = same
-        changedEnd = before.length - tail
-        insertedEnd = after.length - tail
-    }
-
-    /** Where [start] to [end] of `before` lies in `after`, or null once the edit took all of it. */
-    fun map(start: Int, end: Int): TextRange? {
-        val from = when {
-            start >= changedEnd -> start + delta
-            start <= head -> start
-            else -> insertedEnd
-        }
-        val to = when {
-            end <= head -> end
-            end >= changedEnd -> end + delta
-            else -> head
-        }
-        return if (from < to || (from == to && start == end)) TextRange(from, to) else null
-    }
 }

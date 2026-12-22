@@ -1,5 +1,6 @@
 package io.github.hazymorning.malu.content
 
+import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.ha.EntityState
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -101,6 +102,29 @@ class AiTemplateTest {
         for (folder in listOf("raw", "raw-de")) {
             val line = template(folder).single { it.startsWith("- `{{ light.kitchen }}`") }
             assertTrue(folder, "`https://{{ … }}/`" in line)
+        }
+    }
+
+    @Test
+    fun everyVariableItNamesIsOneOfTheStyleAndEveryDistanceAndTypeIsNamed() {
+        val own = Regex("""(?<![\w-])(--[a-z][\w-]*)\s*:""").findAll(MaluStyle.Part.BASICS.content).map { it.groupValues[1] }.toSet()
+        val roles = own.filter { it.startsWith("--space-") || it.startsWith("--type-") } + "--gap" + "--edge"
+        for (folder in listOf("raw", "raw-de")) {
+            val named = Regex("""var\((--(?!malu-)[\w-]+)\)""").findAll(template(folder).joinToString("\n")).map { it.groupValues[1] }.toSet()
+            assertEquals(folder, emptySet<String>(), named - own)
+            assertEquals(folder, emptyList<String>(), roles - named)
+        }
+    }
+
+    @Test
+    fun whatScriptsAreToldToTakeIsShared() {
+        val shares = Regex("""^ {2}share\(\{(.*?)\}\);$""", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
+        val shared = MaluStyle.Part.entries.filter { it.kind == BlockKind.SCRIPT }.flatMap { shares.findAll(it.content) }
+            .flatMap { Regex("""\w+""").findAll(it.groupValues[1]) }.map { it.value }.toSet()
+        for (folder in listOf("raw", "raw-de")) {
+            val taken = Regex("""\.push\(\(\{ ([^}]*) \}\)""").findAll(template(folder).joinToString("\n")).flatMap { it.groupValues[1].split(", ") }.toSet()
+            assertEquals(folder, setOf("FORMATS", "STAND_INS", "draw", "asks", "BUILDERS", "block", "without"), taken)
+            assertEquals(folder, emptySet<String>(), taken - shared)
         }
     }
 

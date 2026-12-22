@@ -2,10 +2,12 @@ package io.github.hazymorning.malu.ui.theme
 
 import android.app.Activity
 import android.app.LocaleManager
+import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
+import androidx.annotation.RequiresApi
 import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.data.LanguageChoice
 import io.github.hazymorning.malu.data.Settings
@@ -13,13 +15,14 @@ import io.github.hazymorning.malu.data.ThemeChoice
 import java.util.Locale
 
 object Appearance {
+    /** What the app sets itself where the system does not keep it: the night mode before Android 12, the language before 13. */
     fun override(base: Configuration, settings: Settings): Configuration = Configuration().apply {
         val night = when (settings.theme) {
             ThemeChoice.LIGHT -> Configuration.UI_MODE_NIGHT_NO
             ThemeChoice.DARK -> Configuration.UI_MODE_NIGHT_YES
             ThemeChoice.SYSTEM -> null
         }
-        if (night != null) uiMode = (base.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && night != null) uiMode = (base.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
         val tag = settings.language.tag
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && tag != null) setLocale(Locale.forLanguageTag(tag))
     }
@@ -51,6 +54,24 @@ object Appearance {
     fun setTheme(activity: Activity, graph: AppGraph, choice: ThemeChoice) {
         if (graph.settings.settings.value.theme == choice) return
         graph.settings.update { it.copy(theme = choice) }
-        activity.recreate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) keepTheme(activity, choice) else activity.recreate()
+    }
+
+    /** Hands the system a choice it does not know yet, as one from before the app left it to keep them. */
+    fun handOver(activity: Activity, settings: Settings) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || settings.theme == ThemeChoice.SYSTEM) return
+        if (activity.resources.configuration.isNightModeActive != (settings.theme == ThemeChoice.DARK)) keepTheme(activity, settings.theme)
+    }
+
+    /** The system keeps [choice], starts the app in it from the splash on, and creates the open activity anew. */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun keepTheme(context: Context, choice: ThemeChoice) {
+        context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
+            when (choice) {
+                ThemeChoice.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                ThemeChoice.DARK -> UiModeManager.MODE_NIGHT_YES
+                ThemeChoice.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+            },
+        )
     }
 }

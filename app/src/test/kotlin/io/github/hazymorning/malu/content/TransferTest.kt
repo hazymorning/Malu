@@ -7,6 +7,9 @@ import io.github.hazymorning.malu.data.CappedStream
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.FontFile
 import io.github.hazymorning.malu.data.Library
+import io.github.hazymorning.malu.data.LibraryStore
+import io.github.hazymorning.malu.data.SettingsStore
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -136,6 +139,34 @@ class TransferTest {
         assertEquals(500, packed.weight)
         assertTrue(packed.italic)
         assertEquals(listOf<Byte>(1, 2, 3), bytes.toList())
+    }
+
+    @Test
+    fun aBackupBringsTheChosenFontAndTheFavoritesAndAnEarlierOneLeavesThem() = runTest {
+        val library = LibraryStore(File(folder.root, "library.json"), backgroundScope).apply { load() }
+        val settings = SettingsStore(File(folder.root, "settings.json"), backgroundScope).apply { load() }
+        library.setFavorites(listOf("light.desk"))
+        settings.update { it.copy(dashboardFont = "Mine") }
+        val text = backup(Library(listOf(module("a")), listOf("fan.attic", "light.desk")))
+        fun bring(text: String) = (parse("backup.json", Transfer.BACKUP_MIME, text) as Imported.Everything).replace(library, settings)
+
+        bring(text.replace(""","font":"","favorites":["fan.attic","light.desk"]""", ""))
+        assertEquals(Library(listOf(module("a")), listOf("light.desk")), library.library.value)
+        assertEquals("Mine", settings.settings.value.dashboardFont)
+
+        bring(text)
+        assertEquals(listOf("fan.attic", "light.desk"), library.library.value.favorites)
+        assertNull("the page's own font", settings.settings.value.dashboardFont)
+        bring(ByteArrayOutputStream().also { Transfer.backup(it, library.library.value, font = "Cabin") }.toString(Charsets.UTF_8))
+        assertEquals("Cabin", settings.settings.value.dashboardFont)
+    }
+
+    @Test
+    fun aBackupOfAnEarlierReleaseComesInAndOneOfALaterReleaseDoesNot() {
+        val text = backup(Library(listOf(module("a"))))
+        fun of(format: String) = parse("backup.json", Transfer.BACKUP_MIME, text.replace(Transfer.FORMAT, format))
+        assertEquals(listOf(module("a")), (of(Transfer.EARLIER_FORMAT) as Imported.Everything).blocks)
+        assertNull(of("malu-backup-3"))
     }
 
     @Test

@@ -18,7 +18,7 @@ class EntityStoreTest {
 
     @Test
     fun theFirstEventOfASubscriptionTellsWhichOfItsIdsHomeAssistantLacks() {
-        val store = EntityStore()
+        val store = EntityStore().apply { settle() }
         store.subscribed("light.a", "light.b", added = """"light.a":{"s":"on","a":{"brightness":120},"lc":1700000000}""")
         val snapshot = store.snapshot.value
         assertTrue(snapshot.live)
@@ -30,7 +30,7 @@ class EntityStoreTest {
 
     @Test
     fun aFurtherSubscriptionAddsItsEntitiesToThoseFollowedBefore() {
-        val store = EntityStore()
+        val store = EntityStore().apply { settle() }
         store.subscribed("light.a", added = """"light.a":{"s":"on"}""")
         store.subscribed("light.b", "light.c", added = """"light.b":{"s":"off"}""", first = false)
         assertEquals(setOf("light.a", "light.b"), store.snapshot.value.entities.keys)
@@ -49,14 +49,14 @@ class EntityStoreTest {
     }
 
     @Test
-    fun whatAStartingHomeAssistantLacksIsMissingOnlyOnceItRuns() {
-        val store = EntityStore()
+    fun whatHomeAssistantLacksIsMissingOnlyOnceItRunsInEachSession() {
+        val store = EntityStore().apply { settle() }
+        store.offline()
         store.seed(mapOf("light.a" to CompactStates.added("light.a", event("""{"s":"on"}"""))), emptySet())
-        store.settle(false)
         store.subscribed("light.a", "light.b", added = "")
         assertEquals(setOf("light.a"), store.snapshot.value.entities.keys)
         assertEquals(emptySet<String>(), store.snapshot.value.missing)
-        store.settle(true)
+        store.settle()
         assertEquals(emptySet<String>(), store.snapshot.value.entities.keys)
         assertEquals(setOf("light.a", "light.b"), store.snapshot.value.missing)
     }

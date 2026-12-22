@@ -78,10 +78,6 @@ html.malu-editing * {
   user-select: none !important;
 }
 
-html.malu-editing [data-malu-root] :is(input, select, textarea, label) {
-  pointer-events: none !important;
-}
-
 html.malu-editing [data-malu-root] {
   row-gap: 72px !important;
   column-gap: 32px !important;

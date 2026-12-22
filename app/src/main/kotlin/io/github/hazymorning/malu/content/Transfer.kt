@@ -14,6 +14,8 @@ import io.github.hazymorning.malu.data.FontFile
 import io.github.hazymorning.malu.data.FontStore
 import io.github.hazymorning.malu.data.LegacyData
 import io.github.hazymorning.malu.data.Library
+import io.github.hazymorning.malu.data.LibraryStore
+import io.github.hazymorning.malu.data.SettingsStore
 import io.github.hazymorning.malu.data.withSafeIds
 import io.github.hazymorning.malu.ha.HaJson
 import kotlinx.coroutines.Dispatchers
@@ -39,10 +41,26 @@ data class Backup(
     val format: String = Transfer.FORMAT,
     val blocks: List<Block>,
     val fonts: List<BackupFont> = emptyList(),
+    /** The family the dashboard is set in, empty for the page's own. */
+    val font: String? = null,
+    val favorites: List<String>? = null,
 )
 
 sealed interface Imported {
-    data class Everything(val blocks: List<Block>, val fonts: List<BackupFont>) : Imported
+    /** A backup; one made before 0.2.3 names neither [font] nor [favorites]. */
+    data class Everything(
+        val blocks: List<Block>,
+        val fonts: List<BackupFont> = emptyList(),
+        val font: String? = null,
+        val favorites: List<String>? = null,
+    ) : Imported {
+        /** Takes the place of the dashboard, of which what the backup does not name stays. */
+        fun replace(library: LibraryStore, settings: SettingsStore) {
+            library.update { Library(blocks, favorites ?: it.favorites) }
+            if (font != null) settings.update { it.copy(dashboardFont = font.ifEmpty { null }) }
+        }
+    }
+
     data class Single(val block: Block) : Imported
 
     data object TooLarge : Imported
@@ -50,7 +68,11 @@ sealed interface Imported {
 
 /** Import and export of single stylesheets, modules and scripts, and of whole-library backups. */
 object Transfer {
-    const val FORMAT = "malu-backup"
+    /** Earlier releases take no backup of this one, as they lack the parts of the Malu style and what those ask of the app. */
+    const val FORMAT = "malu-backup-2"
+
+    /** What the releases before 0.2.3 write. */
+    internal const val EARLIER_FORMAT = "malu-backup"
     const val BACKUP_MIME = "application/json"
     private const val MAX_SIZE = 64L * 1024 * 1024
 
@@ -66,9 +88,9 @@ object Transfer {
     private const val MAX_DEPTH = 8
     private const val MAX_VALUES = 100_000
 
-    /** Writes a backup of [library] and [fonts] to [out], reading each font's file only as it is written. */
+    /** Writes a backup of [library] and [fonts], of which [font] is chosen, to [out], reading each file only as it is written. */
     @OptIn(ExperimentalSerializationApi::class)
-    fun backup(out: OutputStream, library: Library, fonts: Map<FontFile, File> = emptyMap()) {
+    fun backup(out: OutputStream, library: Library, fonts: Map<FontFile, File> = emptyMap(), font: String? = null) {
         val files = fonts.entries.toList()
         val packed = object : AbstractList<BackupFont>() {
             override val size get() = files.size
@@ -79,7 +101,7 @@ object Transfer {
                 return BackupFont(font.family, font.weight, font.italic, font.format, data)
             }
         }
-        HaJson.encodeToStream(Backup.serializer(), Backup(blocks = library.blocks, fonts = packed), out)
+        HaJson.encodeToStream(Backup.serializer(), Backup(blocks = library.blocks, fonts = packed, font = font.orEmpty(), favorites = library.favorites), out)
     }
 
     /** The fonts of a backup, each decoded only as it is taken; one larger than the app keeps is left out. */
@@ -141,16 +163,15 @@ object Transfer {
         } catch (e: IllegalArgumentException) {
             return null
         }
-        val former = backup.format == FormerName.BACKUP_FORMAT
-        if (backup.format != FORMAT && !former) return null
+        if (backup.format !in setOf(FORMAT, EARLIER_FORMAT, FormerName.BACKUP_FORMAT)) return null
         val blocks = backup.blocks.ifEmpty { return null }
         if (blocks.size > MAX_BLOCKS || blocks.any { it.content.length > MAX_BLOCK_TEXT || it.name.length > MAX_NAME }) {
             return Imported.TooLarge
         }
         if (blocks.sumOf { it.content.length.toLong() + it.name.length } > MAX_BACKUP_TEXT) return Imported.TooLarge
         // A backup in the former format uses the app's former names for its styles, events and paths.
-        val named = blocks.withSafeIds().map { if (former) FormerName.rename(it) else it }
-        return Imported.Everything(MaluStyle.renewed(Library(named), texts).blocks, backup.fonts)
+        val named = blocks.withSafeIds().map { if (backup.format == FormerName.BACKUP_FORMAT) FormerName.rename(it) else it }
+        return Imported.Everything(MaluStyle.renewed(Library(named), texts).blocks, backup.fonts, backup.font, backup.favorites)
     }
 
     fun fresh(blocks: List<Block>): List<Block> = blocks.map { it.copy(id = UUID.randomUUID().toString()) }

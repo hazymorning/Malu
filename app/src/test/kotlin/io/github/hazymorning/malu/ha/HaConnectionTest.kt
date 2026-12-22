@@ -1,54 +1,38 @@
 package io.github.hazymorning.malu.ha
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import mockwebserver3.Dispatcher
-import mockwebserver3.MockResponse
-import mockwebserver3.MockWebServer
-import mockwebserver3.RecordedRequest
+import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.Response
+import okhttp3.Request
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
 
 class HaConnectionTest {
-    private val server = MockWebServer()
-    private val home = FakeHomeAssistant(token = "valid")
+    private val home = FakeHomeAssistant()
+    private val base = home.base
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val upgrade = object : Dispatcher() {
-        override fun dispatch(request: RecordedRequest) = MockResponse.Builder().webSocketUpgrade(home).build()
-    }
-    private lateinit var base: HttpUrl
-
-    @Before
-    fun start() {
-        server.dispatcher = upgrade
-        server.start()
-        base = server.url("/")
-    }
 
     @After
     fun stop() {
         scope.cancel()
-        server.close()
+        home.close()
     }
 
     private fun connection(store: EntityStore = EntityStore(), credentials: Credentials) =
@@ -56,24 +40,36 @@ class HaConnectionTest {
 
     @Test
     fun aRefusedLoginIsRenewedOnceAndThenNeedsANewLogin(): Unit = runBlocking {
-        val asked = CopyOnWriteArrayList<Boolean>()
-        val refused = CopyOnWriteArrayList<HttpUrl>()
-        val connection = connection(
-            credentials = object : Credentials {
-                override suspend fun accessToken(base: HttpUrl, refresh: Boolean): String {
-                    asked += refresh
-                    return "expired"
-                }
-
-                override fun refused(base: HttpUrl) {
-                    refused += base
-                }
-            },
-        )
+        val login = Login { "refused" }
+        val connection = connection(credentials = login)
         connection.start()
         withTimeout(10_000) { connection.status.first { it == ConnectionStatus.LoginRequired } }
-        assertEquals(listOf(false, true), asked)
-        assertEquals(listOf(base, base), refused)
+        assertEquals(listOf(false, true), login.asked)
+        assertEquals(listOf(base), login.refusedAt)
+    }
+
+    @Test
+    fun anAddressThatTakesTheRenewedLoginRefusedNothing(): Unit = runBlocking {
+        val login = Login { refresh -> if (refresh) "valid" else "refused" }
+        val connection = connection(credentials = login)
+        connection.start()
+        withTimeout(10_000) { connection.status.first { it is ConnectionStatus.Connected } }
+        assertEquals(emptyList<HttpUrl>(), login.refusedAt)
+        connection.stop()
+    }
+
+    @Test
+    fun anotherAddressGoesOnWhereOneRefusesTheRenewedLogin(): Unit = runBlocking {
+        FakeHomeAssistant().use { other ->
+            other.valid.clear()
+            val login = Login { "valid" }
+            val addresses = { listOf(other.base, base) - login.refusedAt.toSet() }
+            val connection = HaConnection(lazyOf(OkHttpClient()), scope, addresses, login, EntityStore())
+            connection.start()
+            withTimeout(10_000) { connection.status.first { it == ConnectionStatus.Connected(base) } }
+            assertEquals(listOf(other.base), login.refusedAt)
+            connection.stop()
+        }
     }
 
     @Test
@@ -89,13 +85,83 @@ class HaConnectionTest {
     }
 
     @Test
+    fun startingOverIsNoFailureAndNeverWaits(): Unit = runBlocking {
+        val connection = connection { _, _ -> "valid" }
+        connection.start()
+        withTimeout(10_000) { home.logins.first { it == 1 } }
+        withTimeout(8_000) {
+            for (login in 2..7) {
+                connection.status.first { it is ConnectionStatus.Connected }
+                connection.retry(closeSession = true)
+                home.logins.first { it == login }
+            }
+        }
+        connection.stop()
+    }
+
+    @Test
+    fun anotherNetworkEndsAnAttemptOnTheOneBefore(): Unit = runBlocking {
+        // It takes the connection and never answers, as a network does that the phone just left.
+        ServerSocket(0).use { left ->
+            var addresses = listOf(base.newBuilder().port(left.localPort).build())
+            val connection = HaConnection(lazyOf(OkHttpClient()), scope, { addresses }, { _, _ -> "valid" }, EntityStore())
+            connection.start()
+            delay(300)
+            addresses = listOf(base)
+            connection.retry(closeSession = true)
+            withTimeout(8_000) { connection.status.first { it is ConnectionStatus.Connected } }
+            connection.stop()
+        }
+    }
+
+    @Test
+    fun oneStartIsEnoughAndNothingButAStartEndsAStop(): Unit = runBlocking {
+        val connection = connection { _, _ -> "valid" }
+        connection.start()
+        connection.start()
+        withTimeout(10_000) { connection.status.first { it is ConnectionStatus.Connected } }
+        connection.stop()
+        connection.retry()
+        connection.retry(closeSession = true)
+        delay(300)
+        assertEquals(ConnectionStatus.Idle, connection.status.value)
+        assertEquals(1, home.logins.value)
+    }
+
+    @Test
+    fun anActionAfterTheEndOfItsSessionFailsAtOnce(): Unit = runBlocking {
+        val socket = OkHttpClient().newWebSocket(Request.Builder().url(base).build(), object : WebSocketListener() {})
+        // OkHttp takes messages until it notices that the socket is gone, which this one never does.
+        val session = HaConnection.Session(object : WebSocket by socket { override fun cancel() = Unit }, EntityStore())
+        session.close()
+        val action = scope.async { runCatching { session.request(JsonObject(emptyMap()), timeout = null) } }
+        assertTrue(withTimeout(10_000) { action.await() }.exceptionOrNull() is NotConnectedException)
+    }
+
+    @Test
+    fun theStatesComeBeforeHomeAssistantSaysWhetherItRuns(): Unit = runBlocking {
+        val asked = CompletableDeferred<Pair<WebSocket, JsonObject>>()
+        home.on["get_config"] = { socket, message -> asked.complete(socket to message) }
+        val store = EntityStore()
+        val connection = connection(store) { _, _ -> "valid" }
+        connection.follow(setOf("light.kitchen", "light.gone"))
+        connection.start()
+        val states = withTimeout(10_000) { store.snapshot.first { it.live } }
+        assertEquals(setOf("light.kitchen"), states.entities.keys)
+        assertEquals(emptySet<String>(), states.missing)
+        val (socket, message) = withTimeout(10_000) { asked.await() }
+        socket.answer(message, """{"state":"RUNNING"}""")
+        withTimeout(10_000) { store.snapshot.first { it.missing == setOf("light.gone") } }
+        connection.stop()
+    }
+
+    @Test
     fun followingMoreSubscribesOnlyTheEntitiesNotFollowedYet(): Unit = runBlocking {
         val store = EntityStore()
         val connection = connection(store) { _, _ -> "valid" }
         connection.follow(setOf("light.kitchen", "sensor.unknown"))
         connection.start()
-        withTimeout(10_000) { store.snapshot.first { it.live && "light.kitchen" in it.entities } }
-        assertEquals(setOf("sensor.unknown"), store.snapshot.value.missing)
+        withTimeout(10_000) { store.snapshot.first { it.missing == setOf("sensor.unknown") } }
         connection.follow(setOf("light.kitchen", "light.hall", "sensor.later"))
         withTimeout(10_000) { store.snapshot.first { "light.hall" in it.entities } }
         assertEquals(listOf(listOf("light.kitchen", "sensor.unknown"), listOf("light.hall", "sensor.later")), home.subscriptions)
@@ -124,11 +190,8 @@ class HaConnectionTest {
     @Test
     fun aChangedCertificateIsToldOverOtherFailuresUntilTheNewOneIsTrusted(): Unit = runBlocking {
         val shown = HeldCertificate.Builder().commonName("homeassistant").build()
-        MockWebServer().use { secure ->
-            secure.useHttps(HandshakeCertificates.Builder().heldCertificate(shown).build().sslSocketFactory())
-            secure.dispatcher = upgrade
-            secure.start()
-            val url = secure.url("/")
+        FakeHomeAssistant(shown).use { secure ->
+            val url = secure.base
             // The address tried second fails last, as nothing listens there.
             val nowhere = url.newBuilder().port(ServerSocket(0).use { it.localPort }).build()
             val before = HeldCertificate.Builder().commonName("homeassistant").build()
@@ -144,34 +207,18 @@ class HaConnectionTest {
             connection.stop()
         }
     }
+    /** Hands out what [token] says, and notes how often it was asked and where the login was refused for good. */
+    private class Login(private val token: (refresh: Boolean) -> String) : Credentials {
+        val asked = CopyOnWriteArrayList<Boolean>()
+        val refusedAt = CopyOnWriteArrayList<HttpUrl>()
 
-    /** Home Assistant's websocket as far as the connection uses it, with two lights. */
-    private class FakeHomeAssistant(private val token: String) : WebSocketListener() {
-        private val states = mapOf("light.kitchen" to "on", "light.hall" to "off")
-        val subscriptions = CopyOnWriteArrayList<List<String>>()
-
-        override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send("""{"type":"auth_required","ha_version":"2026.12.0"}""")
+        override suspend fun accessToken(base: HttpUrl, refresh: Boolean): String {
+            asked += refresh
+            return token(refresh)
         }
 
-        override fun onMessage(webSocket: WebSocket, text: String) {
-            val message = HaJson.parseToJsonElement(text).jsonObject
-            val id = message["id"]?.jsonPrimitive?.intOrNull
-            when (message["type"]?.jsonPrimitive?.content) {
-                "auth" -> {
-                    val valid = message["access_token"]?.jsonPrimitive?.content == token
-                    webSocket.send(if (valid) """{"type":"auth_ok"}""" else """{"type":"auth_invalid","message":"Invalid access token"}""")
-                }
-                "subscribe_entities" -> {
-                    val ids = message.getValue("entity_ids").jsonArray.map { it.jsonPrimitive.content }
-                    subscriptions += ids
-                    webSocket.send("""{"id":$id,"type":"result","success":true,"result":null}""")
-                    val added = ids.filter { it in states }.joinToString(",") { """"$it":{"s":"${states.getValue(it)}","a":{},"lc":1700000000}""" }
-                    webSocket.send("""{"id":$id,"type":"event","event":{"a":{$added}}}""")
-                }
-                "get_config" -> webSocket.send("""{"id":$id,"type":"result","success":true,"result":{"state":"RUNNING"}}""")
-                else -> webSocket.send("""{"id":$id,"type":"result","success":true,"result":null}""")
-            }
+        override fun refused(base: HttpUrl) {
+            refusedAt += base
         }
     }
 }

@@ -136,12 +136,60 @@ test("the preview of a card of the start view or of every view opens at the star
   }
 });
 
+test("the page starts with the view of the link to #, wherever its card lies, and that view counts as the start under its name too", async () => {
+  const menu = `<nav><a href="#music" data-view-link="music">Music</a></nav>`;
+  const start = `<section data-view="music lights"><a href="#" data-view-link="home">Back</a></section>`;
+  for (const cards of [[menu, start], [start, menu]]) {
+    const page = await dashboard([...cards, `<section data-view="home">Home</section>`]);
+    const html = page.document.documentElement;
+    const away = () => page.sent.filter((message) => message.t === "view").at(-1).away;
+    assert.equal(html.dataset.view, "home");
+    assert.equal(page.window.ha.startView(), "home");
+    page.window.location.hash = "#music";
+    await settle();
+    assert.ok(!html.classList.contains("at-start") && away());
+    page.window.location.hash = "#home";
+    await settle();
+    assert.ok(html.classList.contains("at-start") && !away(), "back has nothing to return from");
+  }
+});
+
+test("a view that only its card names opens as well", async () => {
+  const page = await dashboard([`<a href="#home" data-view-link="home">Home</a>`, `<section data-view="info"><p id="info">Info</p></section>`]);
+  assert.equal(page.window.ha.startView(), "home");
+  page.window.location.hash = "#info";
+  await settle();
+  assert.equal(page.document.documentElement.dataset.view, "info");
+  assert.ok(page.$("#info") && !page.$("#module-m1").hidden);
+});
+
 test("a page without views shows all its modules and counts as at its start", async () => {
   const page = await dashboard([`<p id="one">One</p>`, `<section><p id="two">Two</p></section>`]);
   const html = page.document.documentElement;
   assert.equal(html.dataset.view, undefined);
   assert.ok(html.classList.contains("at-start"));
   assert.ok(page.$("#one") && page.$("#two") && !page.$("#module-m1").hidden);
+});
+
+test("cards that the app moves, renames or takes away do so in the page as it stands", async () => {
+  const told = {};
+  const page = await dashboard(modules, { states: { "light.kitchen": light("on", 100), "light.desk": desk }, stub: watched(told) });
+  const both = page.$("#both");
+  const lie = () => Array.from(page.document.querySelectorAll("main > *"), (section) => [section.id, section.dataset.module]);
+  native(page, { t: "cards", cards: [["m3", "Both"], ["m0", "Menu"], ["m2", "Module 2"], ["m9", "New"]] });
+  assert.deepEqual(lie(), [["module-m3", "Both"], ["module-m0", "Menu"], ["module-m2", "Module 2"]], "a card the page does not have waits for a load");
+  assert.equal(page.$("#both"), both, "what stays is not built anew");
+  assert.deepEqual(told.batches.at(-1), [], "scripts hear that the cards changed, and that none is new");
+
+  page.window.location.hash = "#lights";
+  await settle();
+  assert.equal(page.$("#level").textContent, "100", "a card still to come has kept its place");
+  native(page, { t: "cards", cards: [["m3", "Both"]] });
+  assert.deepEqual(lie(), [["module-m3", "Both"]]);
+  assert.equal(page.document.documentElement.dataset.view, "lights", "its view stays while a card names it");
+  page.push({ changed: { "light.kitchen": light("off", 0) } });
+  assert.equal(page.window.ha.state("light.kitchen"), "off");
+  assert.deepEqual(page.sent.filter((message) => message.t === "error"), []);
 });
 
 test("the app's back key returns to the start, unless the page takes it itself", async () => {

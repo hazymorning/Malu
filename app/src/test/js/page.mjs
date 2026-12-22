@@ -1,10 +1,11 @@
 import { after } from "node:test";
 import { readFileSync } from "node:fs";
 import { JSDOM, requestInterceptor } from "jsdom";
+import { SCRIPTS, malu } from "./malu.mjs";
 
 const runtime = readFileSync(new URL("../../main/assets/web/runtime.js", import.meta.url), "utf8");
-export const scriptPart = (part) => readFileSync(new URL(`../../main/resources/malu/${part}`, import.meta.url), "utf8");
-export const style = ["script-core.js", "script-views.js"].map(scriptPart).join("\n");
+// The scripts of a dashboard without players.
+export const style = SCRIPTS.filter((name) => name !== "script-music.js").map(malu).join("\n");
 
 export function light(state, brightness) {
   return { entity_id: "light.kitchen", state, attributes: { brightness, friendly_name: "Kitchen" } };
@@ -64,14 +65,20 @@ function paint(color, painted) {
   return srgb ? [...srgb.slice(1).map((part) => 255 * Number(part)), 255] : null;
 }
 
+// A page with an app that notes what it is told and answers the page's hello with the states in answer, or not at all.
 export async function dashboard(
   modules,
-  { states = {}, missing = [], styles = "", stub = () => {}, serve = null, opening = false, hidden = false, painted = {}, focus } = {},
+  { states = {}, missing = [], styles = "", stub = () => {}, serve = null, opening = false, preview = false, hidden = false, painted = {}, focus, favorites, answer = {}, lang = "" } = {},
 ) {
-  const boot = JSON.stringify({ states, missing, modules, focus }).replaceAll("<", "\\u003c");
+  const boot = JSON.stringify({ states, missing, modules, favorites, focus }).replaceAll("<", "\\u003c");
   const sent = [];
-  const dom = new JSDOM(
-    `<!doctype html><html><head><meta name="malu-load" content="1"${opening ? " data-opening" : ""}>` +
+  const push = (message) => window.maluNative.onmessage({ data: JSON.stringify({ t: "states", ...message }) });
+  const postMessage = (message) => {
+    sent.push(JSON.parse(message));
+    if (sent.at(-1).t === "hello" && answer) setTimeout(push, 0, answer);
+  };
+  const { window } = new JSDOM(
+    `<!doctype html><html lang="${lang}"><head><meta name="malu-load" content="1"${opening ? " data-opening" : ""}${preview ? " data-preview" : ""}>` +
       (styles ? `<style>${styles}</style>` : "") +
       `<script id="malu-boot" type="application/json">${boot}</script>` +
       `<script>${runtime}</script></head><body><main class="board" data-malu-root>` +
@@ -83,13 +90,12 @@ export async function dashboard(
       pretendToBeVisual: true,
       ...(serve && { resources: { interceptors: [requestInterceptor(serve)] } }),
       beforeParse(window) {
-        window.maluNative = { postMessage: (message) => sent.push(JSON.parse(message)), onmessage: null };
+        window.maluNative = { postMessage, onmessage: null };
         engine(window, painted);
         stub(window);
       },
     },
   );
-  const window = dom.window;
   opened.push(window);
   while (!hidden && !sent.some((message) => message.t === "ready")) await settle();
   return {
@@ -98,8 +104,8 @@ export async function dashboard(
     sent,
     calls: () => sent.filter((message) => message.t === "call"),
     problems: () => sent.filter((message) => message.t === "problem"),
-    needed: () => sent.filter((message) => message.t === "need").flatMap((message) => message.ids),
-    push: (message) => window.maluNative.onmessage({ data: JSON.stringify({ t: "states", ...message }) }),
+    needed: () => sent.filter((message) => message.t === "hello" || message.t === "need").flatMap((message) => message.ids),
+    push,
     $: (selector) => window.document.querySelector(selector),
   };
 }

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.net.http.SslError
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JsPromptResult
@@ -166,6 +167,8 @@ fun LoginScreen(graph: AppGraph, url: String?, onBack: () -> Unit, onSignedIn: (
                 }
                 else -> Surface(Modifier.fillMaxSize(), color = palette.canvas) {
                     val (title, message) = when (phase) {
+                        LoginPhase.PAGE_FAILED if WebView.getCurrentWebViewPackage() == null ->
+                            R.string.webview_missing_title to R.string.webview_missing_message
                         LoginPhase.PAGE_FAILED -> R.string.login_page_failed to R.string.login_page_failed_message
                         LoginPhase.REJECTED -> R.string.login_rejected to R.string.login_rejected_message
                         else -> R.string.login_failed to R.string.login_failed_message
@@ -225,7 +228,14 @@ private fun LoginPage(
     key(attempt) {
         AndroidView(
             factory = { context ->
-                WebView(context).apply {
+                // Without a WebView, or while it updates, there is no page to show.
+                val page = try {
+                    WebView(context)
+                } catch (e: RuntimeException) {
+                    failed()
+                    return@AndroidView View(context)
+                }
+                page.apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
@@ -316,7 +326,7 @@ private fun LoginPage(
                     loadUrl(start)
                 }
             },
-            onRelease = { it.destroy() },
+            onRelease = { (it as? WebView)?.destroy() },
             modifier = Modifier.fillMaxSize(),
         )
     }
