@@ -94,7 +94,7 @@ If you find a security problem, please start a [discussion](https://github.com/h
 
 <br>
 
-Malu is built with the help of AI, but the app itself doesn't connect to any AI service. And because a module is just HTML, AI is also pretty good at writing modules, which is what the AI template in the settings is for. The template is only copied to the clipboard when you tap it, and it lists your devices but not their current states.
+Malu is built with the help of AI, which makes coding and research faster and helps improve security and performance.
 
 </details>
 
