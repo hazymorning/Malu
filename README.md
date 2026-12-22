@@ -22,7 +22,7 @@ So I tried a few prototypes, and Malu is the one that worked best for my home. M
 
 ## How it works
 
-The dashboard itself is made of small modules that can be edited or shared, kind of like a simple website builder with a code editor. Malu is just the app around it that connects everything to Home Assistant, but **it still comes with a complete dashboard**, which is my own. And since I can't stop tinkering with it (it's mostly a hobby after all), it keeps getting better over time.
+The dashboard itself is made of small modules that can be edited or shared, kind of like a simple website builder with a code editor. Malu is just the app around it that connects everything to Home Assistant, but it still comes with a finished dashboard.
 
 ## More
 
