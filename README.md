@@ -1,6 +1,6 @@
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark-muted.svg"><img src="docs/assets/logo-light.svg" width="200" alt="Malu"></picture>
 
-Malu is an Android app for Home Assistant dashboards. The idea is that a dashboard should feel like an actual app and load in less than a second. It's open source and (of course) free, with no paid extras.
+Malu is an Android app for Home Assistant dashboards. The idea is that it should feel like an actual app and load in less than a second.
 
 <a href="https://github.com/hazymorning/Malu/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/download-dark-aubergine.svg"><img src="docs/assets/download-light.svg" width="236" alt="Download for Android"></picture></a><br>
 <sub>Only needed for the [installation](#installation).</sub>
@@ -16,7 +16,7 @@ Malu is an Android app for Home Assistant dashboards. The idea is that a dashboa
 
 ## But... Why?
 
-Mostly out of frustration. My old dashboard, [Origami](https://github.com/hazymorning/origami), is a classic Home Assistant dashboard with cards, helpers and so on. I liked how it looked, and in Chrome it was pretty fast, even if not perfect. But I kept thinking damn, this is so slow and feels clunky in the companion app. Unfortunately the app was just in the way of what I wanted. So I tried a few prototypes, and Malu is the one that worked best for my home. In my setup it loads in less than a second and finally feels like a proper app.
+Mostly out of annoyance that controlling things isn't fast and smooth enough. My old dashboard, [Origami](https://github.com/hazymorning/origami), is a classic Home Assistant dashboard with cards, helpers and so on. I liked how it looked, and in Chrome it was pretty fast, even if not perfect. But it was so slow and clunky in the companion app. So I tried a few prototypes, and the approach used in Malu is the one that worked best. In my setup it loads fast and finally feels smooth and like a proper app.
 
 ## How it works
 
@@ -94,7 +94,7 @@ If you find a security problem, please start a [discussion](https://github.com/h
 
 <br>
 
-Malu is built with the help of AI, which makes coding and research faster and helps improve security and performance.
+Malu is built with the help of Ai tools.
 
 </details>
 
