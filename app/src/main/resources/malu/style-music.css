@@ -549,8 +549,8 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
 }
 
 .mini-card.active .cover {
-  --face: var(--stand-in, var(--media));
-  color: var(--on-stand-in, var(--on-media));
+  --face: var(--stand-in);
+  color: var(--ink);
 }
 
 .mini .cover img {

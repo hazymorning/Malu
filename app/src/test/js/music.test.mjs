@@ -51,6 +51,8 @@ const MINI = `<aside class="mini" aria-label="Playback" hidden><div class="mini-
 const HOME = `<div class="grid" data-view="home">${[HALL, DEN, KITCHEN].map((id) => `<button class="tile media" id="${NAMES[id].toLowerCase()}" data-entity="${id}" data-info>
   <svg class="icon"><use href="#speaker"/></svg><span class="text"><span class="name">${NAMES[id]}</span></span></button>`).join("")}</div>`;
 
+// For tests of what a join does, not of the question before it.
+const UNASKED = "(window.maluStyle ??= []).push(({ asks }) => asks(() => false));";
 async function home(t, states, { modules = [LINKS, TOP, player([HALL, DEN, KITCHEN]), ...GROUP, MINI, HOME], at = "#media", more = [], stub } = {}) {
   const page = await board(t, modules, { parts: [...parts, ...more], states: Object.fromEntries(states.map((entity) => [entity.entity_id, entity])), stub });
   page.window.location.hash = at;
@@ -252,7 +254,7 @@ test("a speaker alone has its own volume, its steps, and no volumes of each", as
 });
 
 test("a join goes out at once and shakes when the speakers never report it", async (t) => {
-  const page = await home(t, [speaker(HALL, "playing", song("Song")), speaker(DEN, "idle"), speaker(KITCHEN, "idle")], { at: "#group" });
+  const page = await home(t, [speaker(HALL, "playing", song("Song")), speaker(DEN, "idle"), speaker(KITCHEN, "idle")], { at: "#group", more: [UNASKED] });
   assert.equal(page.$("[data-together-line]").textContent, "Only Hall");
   const row = page.$(`[data-join="${DEN}"]`);
   assert.equal(row.getAttribute("aria-pressed"), "false");
@@ -270,7 +272,7 @@ test("a join goes out at once and shakes when the speakers never report it", asy
 });
 
 test("a speaker joins once the speakers report it; a quiet speaker alone joins the music of the one tapped", async (t) => {
-  const page = await home(t, [speaker(HALL, "playing", song("Song")), speaker(DEN, "idle"), speaker(KITCHEN, "playing", song("Other"))], { at: "#group" });
+  const page = await home(t, [speaker(HALL, "playing", song("Song")), speaker(DEN, "idle"), speaker(KITCHEN, "playing", song("Other"))], { at: "#group", more: [UNASKED] });
   page.$(`[data-join="${DEN}"]`).click();
   await page.tick(40);
   changed(page, speaker(HALL, "playing", song("Song", both())), speaker(DEN, "playing", song("Song", both())));
@@ -295,7 +297,7 @@ test("a speaker joins once the speakers report it; a quiet speaker alone joins t
 });
 
 test("party mode brings every speaker to the music with one call, and parts them all at once", async (t) => {
-  const page = await home(t, [speaker(HALL, "playing", song("Song")), speaker(DEN, "idle"), speaker(KITCHEN, "idle")], { at: "#group" });
+  const page = await home(t, [speaker(HALL, "playing", song("Song")), speaker(DEN, "idle"), speaker(KITCHEN, "idle")], { at: "#group", more: [UNASKED] });
   const party = page.$("[data-party]");
   assert.equal(party.querySelector(".name").textContent, "Party mode");
   assert.equal(party.querySelector(".status").textContent, "All speakers together");
@@ -320,11 +322,9 @@ test("party mode brings every speaker to the music with one call, and parts them
   assert.equal(localStorage(page), HALL, "the player stays with the music");
 });
 
-test("with every switch asking, a join and the party tile ask first, saying what yes does", async (t) => {
+test("a join and the party tile ask first, saying what yes does", async (t) => {
   const page = await home(t, [speaker(HALL, "playing", song("Song", both())), speaker(DEN, "playing", song("Song", both())), speaker(KITCHEN, "idle")],
     { at: "#group" });
-  page.window.eval("(window.maluStyle ??= []).push(({ ASK }) => { ASK.everywhere = true; });");
-  await page.tick(40);
   const asked = async (selector) => {
     page.$(selector).click();
     await page.tick(40);

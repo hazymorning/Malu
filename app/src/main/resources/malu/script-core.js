@@ -149,10 +149,10 @@
     });
   };
   // Covers load only from Home Assistant, never from an address a player names itself. A picture that stands in where a
-  // title has no cover counts as none, and its icon shows in its place. STAND_INS tells them: by a pattern of the address,
-  // such as that of a logo an integration sends, or by a function that looks at the picture once it has loaded, such as for
-  // one flat color, the black frame a TV sends for an app.
-  const STAND_INS = [flat];
+  // title has no cover counts as none, and its icon shows in its place. STAND_INS tells them, by a pattern of the address or
+  // by a function that looks at the picture once it has loaded: one flat color, such as the black frame a TV sends for an
+  // app, and the logo that WiiM players send, known by its key in Home Assistant and any other release of it by its size.
+  const STAND_INS = [flat, /[?&]cache=87e43ad50dd158ae(?:&|$)/, (image) => image.naturalWidth === 256 && image.naturalHeight === 257];
   const judged = new Map();
   const cover = (a) => [a.entity_picture_local, a.entity_picture]
     .find((picture) => onServer(picture) && !judged.get(pictureName(picture)) && !STAND_INS.some((stand) => stand.test?.(picture)));

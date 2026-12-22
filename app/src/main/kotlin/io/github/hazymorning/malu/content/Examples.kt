@@ -13,6 +13,7 @@ import io.github.hazymorning.malu.content.Cards.hasVolume
 import io.github.hazymorning.malu.content.Cards.icon
 import io.github.hazymorning.malu.content.Cards.ids
 import io.github.hazymorning.malu.content.Cards.isBattery
+import io.github.hazymorning.malu.content.Cards.isPurifier
 import io.github.hazymorning.malu.content.Cards.members
 import io.github.hazymorning.malu.content.Cards.show
 import io.github.hazymorning.malu.data.Block
@@ -81,13 +82,18 @@ object Examples {
         /** Every player of the music view in the order of the rooms, named by its room, and by itself where the room has more. */
         val speakers: List<Pair<EntityState, String>> = rooms.flatMap { room ->
             val media = room.contents.media
-            media.map { it to if (room.area == null) room.contents.name(it) else if (media.size == 1) room.name else "${room.name} · ${room.contents.name(it)}" }
+            media.map { player ->
+                val name = room.contents.name(player)
+                player to if (room.area == null) name else if (media.size == 1 || name == room.name) room.name else "${room.name} · $name"
+            }
         } + elsewhere.media.map { it to it.friendlyName }
         val players = speakers.map { it.first }
 
         val hasLights = wholeHome.isNotEmpty() || lights.isNotEmpty()
         val hasMedia = players.isNotEmpty()
-        val hasMore = weather.isNotEmpty() || people.isNotEmpty() || calendars.isNotEmpty() || todos.isNotEmpty() || !elsewhere.empty
+        /** The sensors that say how warm and how humid the rooms are, where at least two of them do. */
+        val ranges = listOf(rooms.mapNotNull { it.contents.temperature }, rooms.mapNotNull { it.contents.humidity }).filter { it.size >= 2 }
+        val hasMore = weather.isNotEmpty() || people.isNotEmpty() || calendars.isNotEmpty() || todos.isNotEmpty() || !elsewhere.empty || ranges.isNotEmpty()
         val grouping = players.count { it.groups() } >= 2
 
         val subviews = listOfNotNull(FAVORITES, LIGHTS.takeIf { hasLights }, MEDIA.takeIf { hasMedia }, GROUP.takeIf { grouping }) +
@@ -199,7 +205,7 @@ object Examples {
         return listOf(
             player,
             Module("$title · ${texts(R.string.example_header)}", head(GROUP, "<p data-together-line></p>", title)),
-            Module("$title · $party", section(listOf(GROUP), Cards.grid(listOf(built("button", "tile media wide", listOf("data-party" to null), icon("link"), party))))),
+            Module("$title · $party", section(listOf(GROUP), Cards.grid(listOf(built("button", "tile media wide", listOf("data-party" to null), icon("link"), escape(party)))))),
             Module("$title · $together", section(listOf(GROUP), """<div class="grid" data-joins></div>""", "<h2 data-together-title>${escape(together)}</h2>")),
             Module("$title · $volume", section(listOf(GROUP), """<div class="balance" data-balance><div class="grid"></div></div>""", h2(volume))),
         )
@@ -225,7 +231,7 @@ object Examples {
                 "data-drag" to "volume", "role" to "slider", "aria-label" to texts(R.string.example_volume), ("aria-controls" to VOLUMES).takeIf { plan.grouping },
             ),
             icon = Cards.VOLUME_FILL + icon("volume"),
-            name = texts(R.string.example_volume),
+            face = escape(texts(R.string.example_volume)),
             after = icon("down", "chevron spread", " hidden").takeIf { plan.grouping }.orEmpty(),
         )
         val volumes = """  <div class="popup volumes" id="$VOLUMES" popover><div class="grid" data-volumes></div></div>""" + "\n"
@@ -235,7 +241,7 @@ object Examples {
                 classes = "option",
                 attributes = listOfNotNull("data-speaker" to speaker.entityId, plan.twins[speaker.entityId]?.let { "data-twin" to it }),
                 icon = """<span class="thumb" aria-hidden="true"><img alt=""></span>""" + icon(if (speaker.deviceClass() == "tv") "tv" else "speaker"),
-                name = name,
+                face = escape(name),
             )
         }
         return """
@@ -274,6 +280,8 @@ object Examples {
         val header = texts(R.string.example_header)
         val people = texts(R.string.example_people)
         val weather = plan.weather.firstOrNull()
+        val (climate, others) = plan.elsewhere.parts(texts, headed = false, plan.ranges.map { Cards.range(it, texts) })
+            .partition { it.title == texts(R.string.example_climate) }
         val modules = mutableListOf(Module("$title · $header", head(MORE, weather?.let { "<p>${show(it.entityId, "weather")}</p>" }.orEmpty(), title)))
         fun part(title: String, body: String, views: List<String> = listOf(MORE), where: String? = null, headIn: String? = null) =
             Module(title, section(views, body, h2(title), where, headIn))
@@ -281,8 +289,9 @@ object Examples {
             val home = count(plan.people, texts(R.string.example_nobody_home), texts(R.string.example_at_home))
             modules += Module("$people · $header", head(PEOPLE, "<p>$home</p>", people))
         }
+        modules += climate.map { it.module(MORE, title) }
         if (weather != null) {
-            val tiles = Cards.grid(plan.weather.map { Cards.tile(it, it.friendlyName) })
+            val tiles = Cards.grid(listOf(Cards.weather(weather)) + plan.weather.drop(1).map { Cards.tile(it, it.friendlyName) })
             val days = """<h3>${escape(texts(R.string.example_next_days))}</h3>""" + "\n" + """<div class="days"${attr("data-forecast", weather.entityId)}></div>"""
             modules += part(texts(R.string.example_weather), "$tiles\n$days")
         }
@@ -291,7 +300,7 @@ object Examples {
             modules += part(texts(R.string.example_calendar), Cards.grid(plan.calendars.map { Cards.tile(it, it.friendlyName) }))
         }
         modules += plan.todos.map { part(it.friendlyName, Cards.todo(it), where = texts(R.string.example_todo_list)) }
-        modules += plan.elsewhere.parts(texts, headed = false).map { it.module(MORE, title) }
+        modules += others.map { it.module(MORE, title) }
         return modules
     }
 
@@ -376,7 +385,7 @@ object Examples {
         private val others = listOf(media, lights, scenes, climates, airs, openings, devices, cameras)
         val empty = others.all { it.isEmpty() } && temperatures.isEmpty() && humidities.isEmpty()
 
-        val counted = lights + media + (airs + devices).filter { it.domain in COUNTED }
+        val counted = lights + media + (airs + devices).filter { it.domain in COUNTED && !it.isPurifier() }
 
         /**
          * The readings an area goes by: the sensors it names, else its first ones. Outside areas a sensor may stand
@@ -391,7 +400,7 @@ object Examples {
         fun info(entity: EntityState): List<EntityState> =
             if (entity.domain == "climate") listOfNotNull(temperature, humidity) else siblings[entity.entityId].orEmpty()
 
-        private fun grid(list: List<EntityState>) = Cards.grid(list.map { Cards.tile(it, name(it), info = info(it)) })
+        private fun tiles(list: List<EntityState>) = list.map { Cards.tile(it, name(it), info = info(it)) }
 
         /** The place a favorite from the rest of the home names: the part it shows in. */
         fun partOf(entity: EntityState, texts: Cards.Texts) = when (entity.domain) {
@@ -403,13 +412,13 @@ object Examples {
 
         fun favorites() = lights + media + climates + airs + devices
 
-        /** The parts of a view; one that is [headed] by the place's readings gives them no tile of their own. */
-        fun parts(texts: Cards.Texts, headed: Boolean): List<Part> = listOfNotNull(
+        /** The parts of a view; one that is [headed] by the place's readings gives them no tile of their own. [ranges] stand first in its climate. */
+        fun parts(texts: Cards.Texts, headed: Boolean, ranges: List<String> = emptyList()): List<Part> = listOfNotNull(
             Part(texts(R.string.example_media), mediaGrid(texts)).takeIf { media.isNotEmpty() },
-            Part(texts(R.string.example_lights), grid(lights), lamps = true).takeIf { lights.isNotEmpty() },
-            Part(texts(R.string.example_scenes), Cards.scenes(scenes.map { it to name(it) })).takeIf { scenes.isNotEmpty() },
-            Part(texts(R.string.example_devices), grid(devices)).takeIf { devices.isNotEmpty() },
-            climate(headed).takeIf { it.isNotEmpty() }?.let { Part(texts(R.string.example_climate), grid(it)) },
+            Part(texts(R.string.example_lights), Cards.folded(tiles(lights), LAMPS_AT_A_GLANCE, texts), lamps = true).takeIf { lights.isNotEmpty() },
+            Part(texts(R.string.example_scenes), Cards.scenes(scenes.map { it to name(it) }, texts)).takeIf { scenes.isNotEmpty() },
+            Part(texts(R.string.example_devices), Cards.grid(tiles(devices))).takeIf { devices.isNotEmpty() },
+            (ranges + tiles(climate(headed))).takeIf { it.isNotEmpty() }?.let { Part(texts(R.string.example_climate), Cards.grid(it)) },
             Part(texts(R.string.example_cameras), cameras.joinToString("\n") { Cards.camera(it, name(it)) }).takeIf { cameras.isNotEmpty() },
         )
 
@@ -578,6 +587,7 @@ object Examples {
     private const val START_TODOS = 2
     private const val MOST_FACES = 5
     private const val MOST_ELSEWHERE = 12
+    private const val LAMPS_AT_A_GLANCE = 4
     private val DEVICES = listOf("switch", "input_boolean", "cover", "vacuum", "lock", "script")
     private val COUNTED = setOf("switch", "input_boolean", "fan", "humidifier")
 }

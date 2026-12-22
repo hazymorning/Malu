@@ -208,7 +208,7 @@ class ExamplesTest {
             "data-camera", "data-today", "data-forecast", "data-temperature", "data-humidity", "data-windows", "data-vacuums", "data-people",
             "data-outside", "data-weather", "data-todo",
         ).flatMap { values(html, it) }.flatMap { it.split(' ') }.map { it.substringBefore('>') }
-        val shown = values(html, "data-show").map { it.substringBefore(' ').substringBefore(':') }
+        val shown = values(html, "data-show").flatMap { it.substringBefore(' ').substringBefore(':').split(',') }
         return (lists + shown).filter { it.isNotEmpty() }.toSet()
     }
 
@@ -287,7 +287,7 @@ class ExamplesTest {
         for (id in listOf("weather.home", "person.alex", "calendar.family", "vacuum.robot", "lock.front_door", "sensor.outdoor_temperature", "script.good_night", "camera.front_door")) {
             assertTrue(id, more.contains("\"$id"))
         }
-        assertEquals(listOf("More · Devices", "More · Climate", "More · Cameras"), modules(blocks).map { it.name }.filter { it.startsWith("More · ") && it != "More · Header" })
+        assertEquals(listOf("More · Climate", "More · Devices", "More · Cameras"), modules(blocks).map { it.name }.filter { it.startsWith("More · ") && it != "More · Header" })
         val html = page(blocks)
         for (id in listOf("light.helper", "sensor.living_room_signal", "switch.broken", "automation.morning")) assertFalse(id, html.contains(id))
         assertTrue(html.contains("scene.bedroom_night"))
@@ -346,8 +346,45 @@ class ExamplesTest {
         assertTrue(lamps, lamps.startsWith("""<section data-view="bedroom lights" data-where="Bedroom">"""))
         assertTrue(lamps, lamps.contains("""<h2><span data-in="lights">Bedroom</span><span data-in="bedroom">Lights</span></h2>"""))
         val scenes = module(blocks, "Bedroom · Scenes")
-        assertTrue(scenes, scenes.startsWith("<section data-view=\"bedroom\" data-where=\"Bedroom\">\n  <div class=\"section-head\"><h2>Scenes</h2></div>\n  <div class=\"scenes\" data-scenes>"))
+        assertTrue(scenes, scenes.startsWith("<section data-view=\"bedroom\" data-where=\"Bedroom\">\n  <div class=\"section-head\"><h2>Scenes</h2></div>\n  <div data-scenes>\n    <div class=\"grid three\">"))
         checkViews(blocks)
+    }
+
+    @Test
+    fun whatARoomHasBeyondAGlanceFoldsAway() {
+        val lamps = (1..5).map { entity("light.bedroom_$it", "off", "friendly_name" to "Bedroom Lamp $it", "supported_color_modes" to listOf("brightness")) }
+        val scenes = (1..4).map { entity("scene.bedroom_$it", "unknown", "friendly_name" to "Bedroom Scene $it") }
+        val blocks = Examples.create(english, Catalog(lamps + scenes), Rooms(listOf(Area("bedroom", "Bedroom", null, null)), (lamps + scenes).associate { it.entityId to "bedroom" }), "Our Home")
+        val fold = "<details class=\"more\">"
+        val (first, rest) = module(blocks, "Bedroom · Lights").split(fold)
+        assertEquals(listOf(4, 1), listOf(first, rest).map { values(it, "data-entity").size })
+        val (row, others) = module(blocks, "Bedroom · Scenes").split(fold)
+        assertEquals(listOf(3, 1), listOf(row, others).map { values(it, "data-entity").size })
+        assertTrue(rest, rest.contains("""<summary data-press><span>Show more</span><span>Show less</span>"""))
+        assertFalse(module(Examples.create(english, catalog, registry, "Our Home"), "Bedroom · Lights").contains(fold))
+    }
+
+    @Test
+    fun howWarmAndHumidTheRoomsAreStandsInMoreOnceTwoSaySo() {
+        val climate = module(Examples.create(english, catalog, registry, "Our Home"), "More · Climate")
+        assertEquals("sensor.living_room_temperature sensor.kitchen_temperature sensor.bedroom_temperature", values(climate, "data-info").first())
+        assertTrue(climate, climate.contains("""<span class="name">Temperature</span>""") && climate.contains("""<span class="name">Humidity</span>"""))
+        val one = Rooms(listOf(Area("den", "Den", null, null), Area("hall", "Hall", null, null)), mapOf("sensor.den" to "den", "light.hall" to "hall"))
+        val sensors = listOf(temperature("sensor.den", "Den", "20"), entity("light.hall", "on", "friendly_name" to "Hall"))
+        assertFalse(modules(Examples.create(english, Catalog(sensors), one, "Our Home")).any { it.name.startsWith("More · ") })
+        val two = Rooms(one.areas, one.areaOf + ("sensor.hall" to "hall"))
+        val blocks = Examples.create(english, Catalog(sensors + temperature("sensor.hall", "Hall", "21")), two, "Our Home")
+        assertEquals(listOf("sensor.den sensor.hall"), values(module(blocks, "More · Climate"), "data-info"))
+    }
+
+    @Test
+    fun anAirPurifierDoesNotMakeARoomBusy() {
+        val purifier = entity("fan.bedroom_purifier", "on", "friendly_name" to "Bedroom Air Purifier")
+        val fan = entity("fan.bedroom_fan", "on", "friendly_name" to "Bedroom Fan")
+        val rooms = Rooms(listOf(Area("bedroom", "Bedroom", null, null)), mapOf(purifier.entityId to "bedroom", fan.entityId to "bedroom"))
+        val blocks = Examples.create(english, Catalog(listOf(purifier, fan)), rooms, "Our Home")
+        assertEquals(listOf("fan.bedroom_fan"), values(module(blocks, "Rooms"), "data-count"))
+        assertEquals("but it has its tile", 2, values(module(blocks, "Bedroom · Climate"), "data-entity").size)
     }
 
     @Test

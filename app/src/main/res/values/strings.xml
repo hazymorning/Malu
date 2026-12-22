@@ -388,6 +388,12 @@
     <string name="example_no_readings_first">No readings</string>
     <string name="example_no_readings_second">right now</string>
     <string name="example_next_days">Next few days</string>
+    <string name="example_temperature">Temperature</string>
+    <string name="example_humidity">Humidity</string>
+    <!-- Between the least and the most of a reading, such as 19° to 21° -->
+    <string name="example_range_to">to</string>
+    <string name="example_show_more">Show more</string>
+    <string name="example_show_less">Show less</string>
     <string name="example_at_home">at home</string>
     <string name="example_nobody_home">Nobody at home</string>
     <string name="example_todo_list">To-do list</string>

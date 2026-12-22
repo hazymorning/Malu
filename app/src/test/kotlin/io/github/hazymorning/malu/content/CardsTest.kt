@@ -1,6 +1,8 @@
 package io.github.hazymorning.malu.content
 
+import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.content.Cards.bluetooth
+import io.github.hazymorning.malu.content.Cards.isPurifier
 import io.github.hazymorning.malu.ha.EntityState
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,6 +26,7 @@ class CardsTest {
     }
 
     private val texts = Cards.Texts { "Volume" }
+    private val words = Cards.Texts { mapOf(R.string.example_show_more to "Mehr", R.string.example_show_less to "Weniger", R.string.example_range_to to "bis")[it] ?: "" }
 
     @Test
     fun theCardPickerMakesCardsOfTheSameStyle() {
@@ -36,7 +39,9 @@ class CardsTest {
         val speaker = entity("media_player.kitchen", "paused", "friendly_name" to "Kitchen", "supported_features" to 152511)
         assertTrue(Cards.card(speaker, texts).contains("""data-drag="volume" role="slider" aria-label="Volume" data-info>"""))
         val scene = entity("scene.evening", "unknown", "friendly_name" to "Evening")
-        assertTrue(Cards.card(scene, texts).startsWith("""<div class="scenes" data-scenes>"""))
+        assertTrue(Cards.card(scene, texts).startsWith("<div data-scenes>\n  <div class=\"grid three\">"))
+        val weather = entity("weather.home", "cloudy", "friendly_name" to "Forecast Home")
+        assertTrue(Cards.card(weather, texts).contains("""<button class="tile air" data-entity="weather.home" data-name="Forecast Home" data-info>"""))
         val camera = entity("camera.front_door", "idle", "friendly_name" to "Front Door")
         assertTrue(Cards.card(camera, texts).contains("""<img data-camera="camera.front_door" alt="">"""))
         assertEquals("""<div class="section-head"><h2>A &amp; B</h2></div>""", Cards.sectionTitle("A & B"))
@@ -129,13 +134,55 @@ class CardsTest {
     @Test
     fun eachSceneHasAToneOfTheStyle() {
         val evening = entity("scene.evening", "unknown")
-        val row = Cards.scenes(listOf(evening to "Evening"))
         val tone = Cards.tone("scene.evening")
         assertTrue(tone in 1..6)
         assertEquals(
-            "<div class=\"scenes\" data-scenes>\n  <button class=\"scene\" data-entity=\"scene.evening\" data-action=\"scene.turn_on\">" +
-                "<span class=\"dot\" data-tone=\"$tone\"></span><span class=\"label\">Evening</span></button>\n</div>",
-            row,
+            "<div data-scenes>\n  <div class=\"grid three\">\n    <button class=\"scene\" data-entity=\"scene.evening\" data-action=\"scene.turn_on\">" +
+                "<span class=\"dot\" data-tone=\"$tone\"></span><span class=\"label\">Evening</span></button>\n  </div>\n</div>",
+            Cards.scenes(listOf(evening to "Evening"), texts),
         )
+    }
+
+    @Test
+    fun whatDoesNotFitAtAGlanceWaitsInAFold() {
+        val four = List(4) { "<i>$it</i>" }
+        assertEquals("all fit", Cards.grid(four), Cards.folded(four, 4, texts))
+        assertEquals(
+            """
+            <div class="grid">
+              <i>0</i>
+              <i>1</i>
+              <i>2</i>
+            </div>
+            <details class="more">
+              <summary data-press><span>Mehr</span><span>Weniger</span><svg class="icon"><use href="#down"/></svg></summary>
+              <div class="grid">
+                <i>3</i>
+              </div>
+            </details>
+            """.trimIndent(),
+            Cards.folded(four, 3, words),
+        )
+    }
+
+    @Test
+    fun theWeatherGoesByItsTemperatureAndARangeByItsLeastAndMost() {
+        val weather = Cards.weather(entity("weather.home", "cloudy", "friendly_name" to "Forecast Home"))
+        assertTrue(weather, weather.contains("""data-entity="weather.home" data-name="Forecast Home" data-info>"""))
+        assertTrue(weather, weather.contains("""<span class="name"><span data-show="weather.home:temperature temp"></span></span><span class="status"><span data-show="weather.home state"></span>"""))
+        val warmth = listOf("den", "hall").map { entity("sensor.$it", "20", "device_class" to "temperature", "unit_of_measurement" to "°C") }
+        val range = Cards.range(warmth, words)
+        assertTrue(range, range.startsWith("""<button class="tile heat" data-info="sensor.den sensor.hall">"""))
+        assertTrue(range, range.contains("""<span data-show="sensor.den,sensor.hall temp low"></span> bis <span data-show="sensor.den,sensor.hall temp high"></span>"""))
+    }
+
+    @Test
+    fun anAirPurifierIsKnownByItsNameItsIdOrItsIcon() {
+        val purifiers = listOf(
+            entity("fan.den_air_purifier", "on"), entity("switch.plug_4", "on", "friendly_name" to "Luftreiniger Bad"),
+            entity("fan.levoit", "on", "icon" to "mdi:air-filter"),
+        )
+        assertTrue(purifiers.all { it.isPurifier() })
+        assertFalse(entity("fan.den", "on", "friendly_name" to "Ceiling Fan", "icon" to "mdi:fan").isPurifier())
     }
 }

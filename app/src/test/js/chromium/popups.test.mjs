@@ -96,7 +96,7 @@ test("a question nested in a sheet closes with a tap on the dimmed sheet, and th
     </div>`], {
     states: { ...desk, "input_boolean.motion": { entity_id: "input_boolean.motion", state: "off", attributes: {} } },
     styles: `${["style-basics.css", "style-parts.css"].map(malu).join("\n")} #under { display: block; width: 200px; height: 80px; }`,
-    parts: [...SCRIPTS.map(malu), "(window.maluStyle ??= []).push(({ ASK }) => { ASK.everywhere = true; });"],
+    parts: SCRIPTS.map(malu),
     reducedMotion: "reduce",
   });
   const page = await watch(board);
@@ -126,7 +126,7 @@ test("while a question stands in a sheet, no key around it can be reached, and i
     </div>`], {
     states: { "input_boolean.motion": { entity_id: "input_boolean.motion", state: "off", attributes: {} } },
     styles: ["style-basics.css", "style-parts.css"].map(malu).join("\n"),
-    parts: [...SCRIPTS.map(malu), "(window.maluStyle ??= []).push(({ ASK }) => { ASK.everywhere = true; });"],
+    parts: SCRIPTS.map(malu),
     reducedMotion: "reduce",
   });
   const keys = ["other", "motion", "no", "yes"];

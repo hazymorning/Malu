@@ -166,7 +166,6 @@
 
 .room:has(.picture img[src])::after {
   --shade: var(--photo-shade);
-  --haze: var(--photo-haze);
 }
 
 .room:not(.on):has(.picture img[src])::after {
@@ -1094,6 +1093,12 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
 .tone-value {
   font: var(--type-hint);
   color: var(--ink-muted);
+}
+
+@media (prefers-color-scheme: dark) {
+  .map img {
+    filter: brightness(.8);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -14,15 +14,14 @@
   --page: #F7F5F1;
   --ink: #1F1D1A;
   --ink-muted: #66615A;
-  /* The one accent: the greeting's temperature and what is done; --count is what counts lie on */
+  /* The one accent: the greeting's temperature and what is done */
   --accent: #5C7853;
-  --count: var(--accent);
   /* A card that is on lies on --on; one at rest lies on --rest, which is nothing, and only a --hairline draws it. Keys and
      fields lie on --off. */
   --on: #FFFFFF;
   --rest: transparent;
   --off: #EFEAE2;
-  --hairline: rgb(31 29 26 / .07);
+  --hairline: rgb(31 29 26 / .13);
   /* The level a card fills, on one that is on and on one at rest, and the second line of one that is on, which may lie
      over it */
   --fill: color-mix(in srgb, var(--lamp) 20%, var(--on));
@@ -31,8 +30,9 @@
   /* What is on: --glow for its glyphs, --lamp for the light of lamps and the levels of cards */
   --glow: #3E372F;
   --lamp: #B39669;
-  /* The surface of the mini player */
+  /* The surface of the mini player, and what stands in the place of a cover there: its one loud key is the main one */
   --float: #FFFFFF;
+  --stand-in: var(--off);
   --ink-muted-float: var(--ink-muted);
   /* Check circles; in dark mode a step above --on, also for lit keys */
   --raised: #FFFFFF;
@@ -71,16 +71,15 @@
   --shadow-dot: 0 1px 3px rgb(74 56 32 / .16);
   /* How far the cover's color reaches into the media view's background */
   --tint-share: 24%;
-  /* A room's photo, the shade its name lies on, the haze over all of it, and the name. A room with nothing on may look
-     calmer: --rest-filter, --rest-shade and --rest-haze then take the places of the first three. */
-  --picture-filter: brightness(.82) saturate(.7);
-  --photo-shade: rgb(22 18 14 / .72);
-  --photo-haze: transparent;
-  --rest-filter: var(--picture-filter);
-  --rest-shade: var(--photo-shade);
-  --rest-haze: var(--photo-haze);
+  /* A room's photo, the shade it runs out into at its foot, and the name on that. The shade is as light as a card, so that
+     the words have the colors of any other card. A room with nothing on is paler, under a haze of its own. */
+  --picture-filter: brightness(1.06) saturate(.7);
+  --photo-shade: rgb(255 254 252 / .86);
+  --rest-filter: brightness(1.08) saturate(.2);
+  --rest-shade: rgb(241 237 230 / .86);
+  --rest-haze: rgb(241 237 230 / .13);
   --tone-shade: transparent;
-  --on-photo: #FBF7F0;
+  --on-photo: var(--ink);
   /* How much tint the area under a chart's line takes at its top */
   --chart-fill: 30%;
   --press-scale: .97;
@@ -169,12 +168,13 @@
     --accent: #A9C09D;
     --on: #312E2A;
     --off: #252422;
-    --hairline: rgb(228 223 216 / .08);
+    --hairline: rgb(228 223 216 / .14);
     --fill-rest: rgb(228 223 216 / .1);
     --ink-lit: color-mix(in srgb, var(--ink) 66%, var(--ink-muted));
     --glow: #E4D6BF;
     --lamp: var(--glow);
     --float: #3D3934;
+    --stand-in: var(--raised);
     --ink-muted-float: #A8A298;
     --raised: #47433D;
     --media: #E6E0D7;
@@ -201,6 +201,10 @@
     --shadow-dot: none;
     --tint-share: 18%;
     --picture-filter: brightness(.6) saturate(.7);
+    --photo-shade: rgb(26 24 22 / .86);
+    --rest-filter: brightness(.42) saturate(.2);
+    --rest-shade: rgb(35 34 32 / .86);
+    --rest-haze: rgb(35 34 32 / .13);
     --tone-shade: var(--photo-shade);
     --chart-fill: 24%;
     --press-tone: brightness(1.12);

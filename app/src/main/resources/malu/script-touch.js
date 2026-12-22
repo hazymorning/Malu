@@ -226,13 +226,13 @@
 
   // Whether a tile asks before it acts; yes taps it again. A rule gets the tile and the word for what a tap on it does,
   // such as "turnOn", or "run" for a command, and answers true, false, or nothing where it leaves that to the rules before
-  // it. The first has a tile ask on the start page and among the favorites, elsewhere only to start something, and not in a
-  // more-info view or a sheet.
+  // it. By the first, whatever switches or starts something asks, but for a lamp, which the next tap turns back. A command,
+  // such as a key of a remote, asks on the start page and among the favorites, where fingers pass by.
   const STARTS = /^(?:script\.(?!turn_off$)\w+|scene\.(?:turn_on|apply)|(?:input_)?button\.press|automation\.trigger|vacuum\.(?:start|clean_spot)|lawn_mower\.start_mowing)$/;
-  const rules = [(tile) => !tile.closest(".info, .sheet, [popover]")
-    && (STARTS.test(actionOf(tile)) || html.classList.contains("at-start") || Boolean(tile.closest("[data-favorites]")))];
+  const rules = [(tile, does) => !tile.matches(".lamp") && (does !== "run"
+    || (!tile.closest(".info, .sheet, [popover]") && (html.classList.contains("at-start") || Boolean(tile.closest("[data-favorites]")))))];
   const asks = (rule) => rules.unshift(rule);
-  // Scripts written for Malu 0.2 turn ASK.everywhere on to have every switch and every start ask.
+  // Scripts written for Malu 0.2 turn ASK.everywhere on to have lamps ask as well.
   const ASK = {
     set everywhere(on) {
       asks((tile, does) => (on && does !== "run" ? true : undefined));

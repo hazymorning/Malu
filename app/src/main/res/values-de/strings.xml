@@ -382,6 +382,12 @@
     <string name="example_no_readings_first">Gerade keine</string>
     <string name="example_no_readings_second">Messwerte verfügbar</string>
     <string name="example_next_days">Die nächsten Tage</string>
+    <string name="example_temperature">Temperatur</string>
+    <string name="example_humidity">Luftfeuchte</string>
+    <!-- Between the least and the most of a reading, such as 19° to 21° -->
+    <string name="example_range_to">bis</string>
+    <string name="example_show_more">Mehr anzeigen</string>
+    <string name="example_show_less">Weniger anzeigen</string>
     <string name="example_at_home">zu Hause</string>
     <string name="example_nobody_home">Niemand zu Hause</string>
     <string name="example_todo_list">To-do-Liste</string>

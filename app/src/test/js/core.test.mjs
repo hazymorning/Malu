@@ -385,12 +385,14 @@ test("minus and plus without an entity step the slider beside them, as its entit
   assert.deepEqual(page.errors(), []);
 });
 
-test("a tile asks first on the start page and among the favorites before anything it does, elsewhere before it starts something", async (t) => {
+test("whatever switches or starts something asks first, wherever its tile stands, but for a lamp", async (t) => {
   const page = await board(t, [`<a href="#home" data-view-link="home">Home</a><a href="#lights" data-view-link="lights">Lights</a>
     <div class="grid">
       <button class="tile media" id="watch" data-entity="script.watch" data-action="script.turn_on"><svg class="icon"><use href="#tv"/></svg>
         <span class="text"><span class="name">Watch TV</span><span class="status">Live</span></span></button>
-      <button class="tile lamp" id="lamp" data-entity="light.kitchen" data-action="light.toggle">
+      <button class="tile lamp" id="lamp" data-entity="light.desk" data-action="light.toggle">
+        <span class="text"><span class="name">Desk</span><span class="status"></span></span></button>
+      <button class="tile air" id="kettle" data-entity="light.kitchen" data-action="light.toggle">
         <span class="text"><span class="name">Kitchen</span><span class="status"></span></span></button>
       <button class="tile life" id="pc" data-entity="switch.pc" data-action="script.pc_on_off">
         <span class="text"><span class="name">PC</span><span class="status"></span></span></button>
@@ -402,6 +404,7 @@ test("a tile asks first on the start page and among the favorites before anythin
     states: {
       "script.watch": entity("script.watch", "off", { friendly_name: "Watch" }),
       "light.kitchen": light("off", null),
+      "light.desk": lamp("light.desk", 255),
       "switch.pc": entity("switch.pc", "on", { friendly_name: "PC" }),
       "switch.printer": entity("switch.printer", "on", { friendly_name: "Printer" }),
     },
@@ -431,12 +434,12 @@ test("a tile asks first on the start page and among the favorites before anythin
   assert.deepEqual(actions(), ["script.turn_on script.watch"], "yes starts it");
   assert.ok(!sheet.matches(":popover-open"));
 
-  page.$("#lamp").click();
+  page.$("#kettle").click();
   assert.equal(sheet.querySelector(".yes").textContent, "Turn on");
   page.push({ changed: { "light.kitchen": light("on", 200) } });
   await page.tick(20);
   assert.equal(sheet.querySelector(".yes").textContent, "Turn off", "while it is open, the sheet says what a tap does now");
-  assert.equal(sheet.querySelector(".sign").className, "sign lamp on");
+  assert.equal(sheet.querySelector(".sign").className, "sign air on");
   sheet.hidePopover();
   await page.tick(20);
   await page.tick(420);
@@ -452,25 +455,30 @@ test("a tile asks first on the start page and among the favorites before anythin
     sheet.querySelector(".yes").click();
     return said;
   };
-  assert.equal(await answer("#lamp"), "Turn on", "on the start page, a switch asks too, and says what it will do");
-  assert.equal(sheet.querySelector(".sign").className, "sign lamp");
+  assert.equal(await answer("#kettle"), "Turn on", "a switch asks too, and says what it will do");
+  assert.equal(sheet.querySelector(".sign").className, "sign air");
   assert.equal(await answer("#pc"), "Turn off", "a script on the tile of another device switches that device");
   assert.equal(sheet.querySelector(".sign").className, "sign life on", "lit in the tile's tint, as the tile shows what is on");
   assert.equal(sheet.querySelector(".yes").className, "answer yes on", "filled with the ink, as the tile is on");
   assert.deepEqual(actions().slice(1), ["light.toggle light.kitchen", "script.pc_on_off switch.pc"]);
 
+  page.$("#lamp").click();
+  assert.deepEqual(actions().slice(3), ["light.toggle light.desk"], "a lamp switches at once, on the start page as well");
   page.window.location.hash = "#lights";
   await page.tick(20);
+  assert.equal(await answer("#kettle"), "Turn off", "away from the start page as on it");
+  assert.equal(await answer("#printer"), "Turn off");
+  assert.equal(await answer("#inside"), "Start", "in a sheet as well");
   page.$("#lamp").click();
-  assert.deepEqual(actions().slice(3), ["light.toggle light.kitchen"], "away from the start page, a switch acts at once");
-  assert.equal(await answer("#printer"), "Turn off", "among the favorites, it asks wherever they show");
-  page.$("#inside").click();
-  assert.deepEqual(actions().slice(4), ["switch.toggle switch.printer", "script.turn_on script.watch"],
-    "a start in a sheet opened on purpose acts at once");
+  assert.deepEqual(actions().slice(4), ["light.toggle light.kitchen", "switch.toggle switch.printer", "script.turn_on script.watch", "light.toggle light.desk"]);
+
+  page.window.eval("(window.maluStyle ??= []).push(({ ASK }) => { ASK.everywhere = true; });");
+  await page.tick(420);
+  assert.equal(await answer("#lamp"), "Turn off", "a script written for 0.2 has lamps ask as well");
   assert.deepEqual(page.errors(), []);
 });
 
-test("with ASK.everywhere on, a tile that switches through a script on the page asks too, data-yes names the yes key, and yes taps the tile again", async (t) => {
+test("a tile that switches through a script on the page asks too, data-yes names the yes key, and yes taps the tile again", async (t) => {
   const tile = (id, more) => `<button class="tile life" id="${id}"${more}><span class="text"><span class="name">${id}</span><span class="status"></span></span></button>`;
   const page = await board(t, [`<a href="#hall" data-view-link="hall">Hall</a><div data-view="hall"><div class="grid">
       ${tile("swing", ' data-oscillate="fan.hall" aria-pressed="false"')}
@@ -484,7 +492,6 @@ test("with ASK.everywhere on, a tile that switches through a script on the page 
       "script.robot": entity("script.robot", "off"),
     },
   });
-  page.window.eval("(window.maluStyle ??= []).push(({ ASK }) => { ASK.everywhere = true; });");
   page.window.location.hash = "#hall";
   await page.tick(20);
   const actions = () => page.calls().map((call) => call.action);
@@ -515,7 +522,7 @@ test("with ASK.everywhere on, a tile that switches through a script on the page 
   assert.deepEqual(page.errors(), []);
 });
 
-test("with ASK.everywhere on, a tile that switches or starts something asks in a view, a more-info view and a sheet, which stays open; a command acts", async (t) => {
+test("a tile that switches or starts something asks in a view, a more-info view and a sheet, which stays open; a command acts", async (t) => {
   const tile = (id, entity, action, more = "") => `<button class="tile life" id="${id}"${entity ? ` data-entity="${entity}"` : ""} data-action="${action}"${more}>
     <span class="text"><span class="name">${id}</span><span class="status"></span></span></button>`;
   const page = await board(t, [INFO, `<a href="#hall" data-view-link="hall">Hall</a>
@@ -555,21 +562,13 @@ test("with ASK.everywhere on, a tile that switches or starts something asks in a
   };
   page.window.location.hash = "#hall";
   await page.tick(20);
-  for (const id of ["motion", "night", "left"]) assert.equal(await tap(id), false, `${id} acts at once while the setting is off`);
-  page.$("#open").click();
-  assert.equal(await tap("inner"), false, "also in a sheet");
-  page.$("#more").hidePopover();
-  assert.deepEqual(actions(), ["input_boolean.toggle", "automation.toggle", "remote.send_command", "input_boolean.toggle"]);
-
-  page.window.eval("(window.maluStyle ??= []).push(({ ASK }) => { ASK.everywhere = true; });");
-  await page.tick(20);
   assert.equal(await tap("motion"), true, "a switch in a view asks");
   await yes();
   assert.equal(await tap("night"), true);
   await yes();
-  assert.deepEqual(actions().slice(4), ["input_boolean.toggle", "automation.toggle"], "and acts once the answer is yes");
+  assert.deepEqual(actions(), ["input_boolean.toggle", "automation.toggle"], "and acts once the answer is yes");
   for (const id of ["left", "louder", "calm", "warm"]) assert.equal(await tap(id), false, `${id} sends a command or sets a value and acts`);
-  assert.deepEqual(actions().slice(6), ["remote.send_command", "media_player.volume_up", "input_select.select_option", "climate.set_temperature"]);
+  assert.deepEqual(actions().slice(2), ["remote.send_command", "media_player.volume_up", "input_select.select_option", "climate.set_temperature"]);
 
   const sheet = page.$("#more");
   page.$("#open").click();
@@ -602,26 +601,34 @@ test("with ASK.everywhere on, a tile that switches or starts something asks in a
   assert.deepEqual(page.errors(), []);
 });
 
-test("a rule of a part says which tiles ask first, before the page's own; a lamp it lets go switches with a tap and opens as it is held", async (t) => {
-  const rule = `(window.maluStyle ??= []).push(({ asks }) => asks((tile, does) => {
-    if (tile.matches(".lamp")) return false;
-    if (does !== "run") return true;
+test("a rule of a part says which tiles ask first, before the page's own; a lamp it says nothing of switches with a tap and opens as it is held", async (t) => {
+  const rule = `(window.maluStyle ??= []).push(({ asks }) => asks((tile) => {
+    if (tile.matches("#radio")) return false;
+    if (tile.matches("#infrared")) return true;
   }));`;
   const tile = (id, tint, entity, more) => `<button class="tile ${tint}" id="${id}" data-entity="${entity}" ${more}>
     <span class="text"><span class="name">${id}</span><span class="status"></span></span></button>`;
   const page = await board(t, [INFO, `<a href="#home" data-view-link="home">Home</a>`, `<div class="grid" data-view="home">
       ${tile("lamp", "lamp", "light.desk", `data-action="light.toggle" data-info="sensor.power"`)}
+      ${tile("infrared", "lamp", "light.sauna", `data-action="light.toggle"`)}
+      ${tile("radio", "media", "switch.radio", `data-action="switch.toggle"`)}
       ${tile("plug", "life", "switch.plug", `data-action="switch.toggle"`)}
       ${tile("station", "life", "vacuum.rover", `data-action="vacuum.return_to_base" data-match='{"state": "docked"}'`)}
       ${tile("left", "media", "", `data-action="remote.send_command" data-params='{"entity_id": "remote.tv"}'`)}</div>`], {
     parts: [style, rule],
-    states: { "light.desk": lamp("light.desk", 255), "switch.plug": entity("switch.plug", "on"), "vacuum.rover": entity("vacuum.rover", "cleaning"),
+    states: { "light.desk": lamp("light.desk", 255), "light.sauna": lamp("light.sauna", 255), "switch.radio": entity("switch.radio", "on"),
+      "switch.plug": entity("switch.plug", "on"), "vacuum.rover": entity("vacuum.rover", "cleaning"),
       "remote.tv": entity("remote.tv", "on"), "sensor.power": entity("sensor.power", "9", { unit_of_measurement: "W" }) },
   });
   const actions = () => page.calls().map((call) => call.action);
   page.$("#lamp").click();
   assert.deepEqual(actions(), ["light.toggle"], "on the start page as well");
   assert.equal(page.document.documentElement.dataset.view, "home", "with data-info beside its action, the tap acts");
+  page.$("#radio").click();
+  assert.deepEqual(actions(), ["light.toggle", "switch.toggle"], "the rule lets this one go");
+  page.$("#infrared").click();
+  await page.tick(20);
+  assert.equal(page.$("#malu-ask .name").textContent, "infrared", "and has this lamp ask");
   page.$("#plug").click();
   await page.tick(20);
   assert.equal(page.$("#malu-ask .yes").textContent, "Turn off");
@@ -631,7 +638,7 @@ test("a rule of a part says which tiles ask first, before the page's own; a lamp
   assert.ok(!page.$("#malu-ask .sign").classList.contains("on"), "a robot on its way is lit by its state, but not a station it is not at");
   page.$("#malu-ask").hidePopover();
   page.$("#left").click();
-  assert.deepEqual(actions(), ["light.toggle"], "for what it says nothing of, the page's own rule holds");
+  assert.deepEqual(actions(), ["light.toggle", "switch.toggle"], "for what it says nothing of, the page's own rule holds");
 
   page.finger("pointerdown", page.$("#lamp"), 100);
   await page.tick(500);
@@ -1204,20 +1211,23 @@ test("a playing speaker's tile shows its cover, its twin's while the twin plays 
 });
 
 test("a picture a part names among STAND_INS, such as a logo sent where a title has no cover, counts as none", async (t) => {
-  const stand = "(window.maluStyle ??= []).push(({ STAND_INS }) => STAND_INS.push(/[?&]cache=87e43ad50dd158ae(?:&|$)/));";
+  const stand = "(window.maluStyle ??= []).push(({ STAND_INS }) => STAND_INS.push(/[?&]cache=c0ffee00c0ffee00(?:&|$)/));";
   const speaker = (cache) => entity("media_player.hall", "playing", {
     friendly_name: "Hall", media_title: "Song", entity_picture: `/api/media_player_proxy/media_player.hall?token=a&cache=${cache}`,
   });
   const page = await board(t,
     [`<div class="grid"><button class="tile media" id="hall" data-entity="media_player.hall" data-info><svg class="icon"><use href="#music"/></svg>
       <span class="text"><span class="name">Hall</span><span class="status"></span></span></button></div>`],
-    { parts: [style, stand], states: { "media_player.hall": speaker("87e43ad50dd158ae") } },
+    { parts: [style, stand], states: { "media_player.hall": speaker("c0ffee00c0ffee00") } },
   );
   const art = () => page.$("#hall > .thumb img")?.getAttribute("src") ?? null;
   assert.equal(art(), null, "the stand-in shows nothing");
   page.push({ changed: { "media_player.hall": speaker("5f1d0c2a9be47e31") } });
   await page.tick(20);
   assert.equal(art(), "/api/media_player_proxy/media_player.hall?token=a&cache=5f1d0c2a9be47e31", "a cover of its own shows");
+  page.push({ changed: { "media_player.hall": speaker("87e43ad50dd158ae") } });
+  await page.tick(20);
+  assert.equal(art(), null, "the logo of WiiM players needs no script");
 });
 
 test("a function among STAND_INS looks at each cover once it has loaded, and one it knows for a stand-in shows no more", async (t) => {

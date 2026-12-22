@@ -944,7 +944,7 @@ html.malu-editing .menu-bar {
   height: 18px;
   padding: 0 2px;
   border-radius: 999px;
-  background: var(--count);
+  background: var(--media);
   color: var(--on-media);
   font: 700 11px/1 var(--font);
   font-variant-numeric: tabular-nums;
