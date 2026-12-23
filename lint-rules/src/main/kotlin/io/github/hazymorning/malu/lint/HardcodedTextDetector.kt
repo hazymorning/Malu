@@ -64,7 +64,6 @@ class HardcodedTextDetector : Detector(), SourceCodeScanner {
         }
     }
 
-    /** The expressions whose value [expression] takes, of words with their action only the words. */
     private fun values(expression: UExpression): List<UExpression> =
         expression.outcomes().flatMap { wordsOfPair(it)?.let(::values) ?: listOf(it) }
 

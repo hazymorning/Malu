@@ -1,6 +1,6 @@
 package io.github.hazymorning.malu.ha
 
-import kotlinx.coroutines.CancellationException
+import io.github.hazymorning.malu.util.attempt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -12,7 +12,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -23,11 +22,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -49,12 +49,7 @@ sealed interface ConnectionStatus {
     data object Offline : ConnectionStatus
     data object LoginRequired : ConnectionStatus
 
-    /** The server at [host] and [port] shows [certificate] instead of the one the user trusted there. */
     data class CertificateChanged(val host: String, val port: Int, val certificate: X509Certificate) : ConnectionStatus
-}
-
-fun interface Endpoints {
-    fun candidates(): List<HttpUrl>
 }
 
 fun interface Credentials {
@@ -71,20 +66,19 @@ class NotConnectedException : IOException("not connected")
 class HaConnection(
     client: Lazy<OkHttpClient>,
     private val scope: CoroutineScope,
-    private val endpoints: Endpoints,
+    private val endpoints: () -> List<HttpUrl>,
     private val credentials: Credentials,
     private val entities: EntityStore,
 ) {
     private val http by client
-    private val mutableStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Idle)
-    val status: StateFlow<ConnectionStatus> = mutableStatus.asStateFlow()
+    val status: StateFlow<ConnectionStatus>
+        field = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Idle)
 
     private val followed = MutableStateFlow<Set<String>?>(null)
     private val session = MutableStateFlow<Session?>(null)
     private val turn = Mutex()
     private var loop: Job? = null
 
-    /** Connects and stays connected. One that waits, for its next attempt or for the user, tries now. */
     @Synchronized
     fun start() {
         if (status.value != ConnectionStatus.Connecting && status.value !is ConnectionStatus.Connected) begin()
@@ -93,22 +87,27 @@ class HaConnection(
     @Synchronized
     fun stop() {
         loop?.cancel()
-        mutableStatus.value = ConnectionStatus.Idle
+        status.value = ConnectionStatus.Idle
+    }
+
+    /** Stops, and returns once nothing of the last session can reach the entities any more. */
+    suspend fun stopAndWait() {
+        stop()
+        turn.withLock {}
     }
 
     /**
-     * Starts over unless stopped, as the attempt under way may lead the wrong way now. A connection that stands is only
-     * given up for [closeSession].
+     * Starts over, as the attempt under way may lead the wrong way now. A connection that stands is only given up for
+     * [closeSession].
      */
     @Synchronized
     fun retry(closeSession: Boolean = false) {
         if (status.value != ConnectionStatus.Idle && (closeSession || status.value !is ConnectionStatus.Connected)) begin()
     }
 
-    /** The loop that ran keeps its turn until its session is closed. */
     private fun begin() {
         loop?.cancel()
-        mutableStatus.value = ConnectionStatus.Connecting
+        status.value = ConnectionStatus.Connecting
         loop = scope.launch { turn.withLock { run() } }
     }
 
@@ -117,8 +116,8 @@ class HaConnection(
     }
 
     /**
-     * Runs an action. Scripts may run for minutes, so only a lost connection ends the wait for the answer. When Home
-     * Assistant says the action handles [returnResponse] the other way, it is asked once more that way.
+     * Scripts may run for minutes, so only a lost connection ends the wait for the answer. When Home Assistant says
+     * the action handles [returnResponse] the other way, it is asked once more that way.
      */
     suspend fun callService(
         domain: String,
@@ -126,61 +125,49 @@ class HaConnection(
         data: JsonObject,
         target: JsonObject?,
         returnResponse: Boolean = false,
-    ): JsonElement? = try {
-        callServiceOnce(domain, service, data, target, returnResponse)
-    } catch (e: HaError) {
-        when (e.translationKey) {
-            "service_lacks_response_request" -> callServiceOnce(domain, service, data, target, true)
-            "service_does_not_support_response" -> callServiceOnce(domain, service, data, target, false)
-            else -> throw e
+    ): JsonElement? {
+        suspend fun call(returnResponse: Boolean) = request(
+            command("call_service") {
+                put("domain", domain)
+                put("service", service)
+                put("service_data", data)
+                if (target != null) put("target", target)
+                if (returnResponse) put("return_response", true)
+            },
+            timeout = null,
+        )
+        return try {
+            call(returnResponse)
+        } catch (e: HaError) {
+            when (e.translationKey) {
+                "service_lacks_response_request" -> call(returnResponse = true)
+                "service_does_not_support_response" -> call(returnResponse = false)
+                else -> throw e
+            }
         }
     }
-
-    private suspend fun callServiceOnce(
-        domain: String,
-        service: String,
-        data: JsonObject,
-        target: JsonObject?,
-        returnResponse: Boolean,
-    ): JsonElement? = request(
-        buildJsonObject {
-            put("type", "call_service")
-            put("domain", domain)
-            put("service", service)
-            put("service_data", data)
-            if (target != null) put("target", target)
-            if (returnResponse) put("return_response", true)
-        },
-        timeout = null,
-    )
 
     suspend fun request(command: JsonObject, timeout: Long? = REQUEST_TIMEOUT): JsonElement? {
         val live = withTimeoutOrNull(CONNECT_WAIT) { session.first { it != null } } ?: throw NotConnectedException()
         return live.request(command, timeout)
     }
 
-    /** Sets the status unless this loop was stopped, so that a stopped loop cannot speak for the next one. */
-    private suspend fun report(status: ConnectionStatus) {
+    private suspend fun report(next: ConnectionStatus) {
         val job = currentCoroutineContext().job
-        synchronized(this) { if (job.isActive) mutableStatus.value = status }
+        synchronized(this) { if (job.isActive) status.value = next }
     }
 
-    /** Connects again and again, until only the user can mend what stands in the way. */
     private suspend fun run() {
         var failures = 0
         var refreshToken = false
         while (true) {
             report(ConnectionStatus.Connecting)
-            val end = try {
-                connect(refreshToken)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: AuthRejectedException) {
-                return report(ConnectionStatus.LoginRequired)
-            } catch (e: CertificateChangedException) {
-                return report(ConnectionStatus.CertificateChanged(e.host, e.port, e.certificate))
-            } catch (e: Exception) {
-                End.FAILED
+            val end = attempt { connect(refreshToken) }.getOrElse { e ->
+                when (e) {
+                    is AuthRejectedException -> return report(ConnectionStatus.LoginRequired)
+                    is CertificateChangedException -> return report(ConnectionStatus.CertificateChanged(e.host, e.port, e.certificate))
+                    else -> End.FAILED
+                }
             }
             refreshToken = end == End.TOKEN_REFUSED
             if (refreshToken) continue
@@ -191,32 +178,13 @@ class HaConnection(
     }
 
     private suspend fun connect(refreshToken: Boolean): End = coroutineScope {
-        val candidates = endpoints.candidates()
-        if (candidates.isEmpty()) return@coroutineScope End.FAILED
-        val opened = open(candidates)
+        val addresses = endpoints()
+        if (addresses.isEmpty()) return@coroutineScope End.FAILED
+        val opened = open(addresses)
         val live = Session(opened.socket, entities)
         try {
-            val hello = withTimeout(HANDSHAKE_TIMEOUT) { opened.messages.receive() }.singleOrNull()
-            if (hello?.type != "auth_required") return@coroutineScope End.FAILED
-            // The phone may have left the network that allowed http while the socket opened.
-            if (!opened.base.isHttps && opened.base !in endpoints.candidates()) return@coroutineScope End.FAILED
-            val token = credentials.accessToken(opened.base, refreshToken)
-            opened.socket.send(buildJsonObject { put("type", "auth"); put("access_token", token) }.toString())
-            val answer = withTimeout(HANDSHAKE_TIMEOUT) { opened.messages.receive() }.singleOrNull()
-            if (answer?.type == "auth_invalid") {
-                // A refused token is renewed once; refused again, the login only goes on where another address is left.
-                if (refreshToken) {
-                    credentials.refused(opened.base)
-                    if (opened.base in endpoints.candidates()) throw AuthRejectedException("refused")
-                }
-                return@coroutineScope End.TOKEN_REFUSED
-            }
-            if (answer?.type != "auth_ok") return@coroutineScope End.FAILED
-
-            live.send(buildJsonObject {
-                put("type", "supported_features")
-                put("features", buildJsonObject { put("coalesce_messages", 1) })
-            })
+            logIn(opened, refreshToken)?.let { return@coroutineScope it }
+            live.send(command("supported_features") { putJsonObject("features") { put("coalesce_messages", 1) } })
             session.value = live
             report(ConnectionStatus.Connected(opened.base))
             val since = TimeSource.Monotonic.markNow()
@@ -241,32 +209,43 @@ class HaConnection(
         }
     }
 
-    private suspend fun running(live: Session): Boolean = try {
-        val config = live.request(buildJsonObject { put("type", "get_config") }, REQUEST_TIMEOUT) as? JsonObject
-        config?.text("state").let { it == null || it == "RUNNING" }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        // A server that does not say it is starting counts as running, so that the IDs it lacks show as missing.
-        true
+    private suspend fun logIn(opened: Opened, refreshToken: Boolean): End? {
+        if (opened.answer() != "auth_required") return End.FAILED
+        // The phone may have left the network that allowed http while the socket opened.
+        if (!opened.base.isHttps && opened.base !in endpoints()) return End.FAILED
+        val token = credentials.accessToken(opened.base, refreshToken)
+        opened.socket.send(command("auth") { put("access_token", token) }.toString())
+        return when (opened.answer()) {
+            "auth_ok" -> null
+            "auth_invalid" -> {
+                // A refused token is renewed once; refused again, the login only goes on where another address is left.
+                if (refreshToken) {
+                    credentials.refused(opened.base)
+                    if (opened.base in endpoints()) throw AuthRejectedException("refused")
+                }
+                End.TOKEN_REFUSED
+            }
+            else -> End.FAILED
+        }
     }
 
-    private suspend fun open(candidates: List<HttpUrl>): Opened = coroutineScope {
+    /** A server that does not say it is starting counts as running, so that the IDs it lacks show as missing. */
+    private suspend fun running(live: Session): Boolean = attempt {
+        val config = live.request(command("get_config"), REQUEST_TIMEOUT) as? JsonObject
+        config?.text("state").let { it == null || it == "RUNNING" }
+    }.getOrDefault(true)
+
+    private suspend fun open(addresses: List<HttpUrl>): Opened = coroutineScope {
         val winner = CompletableDeferred<Opened>()
         val failures = AtomicInteger(0)
         val changed = AtomicReference<CertificateChangedException>()
-        val attempts = candidates.mapIndexed { index, base ->
+        val attempts = addresses.mapIndexed { index, base ->
             launch {
                 delay(index * HEAD_START)
-                try {
-                    val opened = openSocket(base)
-                    if (!winner.complete(opened)) opened.socket.cancel()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
+                attempt { openSocket(base) }.onSuccess { if (!winner.complete(it)) it.socket.cancel() }.onFailure { e ->
                     e.certificateChange()?.let(changed::set)
                     // Of all failures, a changed certificate is the one the user can mend, so it is the one told.
-                    if (failures.incrementAndGet() == candidates.size) winner.completeExceptionally(changed.get() ?: e)
+                    if (failures.incrementAndGet() == addresses.size) winner.completeExceptionally(changed.get() ?: e)
                 }
             }
         }
@@ -318,11 +297,12 @@ class HaConnection(
         return Opened(base, socket, messages)
     }
 
-    private class Opened(val base: HttpUrl, val socket: WebSocket, val messages: ReceiveChannel<List<JsonObject>>)
+    private class Opened(val base: HttpUrl, val socket: WebSocket, val messages: ReceiveChannel<List<JsonObject>>) {
+        suspend fun answer(): String? = withTimeout(HANDSHAKE_TIMEOUT) { messages.receive() }.singleOrNull()?.type
+    }
 
     private enum class End { TOKEN_REFUSED, CLOSED, FAILED }
 
-    /** One logged-in socket: its requests, and the subscriptions that follow entities into [entities]. */
     internal class Session(private val socket: WebSocket, private val entities: EntityStore) {
         private var lastId = 0
         private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
@@ -331,7 +311,7 @@ class HaConnection(
         private var announced = false
         private var closed = false
 
-        /** Sends [command] under the next ID; Home Assistant refuses an ID lower than one it already saw. */
+        /** Home Assistant refuses an ID lower than one it already saw, so each is taken and sent in one go. */
         @Synchronized
         fun send(command: JsonObject, register: (Int) -> Unit = {}): Int {
             val id = ++lastId
@@ -367,7 +347,7 @@ class HaConnection(
             }
         }
 
-        /** Subscribes the IDs not followed yet; those no longer wanted stay until the next session. */
+        /** IDs no longer wanted stay subscribed until the next session. */
         @Synchronized
         fun follow(ids: Set<String>) {
             if (closed) return
@@ -378,19 +358,15 @@ class HaConnection(
                 return
             }
             subscribed += adding
-            val id = send(buildJsonObject {
-                put("type", "subscribe_entities")
-                put("entity_ids", buildJsonArray { adding.sorted().forEach { add(JsonPrimitive(it)) } })
-            })
+            val id = send(command("subscribe_entities") { putJsonArray("entity_ids") { adding.sorted().forEach { add(JsonPrimitive(it)) } } })
             announcing[id] = adding
         }
 
-        /** Takes one frame of messages, and all its changes to entities at once. */
         @Synchronized
         fun dispatch(frame: List<JsonObject>) {
             val changes = ArrayList<JsonObject>()
             for (message in frame) {
-                val id = (message["id"] as? JsonPrimitive)?.intOrNull ?: continue
+                val id = message["id"].asInt() ?: continue
                 if (message.type == "result") {
                     pending[id]?.complete(message)
                     // The next follow asks again for the IDs of a refused subscription.
@@ -438,3 +414,8 @@ class HaConnection(
 }
 
 private val JsonObject.type: String? get() = text("type")
+
+internal fun command(type: String, build: JsonObjectBuilder.() -> Unit = {}): JsonObject = buildJsonObject {
+    put("type", type)
+    build()
+}

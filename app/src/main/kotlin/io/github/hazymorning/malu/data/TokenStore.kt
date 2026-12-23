@@ -6,7 +6,6 @@ import android.security.keystore.KeyProperties
 import androidx.core.util.AtomicFile
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.ha.Tokens
-import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.KeyStore
@@ -25,7 +24,7 @@ class TokenStore(file: File) {
     @Synchronized
     fun exists(): Boolean = cached != null || (!loaded && atomic.baseFile.exists())
 
-    /** The login; null when there is none. A Keystore that fails for now throws, and the next call tries again. */
+    /** A Keystore that fails for now throws, and the next call tries again. */
     @Synchronized
     fun load(): Tokens? {
         if (loaded) return cached
@@ -48,13 +47,11 @@ class TokenStore(file: File) {
     fun save(tokens: Tokens) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        val plain = HaJson.encodeToString(Stored.serializer(), Stored(tokens.accessToken, tokens.refreshToken, tokens.expiresAt))
-        atomic.write(cipher.iv + cipher.doFinal(plain.encodeToByteArray()))
+        atomic.write(cipher.iv + cipher.doFinal(HaJson.encodeToString(Tokens.serializer(), tokens).encodeToByteArray()))
         cached = tokens
         loaded = true
     }
 
-    /** Takes over a renewed login, also where it cannot be stored. */
     @Synchronized
     fun renew(tokens: Tokens) {
         try {
@@ -75,8 +72,7 @@ class TokenStore(file: File) {
     private fun open(bytes: ByteArray): Tokens {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, bytes, 0, IV_SIZE))
-        val stored = HaJson.decodeFromString(Stored.serializer(), cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE).decodeToString())
-        return Tokens(stored.access, stored.refresh, stored.expires)
+        return HaJson.decodeFromString(Tokens.serializer(), cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE).decodeToString())
     }
 
     /** A file this device's key cannot open stays that way: it goes, and the user signs in again. */
@@ -98,9 +94,6 @@ class TokenStore(file: File) {
             )
         }.generateKey()
     }
-
-    @Serializable
-    private data class Stored(val access: String, val refresh: String, val expires: Long)
 
     companion object {
         const val KEYSTORE = "AndroidKeyStore"

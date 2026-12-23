@@ -150,15 +150,6 @@ class AddressPolicyTest {
     }
 
     @Test
-    fun aHomeNetworkCarriesEveryAddressAndAVpnWhatItRoutes() {
-        val tailscale = listOf(route("100.64.0.0", 10))
-        val local = "http://192.168.1.10:8123/".toHttpUrl()
-        assertTrue(NetworkFingerprint.Network("wifi", NetworkFingerprint.Kind.WIFI).carries(local))
-        assertFalse(NetworkFingerprint.Network("vpn", NetworkFingerprint.Kind.VPN, tailscale).carries(local))
-        assertTrue(NetworkFingerprint.Network("vpn", NetworkFingerprint.Kind.VPN, tailscale).carries("http://100.101.102.103:8123/".toHttpUrl()))
-    }
-
-    @Test
     fun aSignInMakesHomeOnlyAWifiOrWiredNetworkWithARouterOfItsOwn() {
         fun network(kind: NetworkFingerprint.Kind, router: Boolean) = NetworkFingerprint.Network("n", kind, router = router)
         assertTrue(network(NetworkFingerprint.Kind.WIFI, router = true).homeBySignIn)

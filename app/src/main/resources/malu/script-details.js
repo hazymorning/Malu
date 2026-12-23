@@ -42,7 +42,6 @@
     };
   };
   const writeInfo = ({ ids, from, scroll, stack }) => sessionStorage.setItem(INFO, JSON.stringify({ ids, from, scroll, stack }));
-  // The card whose more-info view was opened last.
   let opened = null;
 
   // On a tile that holds a key of its own for it, that key says what opens.

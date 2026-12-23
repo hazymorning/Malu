@@ -1,9 +1,7 @@
 package io.github.hazymorning.malu.content
 
 import io.github.hazymorning.malu.data.BlockKind
-import io.github.hazymorning.malu.ha.EntityState
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
+import io.github.hazymorning.malu.ha.entity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,9 +10,6 @@ import java.io.File
 
 class AiTemplateTest {
     private val words = AiTemplate.Words(number = "number", numberIn = { "number in $it" }, time = "time", text = "text")
-
-    private fun entity(id: String, state: String, attributes: String = "{}") =
-        EntityState(id, state, Json.parseToJsonElement(attributes).jsonObject)
 
     private fun states(id: String, state: String, attributes: String = "{}") =
         AiTemplate.states(entity(id, state, attributes), words)

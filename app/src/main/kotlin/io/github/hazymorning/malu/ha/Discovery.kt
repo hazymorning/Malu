@@ -9,14 +9,12 @@ import android.os.Looper
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.Executor
 
-/** The Home Assistant servers that announce themselves on the network the phone is on. */
 class Discovery(context: Context) {
     data class Found(val key: String, val name: String, val url: String)
 
@@ -27,19 +25,19 @@ class Discovery(context: Context) {
     private var resolving = false
     private var listener: NsdManager.DiscoveryListener? = null
 
-    private val foundState = MutableStateFlow<List<Found>>(emptyList())
-    val found: StateFlow<List<Found>> = foundState.asStateFlow()
-    private val failedState = MutableStateFlow(false)
-    val failed: StateFlow<Boolean> = failedState.asStateFlow()
+    val found: StateFlow<List<Found>>
+        field = MutableStateFlow(emptyList())
+    val failed: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
     fun start() {
         if (listener != null || nsd == null) {
-            if (nsd == null) failedState.value = true
+            if (nsd == null) failed.value = true
             return
         }
         val discovery = object : NsdManager.DiscoveryListener {
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                failedState.value = true
+                failed.value = true
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
@@ -51,7 +49,7 @@ class Discovery(context: Context) {
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                main.post { foundState.update { list -> list.filterNot { it.key == serviceInfo.serviceName } } }
+                main.post { found.update { list -> list.filterNot { it.key == serviceInfo.serviceName } } }
             }
         }
         listener = discovery
@@ -59,7 +57,7 @@ class Discovery(context: Context) {
             nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery)
         } catch (e: RuntimeException) {
             listener = null
-            failedState.value = true
+            failed.value = true
         }
     }
 
@@ -119,14 +117,13 @@ class Discovery(context: Context) {
             advertised != null -> advertised.toString()
             else -> return
         }
-        foundState.update { list ->
+        found.update { list ->
             // Anyone may announce the same name: one that leads elsewhere gets its own row instead of taking this one.
             (list.filterNot { it.key == info.serviceName && it.url == url } + Found(info.serviceName, name, url))
                 .sortedBy { it.name.lowercase() }
         }
     }
 
-    /** Android 14 resolves services through callbacks that follow each service until they are unregistered. */
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private inner class Watches(private val nsd: NsdManager) {
         private val executor = Executor { main.post(it) }

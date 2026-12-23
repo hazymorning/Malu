@@ -23,7 +23,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
-import io.github.hazymorning.malu.ui.MaluUi
+import io.github.hazymorning.malu.ui.navigation.MaluUi
 import io.github.hazymorning.malu.ui.theme.Appearance
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,7 +111,6 @@ class MainActivity : ComponentActivity() {
         graph.save()
     }
 
-    /** Until the first screen is drawn, the window shows the splash's colour or the start [picture]. */
     private fun cover(picture: CompletableFuture<Bitmap?>?) {
         val cover = View(this).apply {
             // The splash's colour; before Android 12 it follows the system's night mode rather than the app's.
@@ -125,7 +124,6 @@ class MainActivity : ComponentActivity() {
         cover.postDelayed(::uncover, FIRST_FRAME_LIMIT)
     }
 
-    /** The first frame waits a moment for the picture, so that the cover's colour never shows before it. */
     private fun waitForPicture(cover: View, picture: CompletableFuture<Bitmap?>) {
         cover.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             private var until = 0L
@@ -151,7 +149,6 @@ class MainActivity : ComponentActivity() {
         this.cover = null
         opening = false
         cover.animate().alpha(0f).setDuration(UNCOVER).withEndAction { (cover.parent as? ViewGroup)?.removeView(cover) }.start()
-        // The update check waits until the first screen is up, so that it does not slow the start.
         graph.updates.checkAtStart(graph.settings.settings.value.lookForUpdates)
     }
 
@@ -160,7 +157,6 @@ class MainActivity : ComponentActivity() {
 
         private const val DASHBOARD_VISIBLE = "dashboardVisible"
 
-        /** How long the start waits for the first screen; one that takes longer appears in the open window. */
         private const val FIRST_FRAME_LIMIT = 3_000L
         private const val PICTURE_WAIT = 100L
         private const val UNCOVER = 150L

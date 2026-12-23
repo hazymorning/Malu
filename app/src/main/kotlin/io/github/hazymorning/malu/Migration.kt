@@ -1,6 +1,7 @@
 package io.github.hazymorning.malu
 
 import android.content.Context
+import io.github.hazymorning.malu.data.FormerName
 import io.github.hazymorning.malu.data.JsonFile
 import io.github.hazymorning.malu.data.LegacyData
 import io.github.hazymorning.malu.data.Server

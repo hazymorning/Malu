@@ -1,17 +1,16 @@
 import { after } from "node:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
+import { runtime } from "../runtime.mjs";
 
 const ORIGIN = "https://malu.localhost";
-const web = (name) => readFileSync(new URL(`../../../main/assets/web/${name}`, import.meta.url), "utf8");
 const assets = {
-  "/_malu/runtime.js": ["text/javascript", web("runtime.js")],
-  "/_malu/base.css": ["text/css", web("base.css")],
+  "/_malu/runtime.js": ["text/javascript", runtime],
+  "/_malu/base.css": ["text/css", readFileSync(new URL("../../../main/assets/web/base.css", import.meta.url), "utf8")],
 };
 
-// The Chromium that MALU_CHROMIUM names, else the one of this machine, else the runner's Chrome.
-const engine = process.env.MALU_CHROMIUM ? { executablePath: process.env.MALU_CHROMIUM }
-  : existsSync("/opt/pw-browsers/chromium") ? { executablePath: "/opt/pw-browsers/chromium" } : { channel: "chrome" };
+// The Chromium that MALU_CHROMIUM names, else the Chrome of this machine.
+const engine = process.env.MALU_CHROMIUM ? { executablePath: process.env.MALU_CHROMIUM } : { channel: "chrome" };
 
 let browser = null;
 after(() => browser?.close());
@@ -19,9 +18,8 @@ after(() => browser?.close());
 export const insetsCss = ({ top = 0, bottom = 0 }) =>
   `:root{--malu-inset-top:${top}px;--malu-inset-right:0px;--malu-inset-bottom:${bottom}px;--malu-inset-left:0px}`;
 
-// The page as the app builds it, with the scripts of its parts deferred after the runtime, an app that notes what the
-// page tells it and answers the page's hello with the states in answer, and a script of the page's own that runs first.
-// Nothing leaves the machine.
+// As the app builds it: the scripts of the parts are deferred after the runtime, and one of the page's own runs
+// first. Nothing leaves the machine.
 export async function dashboard(
   modules,
   { states = {}, styles = "", parts = [], files = {}, insets = {}, hash = "", touch = true, scale = 1, reducedMotion = "no-preference",
@@ -81,7 +79,6 @@ export async function dashboard(
   };
 }
 
-// A finger that stays on the screen between its steps.
 export async function finger(page) {
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });

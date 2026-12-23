@@ -40,7 +40,6 @@ import io.github.hazymorning.malu.ui.theme.Palette
  */
 @SuppressLint("ViewConstructor", "AppCompatCustomView")
 class CodeField(context: Context, code: String, selection: TextRange) : EditText(context) {
-    /** The code, what of it is selected, and whether an edit can be taken back or made again, for a composition to observe. */
     var code by mutableStateOf(code)
         private set
     var selected by mutableStateOf(selection)
@@ -106,7 +105,6 @@ class CodeField(context: Context, code: String, selection: TextRange) : EditText
         listening = true
     }
 
-    /** Colors the code: its tokens and its problems, each once they are found in the code as it stands. */
     fun show(highlighted: Highlighted?, checked: Checked, palette: Palette) {
         if (palette != this.palette) {
             this.palette = palette
@@ -124,7 +122,6 @@ class CodeField(context: Context, code: String, selection: TextRange) : EditText
         invalidate()
     }
 
-    /** Puts [with] in place of [from] to [to] and the caret at [caret]. */
     fun replace(from: Int, to: Int, with: String, caret: Int = from + with.length) {
         text.replace(from, to, with)
         setSelection(caret)
@@ -252,7 +249,6 @@ class CodeField(context: Context, code: String, selection: TextRange) : EditText
     }
 }
 
-/** Counts the line breaks of [text] up to a place, going on from the last place it was asked about, as scrolling asks step by step. */
 internal class LineBreaks(var all: Int, private val text: () -> CharSequence) {
     private var at = 0
     private var count = 0
@@ -264,7 +260,6 @@ internal class LineBreaks(var all: Int, private val text: () -> CharSequence) {
         return count
     }
 
-    /** Takes in [edit], which has just changed the text. */
     fun follow(edit: Edit) {
         val more = edit.added.count { it == '\n' } - edit.removed.count { it == '\n' }
         all += more

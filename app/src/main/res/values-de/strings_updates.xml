@@ -10,9 +10,7 @@
     <string name="updates_install">Update installieren</string>
     <string name="updates_at_start">Beim Start suchen</string>
 
-    <string name="update_out">Malu %1$s ist da</string>
     <string name="update_install">Installieren</string>
-    <string name="update_try_again">Erneut versuchen</string>
     <string name="update_not_downloaded">Malu %1$s konnte nicht heruntergeladen werden</string>
     <string name="update_not_installed">Android hat Malu %1$s nicht installiert</string>
     <string name="update_not_ours">Malu %1$s wurde nicht installiert: Die Signatur passt nicht zu dieser App</string>

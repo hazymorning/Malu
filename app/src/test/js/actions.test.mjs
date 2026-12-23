@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dashboard, light, native, plain, settle } from "./page.mjs";
+import { entity } from "./malu.mjs";
+import { dashboard, light, native, plain, respond, settle } from "./page.mjs";
 
 const refuse = (page, id, code, error) => native(page, { t: "result", id, ok: false, code, error });
 
@@ -43,6 +44,23 @@ test("a tap calls the action for data-entity with data-params", async () => {
   assert.ok(page.$("#toggle").hasAttribute("data-active"));
 });
 
+test("Enter and the space bar tap what is no button of its own, a room in a drawn floor plan too", async () => {
+  const action = `data-entity="light.kitchen" data-action="light.toggle"`;
+  const page = await dashboard(
+    [`<div id="tile" ${action}></div><svg><g id="room" ${action}></g></svg><button id="button" ${action}></button>`],
+    { states: { "light.kitchen": light("on", 100) } },
+  );
+  const press = (selector, key) =>
+    page.$(selector).dispatchEvent(new page.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  assert.deepEqual(["#tile", "#room", "#button"].map((id) => page.$(id).getAttribute("tabindex")), ["0", "0", null]);
+  assert.equal(press("#tile", "Enter"), false, "the space bar would scroll the page as well");
+  press("#room", " ");
+  assert.deepEqual(page.calls().map(({ action, target }) => [action, target.entity_id]), Array(2).fill(["light.toggle", "light.kitchen"]));
+  press("#tile", "a");
+  press("#button", "Enter");
+  assert.equal(page.calls().length, 2, "the browser itself taps a button");
+});
+
 test("$value stands for the current value of an input element", async () => {
   const page = await dashboard(
     [
@@ -56,8 +74,8 @@ test("$value stands for the current value of an input element", async () => {
     {
       states: {
         "light.kitchen": light("on", 100),
-        "input_select.mode": { entity_id: "input_select.mode", state: "Day", attributes: {} },
-        "input_boolean.guest": { entity_id: "input_boolean.guest", state: "off", attributes: {} },
+        "input_select.mode": entity("input_select.mode", "Day"),
+        "input_boolean.guest": entity("input_boolean.guest", "off"),
       },
     },
   );
@@ -137,12 +155,12 @@ test("a script stops a tap with preventDefault and acts on it later with ha.act,
   lamp.click();
   await settle();
   assert.deepEqual(page.calls(), [], "a tap a script stops does nothing");
-  assert.ok(!page.sent.some((message) => message.t === "tap"));
+  assert.deepEqual(page.told("tap"), []);
 
   window.ha.act(lamp);
   assert.deepEqual(page.calls().map(({ action, data, target }) => [action, data, target]),
     [["light.turn_on", { brightness_pct: 40 }, { entity_id: "light.kitchen" }]]);
-  assert.equal(page.sent.filter((message) => message.t === "tap").length, 1, "it ticks like a tap");
+  assert.equal(page.told("tap").length, 1, "it ticks like a tap");
   assert.equal(lamp.getAttribute("data-state"), "on", "and shows what it expects");
 
   held = false;
@@ -164,8 +182,8 @@ test("an action without data-entity is checked against the entities its paramete
     {
       states: {
         "light.kitchen": light("on", 100),
-        "light.hall": { entity_id: "light.hall", state: "on", attributes: { brightness: 50 } },
-        "light.porch": { entity_id: "light.porch", state: "unavailable", attributes: {} },
+        "light.hall": entity("light.hall", "on", { brightness: 50 }),
+        "light.porch": entity("light.porch", "unavailable"),
       },
       missing: ["light.ghost"],
     },
@@ -184,7 +202,7 @@ test("an action without data-entity is checked against the entities its paramete
 });
 
 test("a speaker shows shuffle, repeat and mute at once, and what it was once Home Assistant refuses", async () => {
-  const tv = { entity_id: "media_player.tv", state: "playing", attributes: { shuffle: false, repeat: "off", is_volume_muted: false, volume_level: 0.3 } };
+  const tv = entity("media_player.tv", "playing", { shuffle: false, repeat: "off", is_volume_muted: false, volume_level: 0.3 });
   const page = await dashboard(
     [`<button id="shuffle" data-entity="media_player.tv" data-action="media_player.shuffle_set" data-params='{"shuffle": true}'>Shuffle</button>
       <button id="repeat" data-entity="media_player.tv" data-action="media_player.repeat_set" data-params='{"repeat": "all"}'>Repeat</button>
@@ -207,12 +225,15 @@ test("a speaker shows shuffle, repeat and mute at once, and what it was once Hom
   page.push({ changed: { "media_player.tv": { ...tv, attributes: { ...tv.attributes, shuffle: true, repeat: "all" } } } });
   await settle();
   assert.deepEqual(shown(), [true, "all", false], "and the others come with its next report");
+
+  ha.call("script.volume_mute", { is_volume_muted: true }, { entity_id: "media_player.tv" });
+  assert.deepEqual(shown(), [true, "all", false], "what a script of the user's own does stays open");
 });
 
 test("a report with the value from before an action keeps the expected one; a brightness a step off or a whole mired off ends it", async () => {
-  const hall = { entity_id: "climate.hall", state: "heat", attributes: { temperature: 20 } };
-  const tv = { entity_id: "media_player.tv", state: "playing", attributes: { volume_level: 0.6 } };
-  const kitchen = { entity_id: "light.kitchen", state: "on", attributes: { brightness: 100, color_temp_kelvin: 2700 } };
+  const hall = entity("climate.hall", "heat", { temperature: 20 });
+  const tv = entity("media_player.tv", "playing", { volume_level: 0.6 });
+  const kitchen = entity("light.kitchen", "on", { brightness: 100, color_temp_kelvin: 2700 });
   const page = await dashboard([""], { states: { "climate.hall": hall, "media_player.tv": tv, "light.kitchen": kitchen } });
   const { ha } = page.window;
   const report = (entity, attributes) => page.push({ changed: { [entity.entity_id]: { ...entity, attributes: { ...entity.attributes, ...attributes } } } });
@@ -260,7 +281,7 @@ test("a failed call carries the app's code, to the element, to the app and to th
   window.dispatchEvent(unhandled);
   assert.deepEqual(page.problems().at(-1), { t: "problem", code: "preview", detail: "light.turn_on", message: "Runs in the preview only after a tap", load: 1 },
     "one it leaves unhandled reaches the app with its code");
-  assert.ok(!page.sent.some((message) => message.t === "error"), "and is no error of the script");
+  assert.deepEqual(page.told("error"), [], "and is no error of the script");
 
   assert.throws(() => window.ha.state("Light.Kitchen"), (error) => error.code === "entity_id");
   const thrown = new window.Event("error");
@@ -323,10 +344,10 @@ test("a script learns which entities a drawing of its own reads", async () => {
 });
 
 test("a page reads the areas, a past and a scene's settings through the app, which checks what it is asked", async () => {
-  const scene = { entity_id: "scene.evening", state: "2026-01-01T18:00:00+00:00", attributes: { id: "1700" } };
+  const scene = entity("scene.evening", "2026-01-01T18:00:00+00:00", { id: "1700" });
   const page = await dashboard([`<p>Home</p>`], { states: { "scene.evening": scene } });
-  const reads = () => page.sent.filter((message) => message.t === "read");
-  const answer = (id, response) => native(page, { t: "result", id, ok: true, response });
+  const reads = () => page.told("read");
+  const answer = (id, response) => respond(page, { id }, response);
 
   const areas = page.window.ha.areas();
   assert.deepEqual(reads().at(-1), { t: "read", id: 1, what: "areas", load: 1 });
@@ -392,7 +413,7 @@ test("a script refuses as an action does, for as long, and goes back as the app'
 
 test("a button of the page's own script ticks under the finger like an action, except while the dashboard is edited", async () => {
   const page = await dashboard([`<button id="all-off">All off</button>`]);
-  const ticks = () => page.sent.filter((message) => message.t === "tap").length;
+  const ticks = () => page.told("tap").length;
   page.$("#all-off").addEventListener("click", () => page.window.ha.haptic());
   page.$("#all-off").click();
   assert.equal(ticks(), 1);

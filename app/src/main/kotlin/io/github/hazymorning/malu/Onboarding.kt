@@ -2,8 +2,8 @@ package io.github.hazymorning.malu
 
 import io.github.hazymorning.malu.content.Cards
 import io.github.hazymorning.malu.content.Examples
-import io.github.hazymorning.malu.content.cards
 import io.github.hazymorning.malu.content.Imported
+import io.github.hazymorning.malu.content.cards
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.CatalogStore
 import io.github.hazymorning.malu.data.LibraryStore
@@ -13,18 +13,16 @@ import io.github.hazymorning.malu.ha.HaConnection
 import io.github.hazymorning.malu.ha.HomeReads
 import io.github.hazymorning.malu.ha.NotConnectedException
 import io.github.hazymorning.malu.ha.Rooms
-import kotlinx.coroutines.CancellationException
+import io.github.hazymorning.malu.util.attempt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** How the dashboard starts, asked once after the first login. */
 sealed interface Setup {
     data object Done : Setup
     data object Choose : Setup
@@ -32,7 +30,6 @@ sealed interface Setup {
     data object Failed : Setup
 }
 
-/** What came of a dashboard the user chose or loaded, said once by whichever screen shows then. */
 sealed interface StartNotice {
     data object Built : StartNotice
 
@@ -41,13 +38,11 @@ sealed interface StartNotice {
 
     data class Imported(val count: Int, val lostFonts: Int) : StartNotice
 
-    /** The Malu dashboard took the place of [former], which an undo brings back. */
     data class Replaced(val former: List<Block>) : StartNotice
 
     data object NotBuilt : StartNotice
 }
 
-/** The choice of how the dashboard starts, and the Malu dashboard built from the home. */
 class Onboarding(
     private val scope: CoroutineScope,
     private val connection: HaConnection,
@@ -57,110 +52,92 @@ class Onboarding(
     private val homeName: () -> String?,
     private val texts: () -> Cards.Texts,
 ) {
-    private val setupState = MutableStateFlow<Setup>(Setup.Done)
-    val setup: StateFlow<Setup> = setupState.asStateFlow()
+    val setup: StateFlow<Setup>
+        field = MutableStateFlow<Setup>(Setup.Done)
 
-    private val noticeState = MutableStateFlow<StartNotice?>(null)
-    val startNotice: StateFlow<StartNotice?> = noticeState.asStateFlow()
+    val startNotice: StateFlow<StartNotice?>
+        field = MutableStateFlow<StartNotice?>(null)
 
-    private val examplesState = MutableStateFlow(false)
-    val buildingExamples: StateFlow<Boolean> = examplesState.asStateFlow()
+    val buildingExamples: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
-    private val asking: Boolean get() = setupState.value.let { it == Setup.Choose || it == Setup.Failed }
+    private val asking: Boolean get() = setup.value.let { it == Setup.Choose || it == Setup.Failed }
 
-    /**
-     * Asks how the dashboard starts, once the library is loaded after the first login. A library that is there already
-     * stays as it is, and so does one that could not be read.
-     */
+    /** A library that is there already stays as it is, and so does one that could not be read. */
     @Synchronized
     fun ask() {
-        if (!library.loaded.value || settings.settings.value.examplesCreated || setupState.value != Setup.Done) return
+        if (!library.loaded.value || settings.settings.value.examplesCreated || setup.value != Setup.Done) return
         val current = library.library.value
         if (current.blocks.isEmpty() && !library.loadFailed.value) {
-            setupState.value = Setup.Choose
+            setup.value = Setup.Choose
             return
         }
         settings.update { it.copy(examplesCreated = true) }
-        if (current.cards().isNotEmpty()) noticeState.value = StartNotice.Restored
+        if (current.cards().isNotEmpty()) startNotice.value = StartNotice.Restored
     }
 
     fun buildMaluDashboard() {
         if (!asking) return
-        setupState.value = Setup.Building(connecting = connection.status.value !is ConnectionStatus.Connected)
+        setup.value = Setup.Building(connecting = connection.status.value !is ConnectionStatus.Connected)
         scope.launch {
-            setupState.value = try {
+            setup.value = attempt {
                 withTimeoutOrNull(CONNECT_WAIT) { connection.status.first { it is ConnectionStatus.Connected } }
-                setupState.value = Setup.Building(connecting = false)
+                setup.value = Setup.Building(connecting = false)
                 library.addAll(examples())
-                // The dashboard is on the disk before the start counts as chosen.
                 library.flush()
                 chosen(StartNotice.Built)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Setup.Failed
-            }
+            }.getOrDefault(Setup.Failed)
         }
     }
 
     fun startEmpty() {
-        if (asking) setupState.value = chosen(null)
+        if (asking) setup.value = chosen(null)
     }
 
-    /** Starts with [backup], of whose fonts [lostFonts] could not be added; false when the start was chosen already. */
     suspend fun startWith(backup: Imported.Everything, lostFonts: Int = 0): Boolean {
         if (!asking) return false
         backup.replace(library, settings)
-        // The dashboard is on the disk before the start counts as chosen.
         withContext(Dispatchers.IO) { library.flush() }
-        setupState.value = chosen(StartNotice.Imported(backup.blocks.size, lostFonts))
+        setup.value = chosen(StartNotice.Imported(backup.blocks.size, lostFonts))
         return true
     }
 
     fun noticeShown() {
-        noticeState.value = null
+        startNotice.value = null
     }
 
-    /** Puts the Malu dashboard in place and keeps the former blocks switched off, also when the user leaves the screen meanwhile. */
+    /** The former blocks stay, switched off. */
     fun loadExamples() {
-        if (!examplesState.compareAndSet(expect = false, update = true)) return
+        if (!buildingExamples.compareAndSet(expect = false, update = true)) return
         scope.launch {
             try {
-                val examples = examples()
-                val former = library.library.value.blocks
-                library.update { it.copy(blocks = former.map { block -> block.copy(enabled = false) } + examples) }
-                noticeState.value = StartNotice.Replaced(former)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                noticeState.value = StartNotice.NotBuilt
+                startNotice.value = attempt {
+                    val examples = examples()
+                    val former = library.library.value.blocks
+                    library.update { it.copy(blocks = former.map { block -> block.copy(enabled = false) } + examples) }
+                    StartNotice.Replaced(former)
+                }.getOrDefault(StartNotice.NotBuilt)
             } finally {
-                examplesState.value = false
+                buildingExamples.value = false
             }
         }
     }
 
-    /** Forgets the choice of the login that went. */
     fun reset() {
-        setupState.value = Setup.Done
-        noticeState.value = null
+        setup.value = Setup.Done
+        startNotice.value = null
     }
 
+    /** The dashboard is on the disk by now, or an app that ends here would never ask again and start empty. */
     private fun chosen(notice: StartNotice?): Setup {
         settings.update { it.copy(examplesCreated = true) }
-        noticeState.value = notice
+        startNotice.value = notice
         return Setup.Done
     }
 
-    /** The Malu dashboard for this home; without a connection from the catalog fetched last, with the home as one room. */
+    /** Without a connection it comes from the catalog fetched last, with the home as one room. */
     private suspend fun examples(): List<Block> = withContext(Dispatchers.Default) {
-        val fresh = try {
-            catalog.refresh()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
+        val fresh = attempt { catalog.refresh() }.getOrNull()
         val known = fresh ?: catalog.catalog.value ?: throw NotConnectedException()
         val rooms = if (fresh != null) HomeReads.rooms(connection) else Rooms.NONE
         Examples.create(texts(), known, rooms, homeName() ?: HomeReads.config(connection)?.name)

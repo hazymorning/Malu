@@ -68,16 +68,7 @@ class SettingsThemeTest {
     }
 
     @Test
-    fun theAppsOwnTonesAreTheMaluTones() {
-        val expected = mapOf(
-            Light to listOf(0xFFF7F5F1, 0xFFEFEAE2, 0xFFFFFFFF, 0xFFE3DFD7, 0xFF1F1D1A, 0xFF66615A, 0xFF817D76),
-            Dark to listOf(0xFF1A1918, 0xFF252422, 0xFF312E2A, 0xFF131211, 0xFFE4DFD8, 0xFF9C968D, 0xFF7F7B73),
-        )
-        for ((palette, tones) in expected) {
-            val actual = with(palette) { listOf(canvas, surface, raised, sunken, ink, inkMuted, inkFaint) }
-            assertEquals(tones.map { Color(it) }, actual)
-            assertReadable(palette)
-        }
+    fun theAppsOwnColorsAndCornersAreThoseOfTheMaluLook() {
         assertEquals(Light, settingsPalette(MaluLook, dark = false))
         assertEquals(Dark, settingsPalette(MaluNightLook, dark = true))
         assertEquals(MaluShapes, settingsShapes(MaluLook.radius))

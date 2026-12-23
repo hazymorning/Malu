@@ -12,6 +12,7 @@ import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.end
 import io.github.hazymorning.malu.ha.HaJson
+import io.github.hazymorning.malu.waitUntil
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -67,7 +68,6 @@ class PageHostTest {
 
     private fun showFrame() = host.fill(FrameLayout(activity).also(activity::setContentView))
 
-    /** Whether the app's window is in sight, which only the system tells. */
     private fun comeToTheFront(on: Boolean) {
         val window = activity.window.decorView.parent
         ReflectionHelpers.callInstanceMethod<Unit>(window, "dispatchAppVisibility", ClassParameter.from(Boolean::class.javaPrimitiveType, on))
@@ -76,13 +76,8 @@ class PageHostTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    /** What the page has heard, once that is [count] messages; the app writes them on other threads. */
     private fun heard(count: Int): List<String> {
-        val limit = System.nanoTime() + 5_000_000_000
-        while (view.heard.size < count && System.nanoTime() < limit) {
-            idle()
-            Thread.sleep(1)
-        }
+        waitUntil("$count messages, not ${view.heard}") { view.heard.size >= count }
         return view.heard.map { it.toString() }
     }
 

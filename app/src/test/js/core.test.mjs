@@ -1,16 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SCRIPTS, malu } from "./malu.mjs";
-import { light, native, plain, style } from "./page.mjs";
-import { NOW, board } from "./parts.mjs";
+import { SCRIPTS, entity, malu } from "./malu.mjs";
+import { light, native, plain, respond, style } from "./page.mjs";
+import { INFO, NOW, board, calls } from "./parts.mjs";
 
-const entity = (id, state, attributes = {}) => ({ entity_id: id, state, attributes });
 const lamp = (id, brightness) => entity(id, brightness ? "on" : "off", { brightness: brightness ?? null, friendly_name: id });
-const INFO = `<a href="#home" data-view-link="home">Home</a>
-  <section class="info" data-view="info"><a href="#info" data-view-link="info" hidden></a>
-    <header class="greeting"><p class="info-where"></p><h1 class="info-name"></h1></header><div class="info-body"></div>
-  </section>`;
-const calls = (page) => page.calls().map(({ action, data, target }) => [action, data, target?.entity_id]);
 
 test("the parts of the Malu script work with the core before or after them: a part that comes before it waits", async (t) => {
   const day = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long" }).format(NOW);
@@ -83,7 +77,6 @@ test("a change from Home Assistant draws again what shows that entity, and what 
   assert.equal(page.$("#late").textContent, "100 %", "and drawn anew when it is to show another entity");
 });
 
-// Notes each value it draws, and shows the sum of two sensors, of which the markup names only one.
 const SUM = `(window.maluStyle ??= []).push(({ FORMATS }) => {
   window.drawn = [];
   FORMATS.sum = (entity) => {
@@ -787,7 +780,6 @@ test("minus and plus move a fan by its speeds, in the percentages Home Assistant
       <span class="status"><span data-show="fan.hall fan"></span></span></div><button id="faster" data-step="1"></button></div>`],
     { states: { "fan.hall": fan(3, 33) } });
   const tap = async (key, speeds, percentage) => {
-    // Until the page no longer expects what the tap before sent.
     await page.tick(6000, 100);
     page.push({ changed: { "fan.hall": fan(speeds, percentage) } });
     await page.tick(20);
@@ -832,7 +824,7 @@ test("a long press opens a card's more-info view with a tick, and the click as t
   );
   page.finger("pointerdown", page.$("#card"), 100);
   await page.tick(500);
-  assert.deepEqual(page.sent.filter((message) => message.t === "tap").length, 1, "the haptic tick of the app");
+  assert.deepEqual(page.told("tap").length, 1, "the haptic tick of the app");
   page.finger("pointerup", page.$("#card"), 100);
   page.$("#card").click();
   await page.tick(20);
@@ -881,7 +873,7 @@ test("a sheet follows a finger that pulls it down and closes when let go far eno
   page.touch("touchmove", page.$("#row"), 100, 300);
   page.touch("touchend", page.$("#row"));
   assert.ok(!sheet.matches(":popover-open"), "a long pull closes it");
-  assert.equal(page.sent.filter((message) => message.t === "tap").length, 1, "with a tick");
+  assert.equal(page.told("tap").length, 1, "with a tick");
 });
 
 test("a picture loads from Home Assistant or through the app, however its address is spelled", async (t) => {
@@ -930,7 +922,6 @@ test("a camera that cannot be reached is asked after 30 seconds, then 5 and 15 m
   const camera = (token) => entity("camera.door", "idle", { entity_picture: `/api/camera_proxy/camera.door?token=${token}` });
   const page = await board(t, [`<figure><img data-camera="camera.door" alt=""></figure>`], { states: { "camera.door": camera("a") } });
   const image = page.$("img");
-  // What the engine makes of each address: an error, or a picture.
   let reachable = false;
   const asked = [];
   Object.defineProperty(image, "complete", { get: () => true });
@@ -1010,7 +1001,7 @@ test("a forecast shows at once at the next start, from what the phone kept, and 
 
   const first = await start();
   assert.deepEqual(shown(first), []);
-  native(first, { t: "result", id: asked(first)[0].id, ok: true, response: { "weather.home": { forecast: days } } });
+  respond(first, asked(first)[0], { "weather.home": { forecast: days } });
   await first.tick(20);
   assert.deepEqual(shown(first), ["Today", "Tomorrow", "Thu"]);
   kept = first.window.localStorage.getItem("malu.forecasts");

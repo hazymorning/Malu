@@ -8,6 +8,7 @@ import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.LegacyData
 import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.ha.HaJson
+import io.github.hazymorning.malu.util.sha256
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -29,7 +30,7 @@ class StartTest {
     fun theFirstDashboardAfterAnUpdateHasTheNewParts() = runBlocking {
         val part = MaluStyle.Part.CORE
         val earlier = "// Malu script: core. An earlier one."
-        val kept = Block(kind = BlockKind.SCRIPT, name = "Malu", content = earlier, part = part.key, base = MaluStyle.sha256(earlier))
+        val kept = Block(kind = BlockKind.SCRIPT, name = "Malu", content = earlier, part = part.key, base = earlier.sha256())
         File(app.filesDir, LegacyData.OWN).apply { mkdirs() }.resolve("library.json")
             .writeText(HaJson.encodeToString(Library.serializer(), Library(listOf(kept))))
         val graph = AppGraph(app)

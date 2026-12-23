@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dashboard, light, native, plain, settle, wait } from "./page.mjs";
+import { entity } from "./malu.mjs";
+import { dashboard, light, plain, respond, settle, wait } from "./page.mjs";
 
 test("placeholders show state and attributes in text and attribute values, and stay live", async () => {
   const page = await dashboard(
@@ -12,7 +13,7 @@ test("placeholders show state and attributes in text and attribute values, and s
     ],
     {
       states: {
-        "sensor.temperature": { entity_id: "sensor.temperature", state: "21.5", attributes: {} },
+        "sensor.temperature": entity("sensor.temperature", "21.5"),
         "light.kitchen": light("on", 128),
       },
     },
@@ -62,8 +63,8 @@ test("only a module's own markup is bound; what a script writes is never bound, 
     {
       states: {
         "light.kitchen": light("on", 100),
-        "switch.fan": { entity_id: "switch.fan", state: "off", attributes: {} },
-        "lock.door": { entity_id: "lock.door", state: "locked", attributes: {} },
+        "switch.fan": entity("switch.fan", "off"),
+        "lock.door": entity("lock.door", "locked"),
       },
     },
   );
@@ -129,8 +130,8 @@ test("what Home Assistant reports never becomes a placeholder, wherever a script
     state: "2026-12-14T08:00:00+00:00",
     attributes: { title, picture: `https://pictures.example/cover.png?home={{ zone.home.latitude }}` },
   });
-  const lock = { entity_id: "lock.door", state: "locked", attributes: {} };
-  const zone = { entity_id: "zone.home", state: "0", attributes: { latitude: 52.52 } };
+  const lock = entity("lock.door", "locked");
+  const zone = entity("zone.home", "0", { latitude: 52.52 });
   const page = await dashboard([`<p id="title"></p><img id="cover" alt=""><p id="late"></p><p id="read"></p><div id="styled"></div>`], {
     states: { "event.feed": feed("Door {{ lock.door }}"), "lock.door": lock, "zone.home": zone },
   });
@@ -141,8 +142,7 @@ test("what Home Assistant reports never becomes a placeholder, wherever a script
   page.push({ changed: { "event.feed": feed("Later {{{{ lock.door }}") } });
   page.$("#late").innerHTML = ha.attr("event.feed", "title");
   const areas = ha.areas();
-  native(page, { t: "result", id: page.sent.filter((message) => message.t === "read").at(-1).id, ok: true,
-    response: [{ area_id: "hall", name: "Hall {{ lock.door }}", picture: null }] });
+  respond(page, page.told("read").at(-1), [{ area_id: "hall", name: "Hall {{ lock.door }}", picture: null }]);
   page.$("#read").textContent = (await areas)[0].name;
   await settle();
 
@@ -155,7 +155,7 @@ test("what Home Assistant reports never becomes a placeholder, wherever a script
 });
 
 test("a bound address leads only to the web, to mail or to a phone, and what an entity holds never becomes script", async () => {
-  const news = (link) => ({ entity_id: "event.news", state: "2026-12-13T08:00:00+00:00", attributes: { link, title: "Storm" } });
+  const news = (link) => (entity("event.news", "2026-12-13T08:00:00+00:00", { link, title: "Storm" }));
   const page = await dashboard(
     [`<a id="link" href="{{ event.news.link }}">{{ event.news.title }}</a>
       <iframe id="frame" src="{{ event.news.link }}"></iframe>
@@ -187,7 +187,7 @@ test("a placeholder may stand in the text of an address, but never as the server
   const page = await dashboard(
     [`<p id="router">Router: http://{{ sensor.router_ip }}/ and {{ sensor.router_ip }}</p>
       <a id="admin" href="http://{{ sensor.router_ip }}/admin">Admin</a><a id="path" href="/local/{{ sensor.router_ip }}.png">Plan</a>`],
-    { states: { "sensor.router_ip": { entity_id: "sensor.router_ip", state: "192.168.1.1", attributes: {} } } },
+    { states: { "sensor.router_ip": entity("sensor.router_ip", "192.168.1.1") } },
   );
   assert.equal(page.$("#router").textContent, "Router: http://192.168.1.1/ and 192.168.1.1");
   assert.equal(page.$("#admin").getAttribute("href"), "http://{{ sensor.router_ip }}/admin", "the address is not bound");
@@ -227,10 +227,10 @@ test("a placeholder in data-params stays one value: a name can neither add a key
           "rgb_color": {{ light.kitchen.rgb_color }}, "on": {{ input_boolean.party }}}'>Lamp</button>`],
     {
       states: {
-        "light.kitchen": { entity_id: "light.kitchen", state: "off", attributes: { rgb_color: [255, 160, 80] } },
-        "input_text.note": { entity_id: "input_text.note", state: note, attributes: {} },
-        "input_number.level": { entity_id: "input_number.level", state: "42.5", attributes: {} },
-        "input_boolean.party": { entity_id: "input_boolean.party", state: "true", attributes: {} },
+        "light.kitchen": entity("light.kitchen", "off", { rgb_color: [255, 160, 80] }),
+        "input_text.note": entity("input_text.note", note),
+        "input_number.level": entity("input_number.level", "42.5"),
+        "input_boolean.party": entity("input_boolean.party", "true"),
       },
     },
   );
@@ -242,8 +242,8 @@ test("a placeholder in data-params stays one value: a name can neither add a key
 test("an address from elsewhere passes ha.address only if it leads to the web, so that none runs in the page", async () => {
   const page = await dashboard([`<iframe id="embed"></iframe><a id="link">Read</a>`], {
     states: {
-      "input_text.door_code": { entity_id: "input_text.door_code", state: "4711", attributes: {} },
-      "lock.door": { entity_id: "lock.door", state: "locked", attributes: {} },
+      "input_text.door_code": entity("input_text.door_code", "4711"),
+      "lock.door": entity("lock.door", "locked"),
     },
   });
   const { window } = page;
@@ -315,7 +315,7 @@ test("a script that fails at every entity says so once for each message", async 
     heard += 1;
     throw new Error("Broken");
   });
-  const errors = () => page.sent.filter((message) => message.t === "error").map((message) => message.message);
+  const errors = () => page.told("error").map((message) => message.message);
   const changed = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [`sensor.s${index}`, { entity_id: `sensor.s${index}`, state: "1", attributes: {} }]));
   page.push({ changed });
   assert.equal(heard, 300, "it still hears of each");

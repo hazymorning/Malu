@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { entity } from "../malu.mjs";
 import { dashboard, finger, insetsCss } from "./page.mjs";
 
 const card = (name, height = 120) => `<div class="card" style="height: ${height}px">${name}</div>`;
@@ -12,9 +13,16 @@ const boxOf = (board, selector) => board.page.evaluate((query) => {
   return { top: Math.round(box.top + scrollY), height: Math.round(box.height) };
 }, selector);
 
-// A card held long enough lifts, and the app hears so.
-const lifted = (board) => board.page.waitForFunction(() =>
-  window.maluNative.sent.some((message) => message.t === "drag" && message.phase === "start"));
+const editedDashboard = async (cards, options) => {
+  const board = await dashboard(cards, { styles, ...options });
+  await board.native({ t: "editing", on: true });
+  return board;
+};
+const lift = async (board, hand, id) => {
+  await hand.down(...(await frameAt(board, id)));
+  await board.page.waitForFunction(() =>
+    window.maluNative.sent.some((message) => message.t === "drag" && message.phase === "start"));
+};
 const settled = async (board) => {
   await board.page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
   await board.frames();
@@ -25,7 +33,7 @@ test("while the dashboard is edited, nothing on the page reacts, and a tap names
     `<a id="link" href="#lights" data-view-link="lights">Lights <button id="inner" data-entity="light.desk" data-action="light.toggle">Lamp</button></a>
      <a href="#hidden" data-view-link="hidden" hidden>Hidden</a><a id="scene" href="#" data-action="scene.turn_on">Evening</a>
      <input id="name" value="Desk"><a id="settings" class="malu-settings" href="#">Settings</a>`,
-  ], { states: { "light.desk": { entity_id: "light.desk", state: "off", attributes: {} } } });
+  ], { states: { "light.desk": entity("light.desk", "off") } });
   await board.page.evaluate(() => {
     window.heard = [];
     for (const type of ["pointerdown", "pointerup", "touchstart", "touchend", "click", "contextmenu", "focusin"]) {
@@ -52,12 +60,10 @@ test("while the dashboard is edited, nothing on the page reacts, and a tap names
 });
 
 test("a held card follows the finger while the others make room, and the app hears the new order", async () => {
-  const board = await dashboard([card("A"), card("B"), card("C")], { styles });
-  await board.native({ t: "editing", on: true });
+  const board = await editedDashboard([card("A"), card("B"), card("C")]);
   const hand = await finger(board.page);
 
-  await hand.down(...(await frameAt(board, "m0")));
-  await lifted(board);
+  await lift(board, hand, "m0");
   assert.deepEqual((await board.told("drag")).map((message) => message.phase), ["start"]);
   const [x, y] = await frameAt(board, "m2");
   await hand.move(x, y + 40, 12);
@@ -78,12 +84,10 @@ test("a held card follows the finger while the others make room, and the app hea
 });
 
 test("a card dropped on the app's bin leaves the page", async () => {
-  const board = await dashboard([card("A"), card("B")], { styles, insets: { bottom: 120 } });
-  await board.native({ t: "editing", on: true });
+  const board = await editedDashboard([card("A"), card("B")], { insets: { bottom: 120 } });
   const hand = await finger(board.page);
 
-  await hand.down(...(await frameAt(board, "m1")));
-  await lifted(board);
+  await lift(board, hand, "m1");
   await hand.move(200, 740, 12);
   await board.frames();
   assert.deepEqual((await board.told("drag")).map((message) => [message.phase, message.bin]), [["start", undefined], ["over", true]]);
@@ -95,12 +99,10 @@ test("a card dropped on the app's bin leaves the page", async () => {
 });
 
 test("a card still held when editing ends goes back to its place, and the app hears the drag end but no order", async () => {
-  const board = await dashboard([card("A"), card("B"), card("C")], { styles });
-  await board.native({ t: "editing", on: true });
+  const board = await editedDashboard([card("A"), card("B"), card("C")]);
   const hand = await finger(board.page);
 
-  await hand.down(...(await frameAt(board, "m0")));
-  await lifted(board);
+  await lift(board, hand, "m0");
   const [x, y] = await frameAt(board, "m2");
   await hand.move(x, y + 40, 12);
   await board.frames();
@@ -152,11 +154,9 @@ test("the chosen card stays in sight where the app moves it, and a row that leav
 });
 
 test("a card held while the cards change goes back to its place among them", async () => {
-  const board = await dashboard([card("A"), card("B"), card("C")], { styles });
-  await board.native({ t: "editing", on: true });
+  const board = await editedDashboard([card("A"), card("B"), card("C")]);
   const hand = await finger(board.page);
-  await hand.down(...(await frameAt(board, "m0")));
-  await lifted(board);
+  await lift(board, hand, "m0");
   const [x, y] = await frameAt(board, "m2");
   await hand.move(x, y + 40, 12);
   await board.native({ t: "cards", cards: [["m0", "Module 0"], ["m2", "Module 2"]] });
@@ -191,9 +191,10 @@ test("a lifted card holds the page still, and outside editing no listener of a m
   const scrolled = await (await board.page.waitForFunction(() => window.scrolled)).jsonValue();
   assert.ok(scrolled > 100, "a card that is not held lets the page scroll");
 
+  // How far a flick carries the page varies, and a card held near the edge would scroll it.
+  await board.page.evaluate(() => scrollTo(0, 200));
   const [heldX, heldY] = await frameAt(board, "m1");
-  await hand.down(heldX, heldY);
-  await lifted(board);
+  await lift(board, hand, "m1");
   const still = await board.page.evaluate(() => scrollY);
   await hand.move(heldX, heldY - 120, 8);
   await board.frames();
@@ -205,8 +206,7 @@ test("a lifted card holds the page still, and outside editing no listener of a m
 });
 
 test("frames follow their modules as one grows and as the insets change, also on a page shorter than the screen", async () => {
-  const board = await dashboard([card("A"), card("B")], { styles });
-  await board.native({ t: "editing", on: true });
+  const board = await editedDashboard([card("A"), card("B")]);
   const gap = async (id) => (await boxOf(board, `[data-frame="${id}"]`)).top - (await boxOf(board, `#module-${id}`)).top;
 
   await board.page.evaluate(() => (document.querySelector("#module-m0 .card").style.height = "220px"));
@@ -218,8 +218,7 @@ test("frames follow their modules as one grows and as the insets change, also on
   await board.frames(3);
   assert.equal(await gap("m0"), -8);
 
-  const short = await dashboard([card("A")], { styles });
-  await short.native({ t: "editing", on: true });
+  const short = await editedDashboard([card("A")]);
   await short.native({ t: "insets", css: insetsCss({ top: 60 }), keyboard: false });
   await short.frames(3);
   const frame = await boxOf(short, '[data-frame="m0"]');
@@ -227,13 +226,11 @@ test("frames follow their modules as one grows and as the insets change, also on
 });
 
 test("a tap on a frame chooses its module, and so does a key, but a card that was held does not", async () => {
-  const board = await dashboard([card("A"), card("B"), card("C")], { styles });
-  await board.native({ t: "editing", on: true });
+  const board = await editedDashboard([card("A"), card("B"), card("C")]);
 
   await board.tap(...(await frameAt(board, "m1")));
   const hand = await finger(board.page);
-  await hand.down(...(await frameAt(board, "m0")));
-  await lifted(board);
+  await lift(board, hand, "m0");
   await hand.up();
   await board.page.focus('[data-frame="m2"]');
   await board.page.keyboard.press("Enter");

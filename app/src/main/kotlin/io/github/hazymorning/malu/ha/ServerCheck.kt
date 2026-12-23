@@ -8,7 +8,6 @@ import okhttp3.Request
 import java.io.IOException
 import java.security.cert.X509Certificate
 
-/** Checks an address before the login page opens, so that a typo gets a clear answer instead of a broken page. */
 object ServerCheck {
     enum class Problem { INVALID, INSECURE, UNREACHABLE, NOT_HOME_ASSISTANT }
 
@@ -16,7 +15,6 @@ object ServerCheck {
         data class Ok(val url: HttpUrl) : Result
         data class Failed(val problem: Problem, val host: String) : Result
 
-        /** The server answered with a [certificate] that no authority vouches for. */
         data class Untrusted(val url: HttpUrl, val certificate: X509Certificate) : Result
     }
 
@@ -30,7 +28,7 @@ object ServerCheck {
         if (!LocalAddress.allowed(url)) return@withContext Result.Failed(Problem.INSECURE, url.host)
         val request = Request.Builder().url(url.newBuilder().encodedPath("/auth/providers").build()).build()
         try {
-            http.newCall(request).await().use { response ->
+            http.newCall(request).await { response ->
                 if (response.isSuccessful && response.peekBody(ANSWER_LIMIT).string().contains("\"providers\"")) {
                     val reached = response.request.url
                     Result.Ok(if (AddressPolicy.isUpgrade(url, reached)) reached.newBuilder().encodedPath("/").query(null).build() else url)

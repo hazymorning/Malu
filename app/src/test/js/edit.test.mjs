@@ -2,22 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dashboard, native } from "./page.mjs";
 
-const laidOut = (boxes) => (window) => {
-  window.Element.prototype.getBoundingClientRect = function () {
-    const [left, top, width, height] = boxes[this.id] || [0, 0, 0, 0];
-    return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top };
-  };
-};
-
 test("while the dashboard is edited, each frame stands a little apart from its module, and all boxes are read before one moves", async () => {
   let readAfterMove = false;
   const page = await dashboard([`<p>Lamp</p>`, `<p>Nothing to show</p>`, `<nav id="bar" style="position: fixed">Menu</nav>`], {
     stub(window) {
-      laidOut({ "module-m0": [16, 40, 300, 120], "module-m2": [16, 200, 300, 80] })(window);
-      const measure = window.Element.prototype.getBoundingClientRect;
+      const boxes = { "module-m0": [16, 40, 300, 120], "module-m2": [16, 200, 300, 80] };
       window.Element.prototype.getBoundingClientRect = function () {
         if (window.document.querySelector("[data-frame]")) readAfterMove = true;
-        return measure.call(this);
+        const [left, top, width, height] = boxes[this.id] ?? [0, 0, 0, 0];
+        return { left, top, width, height, right: left + width, bottom: top + height };
       };
     },
   });

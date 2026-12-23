@@ -3,11 +3,7 @@ package io.github.hazymorning.malu.content
 import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.content.Cards.bluetooth
 import io.github.hazymorning.malu.content.Cards.isPurifier
-import io.github.hazymorning.malu.ha.EntityState
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import io.github.hazymorning.malu.ha.entity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,16 +11,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CardsTest {
-    private fun entity(id: String, state: String, vararg attributes: Pair<String, Any>) =
-        EntityState(id, state, JsonObject(attributes.associate { (key, value) -> key to json(value) }))
-
-    private fun json(value: Any): JsonElement = when (value) {
-        is String -> JsonPrimitive(value)
-        is Number -> JsonPrimitive(value)
-        is List<*> -> JsonArray(value.map { json(it!!) })
-        else -> error("no JSON for $value")
-    }
-
     private val texts = Cards.Texts { "Volume" }
     private val words = Cards.Texts { mapOf(R.string.example_show_more to "Mehr", R.string.example_show_less to "Weniger", R.string.example_range_to to "bis")[it] ?: "" }
 

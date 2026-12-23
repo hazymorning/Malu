@@ -6,13 +6,11 @@ internal class Quote(val end: Int, val kind: Kind) {
 }
 
 internal object Syntax {
-    /** The HTML elements that have no end tag. */
     val voidElements = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
 
     private val operators = "(,=:[!&|?{};+-*%<>~^".toSet()
     private val keywords = setOf("return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "instanceof", "yield", "await")
 
-    /** The quote starting at [at] in a script, or in a style when [script] is false; [from] and [to] bound the code around it. */
     fun quoteAt(text: String, at: Int, script: Boolean, from: Int = 0, to: Int = text.length): Quote? {
         val c = text[at]
         return when {
@@ -20,7 +18,7 @@ internal object Syntax {
                 val close = text.indexOf("*/", at + 2)
                 if (close < 0 || close + 2 > to) Quote(to, Quote.Kind.OPEN_COMMENT) else Quote(close + 2, Quote.Kind.COMMENT)
             }
-            script && text.startsWith("//", at) -> Quote(text.indexOf('\n', at).let { if (it < 0 || it > to) to else it }, Quote.Kind.COMMENT)
+            script && text.startsWith("//", at) -> Quote(text.indexOfOrEnd("\n", at).coerceAtMost(to), Quote.Kind.COMMENT)
             c == '"' || c == '\'' || (script && c == '`') -> Quote(stringEnd(text, at, to), Quote.Kind.STRING)
             script && c == '/' && regexAt(text, at, from) -> Quote(regexEnd(text, at, to), Quote.Kind.STRING)
             else -> null
@@ -46,7 +44,6 @@ internal object Syntax {
         return to
     }
 
-    /** The brace that closes a substitution whose code starts at [from], or [to] when none does. */
     private fun substitutionClose(text: String, from: Int, to: Int): Int {
         var depth = 0
         var i = from
@@ -87,14 +84,21 @@ internal object Syntax {
                 '\n' -> return j
                 '[' -> inClass = true
                 ']' -> inClass = false
-                '/' -> if (!inClass) {
-                    j++
-                    while (j < to && text[j].isLetter()) j++
-                    return j
-                }
+                '/' -> if (!inClass) return text.skipWhile(j + 1, to, Char::isLetter)
             }
             j++
         }
         return to
     }
+}
+
+internal fun CharSequence.indexOfOrEnd(mark: String, from: Int, ignoreCase: Boolean = false): Int =
+    indexOf(mark, from, ignoreCase).let { if (it < 0) length else it }
+
+internal fun CharSequence.indexAfterOrEnd(mark: String, from: Int): Int = (indexOfOrEnd(mark, from) + mark.length).coerceAtMost(length)
+
+internal inline fun CharSequence.skipWhile(from: Int, to: Int = length, matches: (Char) -> Boolean): Int {
+    var at = from
+    while (at < to && matches(this[at])) at++
+    return at
 }

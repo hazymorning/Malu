@@ -9,7 +9,6 @@ import org.jetbrains.uast.USwitchExpression
 import org.jetbrains.uast.UYieldExpression
 import org.jetbrains.uast.skipParenthesizedExprDown
 
-/** The expressions whose value this one takes: itself, or each branch it chooses from. */
 internal fun UExpression.outcomes(): List<UExpression> = when (val inner = skipParenthesizedExprDown()) {
     is UIfExpression -> listOfNotNull(inner.thenExpression, inner.elseExpression).flatMap { it.outcomes() }
     is USwitchExpression -> inner.body.expressions.filterIsInstance<USwitchClauseExpressionWithBody>()

@@ -64,6 +64,28 @@ class LibraryStoreTest {
     }
 
     @Test
+    fun anUndoTakesBackItsOwnChangeAndLeavesWhatCameSince() = runTest {
+        val library = LibraryStore(File(folder.root, "library.json"), this).apply { load() }
+        val (basics, whole, parts, mine) = listOf("Basics", "Whole", "Parts", "Mine").map { library.add(BlockKind.STYLE, it, "former") }
+        val undo = library.change { now ->
+            val renewed = now.blocks.map { if (it.id == mine.id) it else it.copy(content = "renewed", part = "renewed", base = "renewed") }
+            // The change takes the place of a block with one of its own, as the parts of the Malu style do.
+            now.copy(blocks = renewed.map { if (it.id == whole.id) Block(id = "views", kind = BlockKind.STYLE, name = "Views", content = "new") else it })
+        }
+        val renewedParts = library.library.value.blocks.single { it.id == parts.id }
+        library.rename(basics.id, "Colors")
+        library.setContent(parts.id, "renewed, then mine")
+        library.setContent(mine.id, "mine")
+        library.setFavorites(listOf("light.desk"))
+        undo()
+        assertEquals(
+            listOf(basics.copy(name = "Colors"), whole, renewedParts.copy(content = "renewed, then mine"), mine.copy(content = "mine")),
+            library.library.value.blocks,
+        )
+        assertEquals(listOf("light.desk"), library.library.value.favorites)
+    }
+
+    @Test
     fun whatChangedBeforeTheLibraryWasReadIsKeptOnTopOfIt() = runTest {
         val file = File(folder.root, "library.json")
         val stored = Library(listOf(Block(id = "a", kind = BlockKind.MODULE, name = "Lights", content = "<p></p>")))

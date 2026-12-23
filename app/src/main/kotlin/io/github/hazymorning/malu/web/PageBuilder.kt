@@ -7,8 +7,8 @@ import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.ha.EntitySnapshot
 import io.github.hazymorning.malu.ha.EntityState
 import io.github.hazymorning.malu.ha.HaJson
+import io.github.hazymorning.malu.util.sha256
 import kotlinx.serialization.Serializable
-import java.security.MessageDigest
 
 data class Insets(
     val top: Int = 0,
@@ -18,7 +18,6 @@ data class Insets(
     val room: Int = 0,
     val edgeLeft: Int = 0,
     val edgeRight: Int = 0,
-    /** Whether the keyboard is up; the page then has the class keyboard on its root. */
     val keyboard: Boolean = false,
 )
 
@@ -28,9 +27,7 @@ class Page internal constructor(
     private val start: String,
     private val middle: String,
     private val end: String,
-    /** The scripts by the path each is served at. */
     internal val scripts: Map<String, Block>,
-    /** The favorites it was built with; the user may choose others on it. */
     internal val favorites: List<String>?,
     internal val snapshot: EntitySnapshot,
     internal val insets: Insets,
@@ -41,7 +38,6 @@ class Page internal constructor(
     /** Names what the page shows, the same across starts while its blocks, language and fonts stay. */
     val key: String by lazy { address(HaJson.encodeToString(PageSource.serializer(), source)) }
 
-    /** The IDs of the cards with their names, in their order. */
     internal val cards: List<Pair<String, String>> get() = source.modules.map { it.id to it.name }
 
     /** Whether all this page shows is on [shown], which so becomes it by moving, renaming or taking away cards alone. */
@@ -50,7 +46,6 @@ class Page internal constructor(
         return source.copy(modules = emptyList()) == shown.source.copy(modules = emptyList()) && source.modules.all { there[it.id] == it.content }
     }
 
-    /** The page for its [load], which its messages carry, with the app's [runtime] and [base] stylesheet. */
     internal fun html(load: Int, opening: Boolean, runtime: String, base: String): String =
         buildString(start.length + middle.length + end.length + 256) {
             append(start)
@@ -65,23 +60,21 @@ class Page internal constructor(
         }
 }
 
-/** What a page shows; the states it starts with aside. */
 @Serializable
 internal data class PageSource(
-    val styles: List<Shown>,
-    val modules: List<Shown>,
-    val scripts: List<Shown>,
+    val styles: List<PageBlock>,
+    val modules: List<PageBlock>,
+    val scripts: List<PageBlock>,
     val language: String,
     val fonts: String,
 ) {
     @Serializable
-    data class Shown(val id: String, val name: String, val content: String)
+    data class PageBlock(val id: String, val name: String, val content: String)
 }
 
-/** The first 16 hex digits of the SHA-256 of [text], which a file is served under so that its address changes with it. */
 internal fun address(text: String): String = address(text.encodeToByteArray())
 
-internal fun address(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString().take(16)
+internal fun address(bytes: ByteArray): String = bytes.sha256().take(16)
 
 object PageBuilder {
     const val HOST = "malu.localhost"
@@ -90,7 +83,6 @@ object PageBuilder {
     const val FONT_PATH = "/_malu/font/"
     const val CABIN_PATH = "/_malu/cabin.woff2"
 
-    /** The Malu style's font, which comes with the app. */
     const val CABIN = "Cabin"
 
     fun dashboard(
@@ -111,7 +103,6 @@ object PageBuilder {
         fonts = fonts,
     )
 
-    /** The dashboard with [draft] in its block's place; the preview of a card shows it alone in its view. */
     fun preview(library: Library, draft: Block, snapshot: EntitySnapshot, language: String, fonts: PageFonts = PageFonts()): Page {
         fun list(kind: BlockKind): List<Block> =
             if (draft.kind != kind) {
@@ -161,7 +152,6 @@ object PageBuilder {
             append("<script id=\"malu-boot\" type=\"application/json\">").append(boot).append("</script>\n")
         }
         val end = buildString {
-            // Nobody sees the page before its scripts ran, so the engine need not draw it before.
             for ((path, script) in served) {
                 append("<script defer blocking=\"render\" src=\"").append(path).append("\" data-script=\"").append(escape(script.name))
                     .append("\"></script>\n")
@@ -173,7 +163,7 @@ object PageBuilder {
             }
             append("</main>\n</body>\n</html>\n")
         }
-        fun shown(blocks: List<Block>) = blocks.map { PageSource.Shown(it.id, it.name, it.content) }
+        fun pageBlocks(blocks: List<Block>) = blocks.map { PageSource.PageBlock(it.id, it.name, it.content) }
         return Page(
             start = start,
             middle = middle,
@@ -182,15 +172,13 @@ object PageBuilder {
             favorites = favorites,
             snapshot = snapshot,
             insets = insets,
-            source = PageSource(shown(styles), shown(modules), shown(scripts), language, fontsCss),
+            source = PageSource(pageBlocks(styles), pageBlocks(modules), pageBlocks(scripts), language, fontsCss),
             preview = preview,
         )
     }
 
-    /** The address a page loads [font] from. */
     fun fontPath(font: FontFile): String = FONT_PATH + font.id + '.' + font.hash.take(16) + '.' + font.format
 
-    /** The user's fonts under their own names; the chosen one is the page's font and var(--malu-font). */
     private fun fontsCss(fonts: PageFonts): String = buildString {
         if (fonts.chosen == CABIN && fonts.faces.none { it.family == CABIN }) {
             append("@font-face{font-family:\"").append(CABIN).append("\";src:url(\"").append(CABIN_PATH)
@@ -245,7 +233,6 @@ object PageBuilder {
         val missing: List<String>,
         val modules: List<String>,
         val favorites: List<String>?,
-        /** The index of the card a preview is of. */
-        val focus: Int? = null,
+        val focus: Int?,
     )
 }

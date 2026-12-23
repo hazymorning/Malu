@@ -1,15 +1,11 @@
 import { after } from "node:test";
-import { readFileSync } from "node:fs";
 import { JSDOM, requestInterceptor } from "jsdom";
-import { SCRIPTS, malu } from "./malu.mjs";
+import { SCRIPTS, entity, malu } from "./malu.mjs";
+import { runtime } from "./runtime.mjs";
 
-const runtime = readFileSync(new URL("../../main/assets/web/runtime.js", import.meta.url), "utf8");
-// The scripts of a dashboard without players.
 export const style = SCRIPTS.filter((name) => name !== "script-music.js").map(malu).join("\n");
 
-export function light(state, brightness) {
-  return { entity_id: "light.kitchen", state, attributes: { brightness, friendly_name: "Kitchen" } };
-}
+export const light = (state, brightness) => entity("light.kitchen", state, { brightness, friendly_name: "Kitchen" });
 
 // What the app's WebView has and jsdom lacks: idle time, view transitions, animations, visibility, resize observers and
 // a canvas that paints a color. Like the WebView, XPath takes no fragment as its context.
@@ -65,7 +61,6 @@ function paint(color, painted) {
   return srgb ? [...srgb.slice(1).map((part) => 255 * Number(part)), 255] : null;
 }
 
-// A page with an app that notes what it is told and answers the page's hello with the states in answer, or not at all.
 export async function dashboard(
   modules,
   { states = {}, missing = [], styles = "", stub = () => {}, serve = null, opening = false, preview = false, hidden = false, painted = {}, focus, favorites, answer = {}, lang = "" } = {},
@@ -97,13 +92,16 @@ export async function dashboard(
     },
   );
   opened.push(window);
-  while (!hidden && !sent.some((message) => message.t === "ready")) await settle();
+  const told = (type) => sent.filter((message) => message.t === type);
+  while (!hidden && !told("ready").length) await settle();
   return {
     window,
     document: window.document,
     sent,
-    calls: () => sent.filter((message) => message.t === "call"),
-    problems: () => sent.filter((message) => message.t === "problem"),
+    told,
+    calls: () => told("call"),
+    problems: () => told("problem"),
+    reads: (what) => told("read").filter((message) => message.what === what),
     needed: () => sent.filter((message) => message.t === "hello" || message.t === "need").flatMap((message) => message.ids),
     push,
     $: (selector) => window.document.querySelector(selector),
@@ -116,4 +114,5 @@ export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const opened = [];
 after(() => opened.forEach((window) => window.close()));
 export const native = (page, message) => page.window.maluNative.onmessage({ data: JSON.stringify(message) });
+export const respond = (page, { id }, response) => native(page, { t: "result", id, ok: true, response });
 export const plain = (value) => JSON.parse(JSON.stringify(value));

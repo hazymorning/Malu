@@ -233,7 +233,6 @@
     skipping = null;
   }
 
-  // What the player says, a title and a second line, for each place that says it.
   const spoken = new WeakMap();
   function stage(player, now) {
     const art = player.querySelector(":scope > .art");

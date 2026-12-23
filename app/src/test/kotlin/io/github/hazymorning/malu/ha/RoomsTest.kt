@@ -21,22 +21,6 @@ class RoomsTest {
         add(buildJsonObject { put("id", "gone"); put("area_id", "cellar") })
     }
 
-    private fun entry(
-        id: String,
-        area: String? = null,
-        device: String? = null,
-        category: Int? = null,
-        hidden: Boolean = false,
-        platform: String = "demo",
-    ) = buildJsonObject {
-        put("ei", id)
-        put("pl", platform)
-        if (area != null) put("ai", area)
-        if (device != null) put("di", device)
-        if (category != null) put("ec", category)
-        if (hidden) put("hb", true)
-    }
-
     private fun entities(vararg entries: JsonObject) = buildJsonObject {
         put("entity_categories", buildJsonObject { put("0", "config"); put("1", "diagnostic") })
         put("entities", buildJsonArray { entries.forEach { add(it) } })

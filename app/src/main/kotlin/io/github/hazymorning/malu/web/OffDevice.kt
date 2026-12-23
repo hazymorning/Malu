@@ -43,7 +43,7 @@ internal object OffDeviceSocketFactory : SocketFactory() {
     }
 }
 
-/** [base] without a proxy, which could be on the device, and with sockets that never connect to the device. */
+/** Without a proxy, as that could be on the device. */
 internal fun offDeviceClient(base: OkHttpClient): OkHttpClient =
     base.newBuilder().proxy(Proxy.NO_PROXY).socketFactory(OffDeviceSocketFactory).build()
 

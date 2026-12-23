@@ -4,8 +4,8 @@ import { dashboard, light, settle, wait } from "./page.mjs";
 
 test("an element of the page's own opens the settings, and the app hears whether the page has one", async () => {
   const page = await dashboard([`<nav><a id="dots" class="malu-settings" href="#more">More</a></nav>`, `<div id="later"></div>`]);
-  const told = () => page.sent.filter((message) => message.t === "settings");
-  assert.equal(page.sent.find((message) => message.t === "ready").settings, true);
+  const told = () => page.told("settings");
+  assert.equal(page.told("ready")[0].settings, true);
 
   page.$("#dots").click();
   await settle();
@@ -24,7 +24,7 @@ test("an element of the page's own opens the settings, and the app hears whether
 
 test("a page without an element of its own for the settings says so, and the page's colors come only with its look", async () => {
   const page = await dashboard([`<p>Home</p>`]);
-  assert.deepEqual(page.sent.find((message) => message.t === "ready"), { t: "ready", away: false, settings: false, load: 1 });
+  assert.deepEqual(page.told("ready")[0], { t: "ready", away: false, settings: false, load: 1 });
 });
 
 test("an element for the settings in a module still to come counts from the start", async () => {
@@ -35,16 +35,16 @@ test("an element for the settings in a module still to come counts from the star
     },
   });
   assert.equal(page.$(".malu-settings"), null);
-  assert.equal(page.sent.find((message) => message.t === "ready").settings, true);
+  assert.equal(page.told("ready")[0].settings, true);
   idle.shift()({ didTimeout: false, timeRemaining: () => 50 });
   await settle();
   assert.ok(page.$(".malu-settings"));
-  assert.ok(!page.sent.some((message) => message.t === "settings"), "nothing changed for the app");
+  assert.deepEqual(page.told("settings"), [], "nothing changed for the app");
 });
 
 test("the app hears whenever the page gains or loses its own element for the settings", async () => {
   const page = await dashboard([`<nav><button id="gear">Gear</button><p id="clock">8:00</p></nav>`, `<div id="later"></div>`]);
-  const told = () => page.sent.filter((message) => message.t === "settings").map((message) => message.own);
+  const told = () => page.told("settings").map((message) => message.own);
   const tick = async (time) => {
     page.$("#clock").textContent = time;
     await settle();
@@ -87,7 +87,7 @@ test("the page tells the app the look it declares for the app's own screens, and
       window.matchMedia = () => scheme;
     },
   });
-  const looks = () => page.sent.filter((message) => message.t === "look");
+  const looks = () => page.told("look");
   const ready = page.sent.findIndex((message) => message.t === "ready");
   assert.equal(page.sent[ready + 1]?.t, "look", "the look comes right after the page is ready");
   assert.deepEqual(looks(), [{
@@ -126,7 +126,7 @@ test("the page tells the app the look it declares for the app's own screens, and
 });
 
 test("an ink that lets the page show through is left out, while a translucent surface shows over the page", async () => {
-  const looks = (page) => page.sent.filter((message) => message.t === "look").map((message) => message.look);
+  const looks = (page) => page.told("look").map((message) => message.look);
   const clear = await dashboard([`<p>Home</p>`], {
     styles: `:root { --malu-page: #f7f5f1; --malu-surface: rgb(255 255 255 / 0.5); --malu-raised: #fff;
       --malu-ink: transparent; --malu-ink-muted: rgb(0 0 0 / 0.5); }`,
@@ -150,7 +150,7 @@ test("a radius that the page's engine writes in exponent notation still reaches 
       };
     },
   });
-  assert.deepEqual(page.sent.filter((message) => message.t === "look").map((message) => message.look.radius), [1000000]);
+  assert.deepEqual(page.told("look").map((message) => message.look.radius), [1000000]);
 });
 
 test("a page that keeps changing its root still has its look read while it does", async () => {
@@ -165,7 +165,7 @@ test("a page that keeps changing its root still has its look read while it does"
     await wait(120);
     root.classList.add("night");
     await wait(500);
-    const pages = page.sent.filter((message) => message.t === "look").map((message) => message.look.page);
+    const pages = page.told("look").map((message) => message.look.page);
     assert.deepEqual(pages, ["#f7f5f1", "#1a1918"]);
   } finally {
     clearInterval(clock);
@@ -194,7 +194,7 @@ test("the look is read again as a module's stylesheets come or load, and as the 
       },
     },
   );
-  const looks = () => page.sent.filter((message) => message.t === "look").map((message) => message.look);
+  const looks = () => page.told("look").map((message) => message.look);
   const day = { page: "#f7f5f1", surface: "#efeae2", ink: "#1f1d1a" };
   const night = { page: "#1a1918", surface: "#252422", ink: "#e4dfd8" };
   assert.deepEqual(looks(), [null]);
@@ -220,10 +220,9 @@ test("the look is read again as a module's stylesheets come or load, and as the 
 
 test("a page that declares no look says so, which clears an earlier one", async () => {
   const page = await dashboard([`<p>Home</p>`]);
-  assert.deepEqual(page.sent.filter((message) => message.t === "look"), [{ t: "look", dark: false, look: null, load: 1 }]);
+  assert.deepEqual(page.told("look"), [{ t: "look", dark: false, look: null, load: 1 }]);
 });
 
-// Transitions of the board and of the card, which note when the page ends them.
 const transitions = (finished) => (window) => {
   window.CSSTransition = class {
     constructor(target) {
@@ -308,7 +307,7 @@ test("a page appears with the pictures in sight, and does not wait for those out
   );
   await wait(30);
   assert.ok(!appeared(page), "the page stays hidden while pictures in sight are on their way");
-  assert.ok(!page.sent.some((message) => message.t === "ready"));
+  assert.deepEqual(page.told("ready"), []);
 
   arrive(page, "#room");
   await settle();
@@ -317,10 +316,10 @@ test("a page appears with the pictures in sight, and does not wait for those out
   arrive(page, "#face", "error");
   await settle();
   assert.ok(appeared(page), "a picture that cannot be loaded holds the page no longer than one that can");
-  assert.equal(page.sent.filter((message) => message.t === "ready").length, 1);
+  assert.equal(page.told("ready").length, 1);
 
   await wait(200);
-  assert.equal(page.sent.filter((message) => message.t === "ready").length, 1, "the page appears once");
+  assert.equal(page.told("ready").length, 1, "the page appears once");
 });
 
 test("a page does not wait long for a picture that does not come", async () => {
@@ -332,11 +331,11 @@ test("a page does not wait long for a picture that does not come", async () => {
   assert.ok(!appeared(page));
   await wait(200);
   assert.ok(appeared(page));
-  assert.equal(page.sent.filter((message) => message.t === "ready").length, 1);
+  assert.equal(page.told("ready").length, 1);
 
   arrive(page, "#room");
   await settle();
-  assert.equal(page.sent.filter((message) => message.t === "ready").length, 1, "a late picture does not make it appear again");
+  assert.equal(page.told("ready").length, 1, "a late picture does not make it appear again");
 });
 
 test("a page whose pictures are there appears at once", async () => {

@@ -2,21 +2,10 @@ package io.github.hazymorning.malu.ha
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import java.time.Instant
-
-val HaJson = Json {
-    ignoreUnknownKeys = true
-    explicitNulls = false
-    encodeDefaults = true
-}
 
 private val NoAttributes = JsonObject(emptyMap())
 
@@ -31,9 +20,9 @@ data class EntityState(
     val domain: String get() = entityId.substringBefore('.')
     val friendlyName: String get() = attribute("friendly_name") ?: entityId
 
-    fun attribute(name: String): String? = (attributes[name] as? JsonPrimitive)?.contentOrNull
+    fun attribute(name: String): String? = attributes[name].asText()
 
-    /** This entity as the phone may keep it for the next start: without whereabouts and tokens, names kept. */
+    /** What the phone may keep for the next start: no whereabouts and no tokens. */
     fun forStorage(): EntityState {
         if (attributes.none { (name, value) -> hidden(name, value) }) return this
         // Beside an address, the attributes may name the place in other ways, so only describing ones stay.
@@ -45,7 +34,7 @@ data class EntityState(
         )
     }
 
-    /** This entity as the stored catalog keeps it: what it is and what it can do, values and times left out. */
+    /** What the stored catalog keeps: what the entity is and can do, never a value or a time. */
     fun forCatalog(): EntityState = copy(
         state = when {
             state == UNAVAILABLE || state == UNKNOWN -> state
@@ -61,7 +50,7 @@ data class EntityState(
 
     private fun hidden(name: String, value: JsonElement): Boolean =
         spelled(name) in WHEREABOUTS || name == TOKEN ||
-            name in PICTURES && (value as? JsonPrimitive)?.contentOrNull?.contains("token=") == true
+            name in PICTURES && value.asText()?.contains("token=") == true
 
     /** A sensor with parts of an address, such as a phone's geocoded location, gives the whole address as its state. */
     private fun givesAddress(): Boolean = attributes.keys.any { spelled(it) in ADDRESS }
@@ -84,7 +73,7 @@ private val PLACES = setOf("person", "device_tracker", "zone")
 internal const val UNAVAILABLE = "unavailable"
 internal const val UNKNOWN = "unknown"
 
-/** What the stored catalog keeps of the attributes: what completion, the examples and the AI template read of them. */
+/** What completion, the examples and the AI template read. */
 private val DESCRIBING = setOf(
     "entity_id", "friendly_name", "device_class", "unit_of_measurement", "supported_features", "supported_color_modes",
     "options", "source_list", "hvac_modes", "operation_list",
@@ -110,7 +99,7 @@ internal object CompactStates {
         val changed = timestamp(compact["lc"])
         return EntityState(
             entityId = id,
-            state = (compact["s"] as? JsonPrimitive)?.contentOrNull ?: UNKNOWN,
+            state = compact["s"].asText() ?: UNKNOWN,
             attributes = compact["a"] as? JsonObject ?: NoAttributes,
             lastChanged = changed,
             lastUpdated = timestamp(compact["lu"]) ?: changed,
@@ -122,19 +111,16 @@ internal object CompactStates {
         val plus = diff["+"] as? JsonObject
         val minus = diff["-"] as? JsonObject
         if (plus != null) {
-            (plus["s"] as? JsonPrimitive)?.contentOrNull?.let { next = next.copy(state = it) }
+            plus["s"].asText()?.let { next = next.copy(state = it) }
             val changedAt = timestamp(plus["lc"])
             if (changedAt != null) next = next.copy(lastChanged = changedAt, lastUpdated = changedAt)
             else timestamp(plus["lu"])?.let { next = next.copy(lastUpdated = it) }
             (plus["a"] as? JsonObject)?.let { next = next.copy(attributes = JsonObject(next.attributes + it)) }
         }
-        val removed = (minus?.get("a") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-        if (!removed.isNullOrEmpty()) next = next.copy(attributes = JsonObject(next.attributes - removed.toSet()))
-        return next
+        val removed = minus?.texts("a").orEmpty()
+        return if (removed.isEmpty()) next else next.copy(attributes = JsonObject(next.attributes - removed.toSet()))
     }
 
-    private fun timestamp(value: JsonElement?): String? {
-        val seconds = (value as? JsonPrimitive)?.doubleOrNull ?: return null
-        return Instant.ofEpochMilli((seconds * 1000).toLong()).toString()
-    }
+    private fun timestamp(value: JsonElement?): String? =
+        value.asNumber()?.let { seconds -> Instant.ofEpochMilli((seconds * 1000).toLong()).toString() }
 }

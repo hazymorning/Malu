@@ -26,10 +26,10 @@ object Completion {
     private val paramsContext = Regex("""data-params\s*=\s*'[^']*"$""")
     private val tagAction = Regex("""data-action\s*=\s*["']([a-z_][a-z0-9_]*\.[a-z0-9_]+)["']""")
 
-    private const val LONGEST_NAME = 64
+    private const val MAX_NAME = 64
     private val plainName = Regex("""[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*""")
 
-    private fun plain(name: String) = name.length <= LONGEST_NAME && plainName.matches(name)
+    private fun plain(name: String) = name.length <= MAX_NAME && plainName.matches(name)
 
     fun suggest(kind: BlockKind, text: String, cursor: Int, catalog: Catalog?): List<Suggestion> {
         if (catalog == null || cursor > text.length) return emptyList()
@@ -39,19 +39,16 @@ object Completion {
         while (end < text.length && isWordChar(text[end])) end++
         val token = text.substring(start, cursor)
         val before = text.substring((start - 120).coerceAtLeast(0), start)
+        fun names(all: Collection<String>) =
+            all.filter { it.startsWith(token) && plain(it) }.sorted().take(LIMIT).map { Suggestion(it, it, null, start, end) }
 
         if (actionContext.any { it.containsMatchIn(before) }) return actions(catalog, token, start, end)
         attributeContext.find(before)?.let { match ->
-            val entity = catalog.entity(match.groupValues[1]) ?: return emptyList()
-            return entity.attributes.keys.filter { it.startsWith(token) && plain(it) }.sorted().take(LIMIT)
-                .map { Suggestion(it, it, null, start, end) }
+            return names(catalog.entity(match.groupValues[1])?.attributes?.keys.orEmpty())
         }
         if (kind == BlockKind.MODULE && paramsContext.containsMatchIn(before)) {
-            val tagStart = text.lastIndexOf('<', start)
-            val action = if (tagStart >= 0) tagAction.find(text.substring(tagStart, text.indexOf('>', start).let { if (it < 0) text.length else it }))
-            else null
-            val fields = action?.groupValues?.get(1)?.let { id -> catalog.actions.firstOrNull { it.id == id }?.fields }.orEmpty()
-            return fields.filter { it.startsWith(token) && plain(it) }.take(LIMIT).map { Suggestion(it, it, null, start, end) }
+            val tag = text.lastIndexOf('<', start).takeIf { it >= 0 }?.let { text.substring(it, text.indexOfOrEnd(">", start)) }.orEmpty()
+            return names(tagAction.find(tag)?.let { catalog.action(it.groupValues[1]) }?.fields.orEmpty())
         }
         val inEntityContext = entityContext.any { it.containsMatchIn(before) }
         val parts = token.split('.')
@@ -91,8 +88,7 @@ object Completion {
     private fun actions(catalog: Catalog, token: String, start: Int, end: Int): List<Suggestion> {
         val query = token.lowercase()
         return catalog.actions.asSequence()
-            .filter { EntityIdPattern.matches(it.id) }
-            .filter { query.isEmpty() || it.id.startsWith(query) || it.id.substringAfter('.').startsWith(query) || it.id.contains(query) }
+            .filter { EntityIdPattern.matches(it.id) && query in it.id }
             .sortedBy { if (it.id.startsWith(query)) 0 else 1 }
             .take(LIMIT)
             .map { Suggestion(it.id, it.id, it.name, start, end) }
@@ -101,7 +97,6 @@ object Completion {
 
     private fun isWordChar(c: Char) = c.isLetterOrDigit() || c == '_' || c == '.'
 
-    /** Offered while there is nothing to complete. */
     fun symbols(kind: BlockKind): List<Symbol> = when (kind) {
         BlockKind.MODULE -> listOf(
             Symbol("{{ ", " }}"), Symbol("<"), Symbol(">"), Symbol("/"), Symbol("="), Symbol("\""), Symbol("'"),

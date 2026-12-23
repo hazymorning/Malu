@@ -10,7 +10,6 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 fun httpClient(trust: ServerTrust): OkHttpClient {
@@ -26,15 +25,15 @@ fun httpClient(trust: ServerTrust): OkHttpClient {
         .build()
 }
 
-suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
+/** [read] is part of the call, so that signing out never waits for a server that stalls in the middle of an answer. */
+suspend fun <T> Call.await(read: (Response) -> T): T = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
-        override fun onResponse(call: Call, response: Response) = continuation.resume(response) { _, _, _ -> response.close() }
+        override fun onResponse(call: Call, response: Response) = continuation.resumeWith(runCatching { response.use(read) })
         override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
     })
 }
 
-/** The body as text; a body longer than [limit] bytes is an error. */
 fun ResponseBody.text(limit: Long): String {
     val source = source()
     if (contentLength() > limit || source.request(limit + 1)) throw IOException("Longer than $limit bytes")
@@ -44,8 +43,8 @@ fun ResponseBody.text(limit: Long): String {
 private val EXPLICIT_PORT = Regex("^(?:[a-z]+://)?(?:\\[[^]]+]|[^/:]+):\\d+", RegexOption.IGNORE_CASE)
 
 /**
- * Turns what people type into the base URL of a server: `homeassistant.local` becomes
- * `http://homeassistant.local:8123/`, a URL with a scheme is taken as it is, minus any path.
+ * `homeassistant.local` becomes `http://homeassistant.local:8123/`; a URL with a scheme is taken as it is, minus any
+ * path.
  */
 fun normalizeServerUrl(input: String): HttpUrl? {
     val text = input.trim().trimEnd('/')

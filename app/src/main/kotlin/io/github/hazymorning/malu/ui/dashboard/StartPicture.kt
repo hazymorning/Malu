@@ -7,11 +7,20 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.core.graphics.createBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.eventFlow
+import io.github.hazymorning.malu.web.PageHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,14 +40,12 @@ class StartPicture(private val folder: File, private val build: Lazy<Long>, priv
     @Volatile private var forgotten = 0
     @Volatile private var saved: Pair<String, String>? = null
 
-    /** The picture that fits [activity] as it is now, read away from the main thread. */
     fun load(activity: Activity): CompletableFuture<Bitmap?>? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val key = keyOf(activity)
         return CompletableFuture.supplyAsync({ read(key) }, Dispatchers.IO.asExecutor()).exceptionally { null }
     }
 
-    /** Keeps the window of [activity] as the picture of [page], unless one of it at [version] is kept already. */
     fun take(activity: Activity, page: String, version: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || page != this.page) return
         val key = keyOf(activity)
@@ -145,11 +152,31 @@ internal data class PictureKey(
 
 internal fun matching(names: List<String>, key: PictureKey): String? = names.firstOrNull { it.startsWith(key.prefix) && it.endsWith(PICTURE) }
 
-/** Pictures of other pages, and anything left half written. */
 internal fun otherPages(names: List<String>, page: String): List<String> = names.filterNot { it.endsWith("_$page$PICTURE") }
 
-/** The other pictures of the night mode of [kept], and anything left half written. */
 internal fun superseded(names: List<String>, kept: String): List<String> =
     names.filter { it != kept && (!it.endsWith(PICTURE) || it.substringBefore('_') == kept.substringBefore('_')) }
 
+/**
+ * Keeps the start view as the picture for the next start once [atStart] has held a while with the page untouched, and
+ * again as the app goes while it still shows.
+ */
+@Composable
+internal fun KeepStartPicture(pictures: StartPicture, host: PageHost, page: String?, atStart: Boolean) {
+    val activity = LocalActivity.current ?: return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(host, page, atStart) {
+        if (!atStart || page == null) return@LaunchedEffect
+        fun keep() {
+            if (host.webView?.scrollY == 0) pictures.take(activity, page, host.contentVersion)
+        }
+        delay(START_SETTLE)
+        if (host.untouchedFor(START_UNTOUCHED)) keep()
+        // The swipe that leaves the app is a touch as well, so on leaving only what shows counts.
+        lifecycle.eventFlow.filter { it == Lifecycle.Event.ON_PAUSE }.collect { keep() }
+    }
+}
+
 private const val PICTURE = ".jpg"
+private const val START_SETTLE = 1_500L
+private const val START_UNTOUCHED = 1_000L

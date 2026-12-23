@@ -6,12 +6,12 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
-import io.github.hazymorning.malu.FormerName
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.CappedStream
 import io.github.hazymorning.malu.data.FontFile
 import io.github.hazymorning.malu.data.FontStore
+import io.github.hazymorning.malu.data.FormerName
 import io.github.hazymorning.malu.data.LegacyData
 import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.data.LibraryStore
@@ -66,7 +66,6 @@ sealed interface Imported {
     data object TooLarge : Imported
 }
 
-/** Import and export of single stylesheets, modules and scripts, and of whole-library backups. */
 object Transfer {
     /** Earlier releases take no backup of this one, as they lack the parts of the Malu style and what those ask of the app. */
     const val FORMAT = "malu-backup-2"
@@ -88,7 +87,6 @@ object Transfer {
     private const val MAX_DEPTH = 8
     private const val MAX_VALUES = 100_000
 
-    /** Writes a backup of [library] and [fonts], of which [font] is chosen, to [out], reading each file only as it is written. */
     @OptIn(ExperimentalSerializationApi::class)
     fun backup(out: OutputStream, library: Library, fonts: Map<FontFile, File> = emptyMap(), font: String? = null) {
         val files = fonts.entries.toList()
@@ -104,7 +102,7 @@ object Transfer {
         HaJson.encodeToStream(Backup.serializer(), Backup(blocks = library.blocks, fonts = packed, font = font.orEmpty(), favorites = library.favorites), out)
     }
 
-    /** The fonts of a backup, each decoded only as it is taken; one larger than the app keeps is left out. */
+    /** A font larger than the app keeps is left out. */
     fun unpack(fonts: List<BackupFont>): Sequence<Pair<BackupFont, ByteArray>> =
         fonts.asSequence().filter { it.data.length <= MAX_FONT_DATA }.mapNotNull { font ->
             try {
@@ -121,7 +119,6 @@ object Transfer {
         return "${base.ifEmpty { block.kind.name.lowercase() }}.${block.kind.extension}"
     }
 
-    /** The file at [uri] as a block or a backup; null when it is neither or cannot be read. */
     suspend fun read(context: Context, uri: Uri): Imported? = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         try {
@@ -248,6 +245,5 @@ internal class JsonLimits(input: InputStream, private val depth: Int, private va
     }
 }
 
-/** The file's name as the app that holds it gives it. */
 internal fun ContentResolver.displayName(uri: Uri): String? =
     query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }

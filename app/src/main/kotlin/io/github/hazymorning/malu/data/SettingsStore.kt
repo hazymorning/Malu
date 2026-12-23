@@ -15,7 +15,6 @@ data class Settings(
     val examplesCreated: Boolean = false,
     val theme: ThemeChoice = ThemeChoice.SYSTEM,
     val language: LanguageChoice = LanguageChoice.SYSTEM,
-    /** The family of one of the user's fonts that the dashboard uses, or none for the page's own. */
     val dashboardFont: String? = null,
     /** The looks the dashboard declared last, light and dark, so that the screens above it match from the start. */
     val dashboardLooks: List<DashboardLook> = emptyList(),
@@ -30,7 +29,6 @@ data class Settings(
     }
 }
 
-/** The colors and card radius a dashboard declares, in its light or [dark] design, for its window and the app's screens. */
 @Serializable
 data class DashboardLook(
     val page: Int? = null,

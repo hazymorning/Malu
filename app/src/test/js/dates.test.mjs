@@ -1,10 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { native } from "./page.mjs";
+import { entity } from "./malu.mjs";
+import { respond } from "./page.mjs";
 import { board } from "./parts.mjs";
 
-const entity = (id, state, attributes = {}) => ({ entity_id: id, state, attributes });
-// As the page writes it, in the time zone the test has set.
 const clock = (time) => new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(new Date(time));
 
 // A date begins at midnight where the phone is, west of Greenwich as well as east of it.
@@ -30,7 +29,7 @@ for (const zone of ["Europe/Berlin", "America/New_York"]) {
     assert.equal(text("alarm"), `Tomorrow, ${clock("2026-12-16T07:30")}`);
     assert.equal(text("waste"), "Waste · Tomorrow");
     assert.equal(text("party"), "Tuesday, December 15 · Party", "a whole day ends at no time worth a word");
-    const answer = (action, response) => native(page, { t: "result", id: page.calls().findLast((call) => call.action === action).id, ok: true, response });
+    const answer = (action, response) => respond(page, page.calls().findLast((call) => call.action === action), response);
     answer("weather.get_forecasts", { "weather.home": { forecast: ["2026-12-14", "2026-12-15", "2026-12-16"].map((datetime) => ({ datetime, temperature: -3.4 })) } });
     await page.tick(20);
     assert.deepEqual([...page.document.querySelectorAll(".day .label")].map((day) => day.textContent), ["Today", "Tomorrow"]);

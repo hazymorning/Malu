@@ -10,9 +10,7 @@
     <string name="updates_install">Install update</string>
     <string name="updates_at_start">Check at start</string>
 
-    <string name="update_out">Malu %1$s is out</string>
     <string name="update_install">Install</string>
-    <string name="update_try_again">Try again</string>
     <string name="update_not_downloaded">Couldn’t download Malu %1$s</string>
     <string name="update_not_installed">Android didn’t install Malu %1$s</string>
     <string name="update_not_ours">Malu %1$s wasn’t installed: it isn’t signed like this app</string>

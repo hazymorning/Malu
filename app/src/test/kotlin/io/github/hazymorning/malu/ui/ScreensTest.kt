@@ -24,12 +24,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import io.github.hazymorning.malu.AppGraph
+import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.Setup
 import io.github.hazymorning.malu.content.Cards
 import io.github.hazymorning.malu.content.MaluStyle
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.design.Spacing
+import io.github.hazymorning.malu.signedIn
 import io.github.hazymorning.malu.ui.blocks.BlocksScreen
 import io.github.hazymorning.malu.ui.cards.AddCardScreen
 import io.github.hazymorning.malu.ui.dashboard.AddBar
@@ -43,6 +45,7 @@ import io.github.hazymorning.malu.ui.settings.FontsScreen
 import io.github.hazymorning.malu.ui.settings.LicencesScreen
 import io.github.hazymorning.malu.ui.settings.SettingsScreen
 import io.github.hazymorning.malu.ui.settings.UpdatesSheet
+import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import io.github.hazymorning.malu.web.PageHost
 import org.junit.Assert.assertEquals
@@ -75,7 +78,11 @@ class ScreensTest {
             "start" to { SetupScreen(graph, Setup.Choose) },
             "welcome" to { WelcomeScreen(graph) {} },
             "a card's sheet" to {
-                ModuleSheet(card, "Lampe", listOf("Bad"), {}, true, false, nothing, nothing, nothing, {}, nothing, nothing, nothing, nothing)
+                val actions = listOf(
+                    BlockAction(R.string.block_move_up, Icons.MoveUp, run = nothing),
+                    BlockAction(R.string.block_move_down, Icons.MoveDown, enabled = false, run = nothing),
+                )
+                ModuleSheet(card, "Lampe", listOf("Bad"), {}, actions, nothing)
             },
             "updates" to { UpdatesSheet(graph, nothing) },
             "a question" to { DiscardQuestion(nothing, nothing) },
@@ -101,7 +108,6 @@ class ScreensTest {
 
     private fun SemanticsNode.below(): List<SemanticsNode> = children.flatMap { listOf(it) + it.below() }
 
-    // Where a node lies, also when that is out of sight.
     private val SemanticsNode.top get() = positionInRoot.y
     private val SemanticsNode.bottom get() = positionInRoot.y + size.height
 

@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { entity } from "./malu.mjs";
 import { dashboard, light, native, settle } from "./page.mjs";
 
-const desk = { entity_id: "light.desk", state: "off", attributes: {} };
+const desk = entity("light.desk", "off");
 const modules = [
   `<nav class="menu-bar"><a id="to-home" href="#home" data-view-link="home">Home</a>
     <a id="to-lights" href="#lights" data-view-link="lights">Lights</a><span id="in-lights" data-in="lights">Lights only</span></nav>`,
@@ -11,7 +12,6 @@ const modules = [
   `<section data-view="lights home"><p id="both">Both</p></section>`,
 ];
 
-// A page whose idle time comes only when a test gives it, and which notes what the runtime tells its scripts.
 function watched(told) {
   return (window) => {
     told.idle = [];
@@ -53,25 +53,17 @@ test("opening a view puts its modules in at once and then tells scripts the view
   const page = await dashboard(modules, { states: { "light.kitchen": light("on", 100), "light.desk": desk }, stub: watched(told) });
   const { window } = page;
   const html = page.document.documentElement;
-  let transitions = 0;
-  const transition = page.document.startViewTransition;
-  page.document.startViewTransition = (update) => {
-    transitions += 1;
-    return transition(update);
-  };
-
   window.location.hash = "#lights";
   await settle();
   assert.deepEqual(told.views, [{ view: "lights", previous: "home", level: "100" }], "the view's modules are in and bound when it is told");
   assert.deepEqual(told.batches.at(-1), ["module-m2"]);
-  assert.equal(transitions, 1, "the switch runs inside a view transition");
   assert.equal(html.dataset.view, "lights");
   assert.ok(!html.classList.contains("at-start"));
   assert.deepEqual(["#module-m1", "#module-m2", "#module-m3"].map((id) => page.$(id).hidden), [true, false, false]);
   assert.ok(!page.$("#in-lights").hidden);
   assert.equal(page.$("#to-lights").getAttribute("aria-current"), "page");
   assert.equal(page.$("#to-home").getAttribute("aria-current"), null);
-  assert.equal(page.sent.filter((message) => message.t === "view").at(-1).away, true);
+  assert.equal(page.told("view").at(-1).away, true);
 
   window.location.hash = "#nowhere";
   await settle();
@@ -80,13 +72,8 @@ test("opening a view puts its modules in at once and then tells scripts the view
   window.location.hash = "#";
   await settle();
   assert.equal(told.views.length, 2, "the view in sight is told once");
-
-  native(page, { t: "editing", on: true });
-  window.location.hash = "#lights";
-  await settle();
-  assert.equal(transitions, 2, "while the dashboard is edited, the view switches without a transition");
-  assert.equal(told.views.at(-1).view, "lights");
-  assert.deepEqual(told.idle.length, 1, "the idle insertion has nothing left to do");
+  told.idle.shift()({ didTimeout: false, timeRemaining: () => 50 });
+  assert.equal(told.batches.length, 2, "the idle insertion has nothing left to do");
 });
 
 test("a page opened at a view shows it at once, and tells no change of view", async () => {
@@ -102,7 +89,7 @@ test("a page opened at a view shows it at once, and tells no change of view", as
   assert.equal(html.dataset.view, "lights");
   assert.equal(page.$("#level").textContent, "100");
   assert.equal(page.$("#home"), null);
-  assert.equal(page.sent.find((message) => message.t === "ready").away, true);
+  assert.equal(page.told("ready")[0].away, true);
   assert.deepEqual(told.views, []);
 });
 
@@ -118,7 +105,7 @@ test("a card's preview shows the card alone, in its view as if the dashboard wen
   assert.equal(page.$("#level").textContent, "100");
   assert.ok(!page.$("#in-lights").hidden, "the other cards are in the page with the marks of the view");
   assert.deepEqual(shown(page), ["module-m2"]);
-  assert.equal(page.sent.find((message) => message.t === "ready").away, true);
+  assert.equal(page.told("ready")[0].away, true);
   assert.deepEqual(told.views, []);
 
   native(page, { t: "back" });
@@ -142,7 +129,7 @@ test("the page starts with the view of the link to #, wherever its card lies, an
   for (const cards of [[menu, start], [start, menu]]) {
     const page = await dashboard([...cards, `<section data-view="home">Home</section>`]);
     const html = page.document.documentElement;
-    const away = () => page.sent.filter((message) => message.t === "view").at(-1).away;
+    const away = () => page.told("view").at(-1).away;
     assert.equal(html.dataset.view, "home");
     assert.equal(page.window.ha.startView(), "home");
     page.window.location.hash = "#music";
@@ -189,7 +176,7 @@ test("cards that the app moves, renames or takes away do so in the page as it st
   assert.equal(page.document.documentElement.dataset.view, "lights", "its view stays while a card names it");
   page.push({ changed: { "light.kitchen": light("off", 0) } });
   assert.equal(page.window.ha.state("light.kitchen"), "off");
-  assert.deepEqual(page.sent.filter((message) => message.t === "error"), []);
+  assert.deepEqual(page.told("error"), []);
 });
 
 test("the app's back key returns to the start, unless the page takes it itself", async () => {

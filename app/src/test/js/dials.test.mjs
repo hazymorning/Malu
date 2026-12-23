@@ -1,24 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { entity } from "./malu.mjs";
 import { native } from "./page.mjs";
-import { board } from "./parts.mjs";
+import { INFO, board, calls, showInfo } from "./parts.mjs";
 
-const entity = (id, state, attributes = {}) => ({ entity_id: id, state, attributes });
-const INFO = `<a href="#home" data-view-link="home">Home</a>
-  <section class="info" data-view="info"><a href="#info" data-view-link="info" hidden></a>
-    <header class="greeting"><p class="info-where"></p><h1 class="info-name"></h1></header><div class="info-body"></div>
-  </section>`;
-const calls = (page) => page.calls().map(({ action, data, target }) => [action, data, target?.entity_id]);
-
-async function showInfo(page, ids) {
-  if (page.window.location.hash === "#info") {
-    page.window.location.hash = "#home";
-    await page.tick(40);
+// jsdom lays nothing out: each scale's ticks span 300 pixels from 51.25 on.
+function layOut(page) {
+  for (const ticks of page.document.querySelectorAll(".dimmer-ticks")) {
+    ticks.getBoundingClientRect = () => ({ left: 50, top: 0, width: 302.5, height: 40, right: 352.5, bottom: 40 });
   }
-  page.window.sessionStorage.setItem("malu.info", JSON.stringify({ from: "home", ids }));
-  page.window.location.hash = "#info";
-  await page.tick(40);
 }
+const along = (share) => 51.25 + 300 * share;
 
 const bath = (temperature, more = {}) => entity("climate.bath", "heat", {
   friendly_name: "Bath", hvac_modes: ["off", "heat"], hvac_action: "heating", target_temp_step: 0.5, min_temp: 7, max_temp: 23,
@@ -169,9 +161,7 @@ test("a heater that keeps the room between two temperatures says both, and each 
   const scale = (end) => page.$(`.info-body [data-kind="${end}"]`);
   const told = (end) => scale(end).closest(".block").querySelector(".section-head").textContent;
   assert.deepEqual([told("lowest"), told("highest")], ["Heat to20°", "Cool to24°"]);
-  for (const ticks of page.document.querySelectorAll(".dimmer-ticks")) {
-    ticks.getBoundingClientRect = () => ({ left: 50, top: 0, width: 302.5, height: 40, right: 352.5, bottom: 40 });
-  }
+  layOut(page);
   const set = async (end, value) => {
     const at = along((value - 7) / 20);
     page.finger("pointerdown", scale(end).querySelector(".dimmer-scale"), at);
@@ -199,13 +189,9 @@ const lit = (brightness, more = {}) => lamp("on", { brightness, color_mode: "col
 async function lightPage(t, state) {
   const page = await board(t, [INFO], { states: { "light.desk": state } });
   await showInfo(page, ["light.desk"]);
-  // jsdom lays nothing out: each scale's ticks span 300 pixels from 51.25 on.
-  for (const ticks of page.document.querySelectorAll(".dimmer-ticks")) {
-    ticks.getBoundingClientRect = () => ({ left: 50, top: 0, width: 302.5, height: 40, right: 352.5, bottom: 40 });
-  }
+  layOut(page);
   return page;
 }
-const along = (share) => 51.25 + 300 * share;
 
 test("a light's brightness follows a finger along its scale while it slides, and a tap sets it where it lands", async (t) => {
   const page = await lightPage(t, lit(128));

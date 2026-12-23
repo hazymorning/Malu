@@ -41,14 +41,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun BrandMark(height: Dp, modifier: Modifier = Modifier) {
+fun BrandMark(height: Dp) {
     val mark = painterResource(if (MaluTheme.palette.isDark) R.drawable.brand_mark_on_dark else R.drawable.brand_mark_on_light)
-    Image(mark, contentDescription = null, modifier = modifier.height(height).aspectRatio(mark.ratio))
+    Image(mark, contentDescription = null, modifier = Modifier.height(height).aspectRatio(mark.ratio))
 }
 
 /** The mark that closes a page: its door opens each time the mark comes fully into view and shuts once it is out of sight. */
 @Composable
-fun QuietBrandMark(height: Dp, modifier: Modifier = Modifier) {
+fun QuietBrandMark(height: Dp) {
     val house = painterResource(R.drawable.brand_mark_house)
     val door = painterResource(R.drawable.brand_mark_door)
     val doorway = painterResource(R.drawable.brand_mark_doorway)
@@ -62,7 +62,7 @@ fun QuietBrandMark(height: Dp, modifier: Modifier = Modifier) {
     val bars = WindowInsets.systemBars
     val density = LocalDensity.current
     Spacer(
-        modifier
+        Modifier
             .height(height)
             .aspectRatio(house.ratio)
             .semantics {
@@ -121,10 +121,7 @@ fun QuietBrandMark(height: Dp, modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * Sets this matrix to show the door turned by [degrees] about its hinge, into the house, as seen from straight in
- * front of the middle of the mark.
- */
+/** The door turned by [degrees] into the house, as seen from straight in front of the middle of the mark. */
 private fun Matrix.turnDoor(degrees: Float, size: Size) {
     val turn = Math.toRadians(degrees.toDouble())
     val away = sin(turn).toFloat()
@@ -149,7 +146,6 @@ private const val QUIET = 0.32f
 private val LAMP_BY_DAY = Color(0xFFF0C476)
 private val LAMP_AT_NIGHT = Color(0xFFFFE0A8)
 
-/** How strongly the lamplight fills the open doorway, and the pool it casts on the ground. */
 private const val GLOW = 0.62f
 private const val POOL = 0.4f
 

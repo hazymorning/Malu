@@ -5,11 +5,10 @@ import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.data.Catalog
 import io.github.hazymorning.malu.data.FontFile
 import io.github.hazymorning.malu.ha.EntityState
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
+import io.github.hazymorning.malu.ha.texts
+import io.github.hazymorning.malu.util.onOneLine
+import io.github.hazymorning.malu.util.shortened
 
-/** The format rules and the user's entities, as a prompt for an AI assistant that writes modules. */
 object AiTemplate {
     private const val MAX_ATTRIBUTES = 12
     private const val MAX_NAME = 80
@@ -91,9 +90,7 @@ object AiTemplate {
      * right now is none of the assistant's business.
      */
     internal fun states(entity: EntityState, words: Words): String {
-        val choices = CHOICES[entity.domain]?.let { entity.attributes[it] as? JsonArray }.orEmpty()
-            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.let { choice -> plain(choice, MAX_CHOICE) } }
-            .filter { it.isNotEmpty() }
+        val choices = CHOICES[entity.domain]?.let(entity.attributes::texts).orEmpty().map { plain(it, MAX_CHOICE) }.filter { it.isNotEmpty() }
         val unit = entity.attribute("unit_of_measurement")?.let { plain(it, MAX_UNIT) }?.takeIf { it.isNotEmpty() }
         val type = entity.attribute("device_class")
         return when {
@@ -110,11 +107,8 @@ object AiTemplate {
         }
     }
 
-    internal fun plain(text: String, most: Int): String {
-        val line = text.replace(INVISIBLE, "").replace(BREAKS, " ").replace('|', '/').replace('`', '\'')
-            .replace(BRACES, "{ ").replace(SPACES, " ").trim()
-        return if (line.length <= most) line else line.take(most - 1).trimEnd() + "…"
-    }
+    internal fun plain(text: String, most: Int): String =
+        text.onOneLine().replace('|', '/').replace('`', '\'').replace(BRACES, "{ ").shortened(most)
 
     private val SWITCHES = setOf(
         "automation", "binary_sensor", "calendar", "fan", "humidifier", "input_boolean", "light", "remote", "schedule",
@@ -152,9 +146,6 @@ object AiTemplate {
     private val NUMBERS = setOf("counter", "input_number", "number", "todo", "zone")
 
     private val IDENTIFIER = Regex("[a-z0-9_]+")
-    private val INVISIBLE = Regex("\\p{Cf}")
-    private val BREAKS = Regex("[\\p{Cc}\\p{Zl}\\p{Zp}]")
     private val BRACES = Regex("\\{(?=\\{)")
-    private val SPACES = Regex("\\s+")
     private val SLOT = Regex("\\[\\[(entities|actions|fonts)]]")
 }

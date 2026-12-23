@@ -1,10 +1,8 @@
 package io.github.hazymorning.malu.data
 
-import io.github.hazymorning.malu.ha.ConnectionStatus
-import io.github.hazymorning.malu.ha.EntityStore
 import io.github.hazymorning.malu.ha.FakeHomeAssistant
-import io.github.hazymorning.malu.ha.HaConnection
 import io.github.hazymorning.malu.ha.answer
+import io.github.hazymorning.malu.ha.connected
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,12 +10,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
-import okhttp3.OkHttpClient
 import okhttp3.WebSocket
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,16 +35,13 @@ class CatalogStoreTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val file by lazy { File(folder.root, "catalog.json") }
 
-    private suspend fun connect(): HaConnection {
-        val connection = HaConnection(lazyOf(OkHttpClient()), scope, { listOf(home.base) }, { _, _ -> "valid" }, EntityStore())
-        connection.start()
-        withTimeout(10_000) { connection.status.first { it is ConnectionStatus.Connected } }
-        return connection
+    private suspend fun connect() = home.connection(scope).apply {
+        start()
+        connected()
     }
 
     private fun fetches() = home.messages.count { it == "get_states" }
 
-    /** A save under way ends before the folder goes. */
     @After
     fun stop() {
         runBlocking { scope.coroutineContext.job.cancelAndJoin() }

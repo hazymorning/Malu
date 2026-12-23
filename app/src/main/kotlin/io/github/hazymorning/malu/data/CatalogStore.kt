@@ -5,20 +5,18 @@ import io.github.hazymorning.malu.ha.EntityState
 import io.github.hazymorning.malu.ha.HaConnection
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.ha.NotConnectedException
+import io.github.hazymorning.malu.ha.command
 import io.github.hazymorning.malu.ha.text
-import kotlinx.coroutines.CancellationException
+import io.github.hazymorning.malu.util.attempt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.File
 import kotlin.time.Duration
 
@@ -27,16 +25,14 @@ data class CatalogAction(
     val id: String,
     val name: String? = null,
     val fields: List<String> = emptyList(),
-    /** Whether the action can return data; some must be asked for it. */
+    /** The action can return data; some only run when asked for it. */
     val responds: Boolean = false,
 )
 
-/** Every entity and action of the server, for completion, examples and the AI template. */
 @Serializable
 data class Catalog(
     val entities: List<EntityState> = emptyList(),
     val actions: List<CatalogAction> = emptyList(),
-    /** When the home sent it, by the phone's clock. */
     val fetched: Long = 0,
 ) {
     val domains: Set<String> by lazy { entities.mapTo(HashSet()) { it.domain } }
@@ -45,6 +41,10 @@ data class Catalog(
 
     fun entity(id: String): EntityState? = byId[id]
     fun action(id: String): CatalogAction? = actionsById[id]
+
+    /** An empty list has not come yet, so that nothing counts as missing from it. */
+    fun lacksEntity(id: String): Boolean = entities.isNotEmpty() && id !in byId
+    fun lacksAction(id: String): Boolean = actions.isNotEmpty() && id !in actionsById
 
     fun forStorage(): Catalog = copy(entities = entities.map(EntityState::forCatalog))
 
@@ -55,27 +55,26 @@ data class Catalog(
 class CatalogStore(file: File, private val connection: HaConnection, private val scope: CoroutineScope) {
     private val json = JsonFile(file, Catalog.serializer())
     private val saves = Coalesced(scope)
-    private val state = MutableStateFlow<Catalog?>(null)
     private val loaded = Job()
     private var refreshing: Job? = null
 
-    /** Counts the clears, so that a refresh knows whether the login it fetched for is still there. */
     private var clears = 0
 
-    val catalog: StateFlow<Catalog?> = state.asStateFlow()
+    val catalog: StateFlow<Catalog?>
+        field = MutableStateFlow(null)
 
     fun load() {
-        state.compareAndSet(null, json.read()?.wellFormed())
+        catalog.compareAndSet(null, json.read()?.wellFormed())
         loaded.complete()
     }
 
     suspend fun refresh(): Catalog {
         val login = synchronized(this) { clears }
-        val states = connection.request(buildJsonObject { put("type", "get_states") }) as? JsonArray ?: JsonArray(emptyList())
-        val services = connection.request(buildJsonObject { put("type", "get_services") }) as? JsonObject ?: JsonObject(emptyMap())
-        val catalog = Catalog(
+        val states = connection.request(command("get_states")) as? JsonArray ?: JsonArray(emptyList())
+        val services = connection.request(command("get_services")) as? JsonObject
+        val fresh = Catalog(
             entities = HaJson.decodeFromJsonElement(ListSerializer(EntityState.serializer()), states).sortedBy { it.entityId },
-            actions = services.flatMap { (domain, list) ->
+            actions = services.orEmpty().flatMap { (domain, list) ->
                 (list as? JsonObject).orEmpty().map { (service, description) ->
                     val details = description as? JsonObject
                     CatalogAction(
@@ -91,27 +90,21 @@ class CatalogStore(file: File, private val connection: HaConnection, private val
         synchronized(this) {
             // A catalog that arrives after the store was cleared belongs to a login that is gone.
             if (clears != login) throw NotConnectedException()
-            state.value = catalog
+            catalog.value = fresh
         }
-        saves.launch { json.writeLatest { state.value } }
-        return catalog
+        saves.launch { json.writeLatest { catalog.value } }
+        return fresh
     }
 
-    /** Refreshes in the background unless the home sent the catalog less than [age] ago. */
     @Synchronized
     fun refreshIfOlderThan(age: Duration) {
         if (refreshing?.isActive == true) return
         refreshing = scope.launch {
             loaded.join()
             // After the clock was set back, the catalog seems to come from the future.
-            if (System.currentTimeMillis() - (state.value?.fetched ?: 0) in 0..age.inWholeMilliseconds) return@launch
-            try {
-                refresh()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The catalog stays as it was until the next connection.
-            }
+            if (System.currentTimeMillis() - (catalog.value?.fetched ?: 0) in 0..age.inWholeMilliseconds) return@launch
+            // After a failure the catalog stays as it was until the next connection.
+            attempt { refresh() }
         }
     }
 
@@ -119,7 +112,7 @@ class CatalogStore(file: File, private val connection: HaConnection, private val
     fun clear() {
         clears++
         refreshing?.cancel()
-        state.value = null
+        catalog.value = null
         json.delete()
     }
 }

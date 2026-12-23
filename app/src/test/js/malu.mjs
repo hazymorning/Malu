@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 
 const main = (path) => readFileSync(new URL(`../../main/${path}`, import.meta.url), "utf8");
 
-// A part of the Malu style as the app ships it, and the names of its scripts in the order the app puts them into the page.
 export const malu = (name) => main(`resources/malu/${name}`);
-export const SCRIPTS = [...main("kotlin/io/github/hazymorning/malu/content/MaluStyle.kt").matchAll(/"(script-\w+\.js)"/g)].map(([, name]) => name);
+const named = (kind) => [...main("kotlin/io/github/hazymorning/malu/content/MaluStyle.kt").matchAll(new RegExp(`\\("(${kind}-\\w+)"`, "g"))].map(([, name]) => name);
+export const SCRIPTS = named("script").map((name) => `${name}.js`);
+export const styles = named("style").map((name) => malu(`${name}.css`)).join("\n");
+
+export const entity = (id, state, attributes = {}) => ({ entity_id: id, state, attributes });

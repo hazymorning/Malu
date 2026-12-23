@@ -29,16 +29,47 @@ data class Block(
     val base: String? = null,
 )
 
-/** Everything the user built; the order within each kind is the order on the dashboard. */
+/** The order within each kind is the order on the dashboard. */
 @Serializable
 data class Library(
     val blocks: List<Block> = emptyList(),
-    /** The devices chosen as favorites on the dashboard, in their order; null until the user has chosen. */
+    /** Null until the user has chosen. */
     val favorites: List<String>? = null,
 ) {
     fun of(kind: BlockKind): List<Block> = blocks.filter { it.kind == kind }
     fun enabled(kind: BlockKind): List<Block> = blocks.filter { it.kind == kind && it.enabled }
     operator fun get(id: String): Block? = blocks.firstOrNull { it.id == id }
+
+    fun with(block: Block, after: String?): Library {
+        val at = blocks.indexOfFirst { it.id == after }
+        return copy(blocks = if (at < 0) blocks + block else blocks.take(at + 1) + block + blocks.drop(at + 1))
+    }
+
+    fun ordered(kind: BlockKind, ids: List<String>): Library {
+        val named = ids.distinct().mapNotNull { id -> this[id]?.takeIf { it.kind == kind } }
+        val places = named.mapTo(HashSet()) { it.id }
+        val next = named.iterator()
+        return copy(blocks = blocks.map { if (it.id in places) next.next() else it })
+    }
+
+    /** With [block] back at its former place, unless it is there already. */
+    fun restored(block: Block, index: Int): Library =
+        if (this[block.id] != null) this else copy(blocks = blocks.toMutableList().apply { add(index.coerceAtMost(size), block) })
+
+    /**
+     * Without what a change from [before] to [after] did: a block that still reads as the change left it reads as before,
+     * one that came with the change goes, and one that went with it comes back. Whatever changed since stays.
+     */
+    fun undone(before: Library, after: Library): Library {
+        val left = blocks.mapNotNull { block ->
+            val former = before[block.id]
+            val given = after[block.id]
+            if (given == null || given == former || given.content != block.content) block
+            else former?.let { block.copy(content = it.content, part = it.part, base = it.base) }
+        }
+        return before.blocks.withIndex().filter { after[it.value.id] == null }
+            .fold(copy(blocks = left)) { library, (index, block) -> library.restored(block, index) }
+    }
 }
 
 private val SAFE_ID = Regex("[A-Za-z0-9_-]{1,64}")

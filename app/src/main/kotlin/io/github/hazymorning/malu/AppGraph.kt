@@ -24,7 +24,6 @@ import io.github.hazymorning.malu.data.ServerStore
 import io.github.hazymorning.malu.data.SettingsStore
 import io.github.hazymorning.malu.data.StateCache
 import io.github.hazymorning.malu.data.TokenStore
-import io.github.hazymorning.malu.ha.AddressPolicy
 import io.github.hazymorning.malu.ha.ConnectionStatus
 import io.github.hazymorning.malu.ha.EntityStore
 import io.github.hazymorning.malu.ha.HaConnection
@@ -37,7 +36,9 @@ import io.github.hazymorning.malu.ha.httpClient
 import io.github.hazymorning.malu.ha.normalizeServerUrl
 import io.github.hazymorning.malu.ui.dashboard.StartPicture
 import io.github.hazymorning.malu.ui.theme.Appearance
+import io.github.hazymorning.malu.util.attempt
 import io.github.hazymorning.malu.web.Following
+import io.github.hazymorning.malu.web.pageClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,7 +47,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -55,15 +55,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonObject
-import okhttp3.Cache
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Interceptor
 import okhttp3.OkHttpClient
-import okhttp3.Response
 import java.io.File
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.days
 
 class AppGraph(private val app: Application) {
@@ -72,28 +66,24 @@ class AppGraph(private val app: Application) {
     private val shared = File(app.filesDir, LegacyData.OWN)
     private val local = File(app.noBackupFilesDir, LegacyData.OWN)
 
-    /** The certificates the user trusted for the server, beside those every authority vouches for. */
+    val servers = ServerStore(File(local, ServerStore.FILE), io)
     val trust = ServerTrust { servers.server.value?.certificates.orEmpty() }
     val http: OkHttpClient by lazy { httpClient(trust) }
-    val proxyHttp: OkHttpClient by lazy {
-        http.newBuilder()
-            .pingInterval(0, TimeUnit.MILLISECONDS)
-            .cache(Cache(File(app.cacheDir, "${LegacyData.OWN}-http"), PROXY_CACHE_SIZE))
-            .addNetworkInterceptor(::keepOutOfCache)
-            .build()
+    val pageHttp: OkHttpClient by lazy {
+        pageClient(http, File(app.cacheDir, "${LegacyData.OWN}-http")) { servers.server.value?.addresses.orEmpty() }
     }
     val entities = EntityStore()
-    val servers = ServerStore(File(local, ServerStore.FILE), io)
     private val tokens = TokenStore(File(local, TokenStore.FILE))
     val settings = SettingsStore(File(local, "settings.json"), io)
     val drafts = DraftStore(File(local, "drafts.json"), io)
     val library = LibraryStore(File(shared, "library.json"), io)
     val fonts = FontStore(File(shared, "fonts"))
     private val stateCache = StateCache(File(local, "states.json"), entities)
-    private val login = Login(lazy { http }, tokens, servers) { routing }
+    val addresses = ServerAddresses(servers)
+    private val login = Login(lazy { http }, tokens, servers, addresses)
     val auth get() = login.auth
-    val connection: HaConnection = HaConnection(login.client, scope, { routing.candidates() }, login, entities)
-    val routing: HomeRouting = HomeRouting(servers, connection)
+    val connection = HaConnection(login.client, scope, { addresses.candidates() }, login, entities)
+    val routing = HomeRouting(servers, addresses, connection)
     val catalog = CatalogStore(File(local, "catalog.json"), connection, io)
     val following = Following(connection::follow, scope)
     val onboarding =
@@ -115,12 +105,11 @@ class AppGraph(private val app: Application) {
         apkInstaller::install,
     )
 
-    private val signedInState = MutableStateFlow(false)
-    val signedIn: StateFlow<Boolean> = signedInState.asStateFlow()
+    val signedIn: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
-    private val readyState = MutableStateFlow(false)
-    /** The library, the fonts, the last states and the drafts are loaded, which is all the dashboard and the editor need. */
-    val ready: StateFlow<Boolean> = readyState.asStateFlow()
+    val ready: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
     private var stopping: Job? = null
     private var leftAt = 0L
@@ -128,7 +117,7 @@ class AppGraph(private val app: Application) {
     fun load() {
         servers.load()
         settings.load()
-        signedInState.value = servers.server.value != null && tokens.exists()
+        signedIn.value = servers.server.value != null && tokens.exists()
         scope.launch(Dispatchers.IO) {
             launch { catalog.load() }
             val blocks = launch {
@@ -138,33 +127,26 @@ class AppGraph(private val app: Application) {
             joinAll(blocks, launch { fonts.load() }, launch { stateCache.load() }, launch { drafts.load() })
             following.resume(entities.snapshot.value.let { it.entities.keys + it.missing })
             if (signedIn.value) onboarding.ask()
-            readyState.value = true
+            ready.value = true
             Transfer.forgetShared(app.cacheDir)
         }
         scope.launch { connection.status.collect(::onStatus) }
         routing.watch(app)
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycle)
         if (signedIn.value) {
-            // The Keystore opens the login while the socket opens, so that the connection need not wait for it.
-            scope.launch(Dispatchers.IO) {
-                try {
-                    tokens.load()
-                } catch (e: Exception) {
-                    // The connection reads the login again and meets the failure there.
-                }
-            }
+            // Opening the login takes a while, so it starts beside the socket; a failure comes up again there.
+            scope.launch(Dispatchers.IO) { attempt { tokens.load() } }
             connection.start()
             stopLater()
         }
     }
 
-    /** The settings a scene made in Home Assistant's editor keeps, read for a page with the login it never sees. */
     suspend fun sceneSettings(configId: String): JsonObject? {
         // The login goes only where the connection already logged in.
         val live = withTimeoutOrNull(READ_WAIT) { connection.status.first { it is ConnectionStatus.Connected } }
         val base = (live as? ConnectionStatus.Connected)?.baseUrl ?: throw NotConnectedException()
         val token = login.accessToken(base, refresh = false)
-        if (!base.isHttps && base !in routing.candidates()) throw NotConnectedException()
+        if (!base.isHttps && base !in addresses.candidates()) throw NotConnectedException()
         return HomeReads.scene(login.client.value, base, token, configId)
     }
 
@@ -172,42 +154,30 @@ class AppGraph(private val app: Application) {
         val received = auth.exchange(base, code)
         // Once stored it counts, also when the user leaves the screen meanwhile.
         withContext(NonCancellable) {
-            val trusted = trust.accepted()
-            val network = if (base.isHttps) null else routing.network.value?.takeIf { it.homeBySignIn }?.id
-            var switched = false
-            withContext(Dispatchers.IO) {
-                tokens.save(received)
-                servers.update { current ->
-                    val same = current != null &&
-                        (current.url == base.toString() || AddressPolicy.sameServer(current.addresses, base))
-                    switched = current != null && !same
-                    val server = if (current != null && same) {
-                        val upgraded = current.url.toHttpUrlOrNull()?.let { AddressPolicy.isUpgrade(it, base) } == true
-                        current.copy(url = if (upgraded) base.toString() else current.url, lastUrl = base.toString())
-                    } else {
-                        Server(url = base.toString(), lastUrl = base.toString())
-                    }
-                    (if (network != null) server.withHomeNetwork(network) else server).trusting(trusted)
-                }
+            withContext(Dispatchers.IO) { tokens.save(received) }
+            val former = servers.server.value
+            val network = if (base.isHttps) null else addresses.network.value?.takeIf { it.homeBySignIn }?.id
+            servers.update { current ->
+                val server = current?.signedInAt(base) ?: Server(url = base.toString(), lastUrl = base.toString())
+                (if (network != null) server.withHomeNetwork(network) else server).trusting(trust.accepted())
             }
-            if (switched) leaveHome()
+            if (former != null && former.signedInAt(base) == null) leaveHome()
             trust.forgetAccepted()
-            routing.reset()
+            addresses.reset()
             connection.stop()
-            signedInState.value = true
+            signedIn.value = true
             connection.start()
             onboarding.ask()
         }
     }
 
-    /** Keeps the certificate the server shows now in place of the one trusted before at its address, and connects. */
     fun trustNewCertificate(changed: ConnectionStatus.CertificateChanged) {
         val trusted = TrustedCertificate(changed.host, changed.port, ServerTrust.sha256(changed.certificate))
         servers.update { it?.trusting(listOf(trusted)) }
         connection.retry()
     }
 
-    /** Logs out and forgets the server; the stylesheets, modules and scripts stay. Once begun, it is done to its end. */
+    /** The stylesheets, modules and scripts stay. */
     suspend fun signOut() = withContext(NonCancellable) {
         val base = routing.baseUrl()
         leaveHome()
@@ -219,42 +189,29 @@ class AppGraph(private val app: Application) {
             runCatching { CookieManager.getInstance().removeAllCookies(null) }
         }
         trust.forgetAccepted()
-        routing.reset()
+        addresses.reset()
         onboarding.reset()
-        signedInState.value = false
+        signedIn.value = false
     }
 
     /** Drops all the app holds of the home it leaves, so that none of it goes to the next one. */
     private suspend fun leaveHome() {
-        connection.stop()
+        connection.stopAndWait()
         entities.clear()
         withContext(Dispatchers.IO) {
             stateCache.clear()
             startPicture.forget()
             catalog.clear()
-            try {
-                proxyHttp.cache?.evictAll()
-            } catch (e: IOException) {
-                // Leaving goes on: a file the system does not let go of now goes when the cache is full.
-            }
+            // Leaving goes on: a file the system does not let go of now goes when the cache is full.
+            runCatching { pageHttp.cache?.evictAll() }
         }
         withContext(Dispatchers.Main) {
-            try {
+            // Without a working WebView, no page kept anything.
+            runCatching {
                 WebStorage.getInstance().deleteAllData()
                 WebView(app).apply { clearCache(true) }.destroy()
-            } catch (e: Exception) {
-                // Without a working WebView, no page kept anything.
             }
         }
-    }
-
-    /** Of what a page fetches from the home only files that stay the same go to the disk. */
-    private fun keepOutOfCache(chain: Interceptor.Chain): Response {
-        val url = chain.request().url
-        val response = chain.proceed(chain.request())
-        val home = servers.server.value?.addresses.orEmpty().any { it.host == url.host && it.port == url.port }
-        val kept = !home || STATIC_PATHS.any(url.encodedPath::startsWith)
-        return if (kept) response else response.newBuilder().header("Cache-Control", "no-store").build()
     }
 
     private fun texts() = Appearance.localized(app, settings.settings.value)
@@ -272,7 +229,7 @@ class AppGraph(private val app: Application) {
         routing.checkPlain()
         if (status !is ConnectionStatus.Connected) return
         servers.update { it?.copy(lastUrl = status.baseUrl.toString()) }
-        val trusted = routing.trusts(status.baseUrl)
+        val trusted = addresses.trusts(status.baseUrl)
         scope.launch { refreshServerInfo(trusted) }
         scope.launch {
             withTimeoutOrNull(CONNECT_WAIT) { entities.snapshot.first { it.live } }
@@ -319,7 +276,6 @@ class AppGraph(private val app: Application) {
         }
     }
 
-    /** Stops the connection after a grace period, on the main thread where it also starts. */
     private fun stopLater() {
         leftAt = SystemClock.elapsedRealtime()
         stopping?.cancel()
@@ -330,9 +286,6 @@ class AppGraph(private val app: Application) {
     }
 
     private companion object {
-        const val PROXY_CACHE_SIZE = 32L * 1024 * 1024
-        /** Home Assistant's frontend, icons and fonts, the cards HACS installs, and photos such as those of rooms and people. */
-        val STATIC_PATHS = listOf("/frontend_latest/", "/frontend_es5/", "/static/", "/hacsfiles/", "/api/image/serve/")
         const val CONNECT_WAIT = 20_000L
         const val READ_WAIT = 5_000L
         /** The start itself needs no catalog, and a screen that shows it asks for a newer one. */

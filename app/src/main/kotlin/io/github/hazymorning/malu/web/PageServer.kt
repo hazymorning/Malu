@@ -6,12 +6,15 @@ import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import io.github.hazymorning.malu.AppGraph
+import okhttp3.Cache
 import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
-/** A page as the WebView loaded it, with the number that its messages carry. */
 internal class Loaded(val page: Page, val number: Int)
 
 /**
@@ -20,15 +23,14 @@ internal class Loaded(val page: Page, val number: Int)
  * is refused.
  */
 internal class PageServer(private val context: Context, private val graph: AppGraph, private val opening: () -> Boolean) {
-    /** The page that the next load shows. */
     @Volatile var page: Page? = null
 
     @Volatile var loaded: Loaded? = null
         private set
 
     private var loads = 0
-    private val forwardHttp by lazy { graph.proxyHttp.newBuilder().followRedirects(false).followSslRedirects(false).build() }
-    private val pictures = PictureProxy(lazy { offDeviceClient(graph.proxyHttp) }) { graph.entities.snapshot.value.addresses }
+    private val forwardHttp by lazy { graph.pageHttp.newBuilder().followRedirects(false).followSslRedirects(false).build() }
+    private val pictures = PictureProxy(lazy { offDeviceClient(graph.pageHttp) }) { graph.entities.snapshot.value.addresses }
 
     fun respond(request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
@@ -38,7 +40,6 @@ internal class PageServer(private val context: Context, private val graph: AppGr
         if (!url.isPage()) return null
         if (!reads) return status(405, "Method Not Allowed")
         val path = url.path.orEmpty()
-        val encodedPath = url.encodedPath.orEmpty()
         val files = appFiles(context.assets)
         val current = loaded?.page
         return when {
@@ -53,7 +54,7 @@ internal class PageServer(private val context: Context, private val graph: AppGr
             // The preview's code may only have been pasted to look at: the app asks no server but the home for it.
             path == IMAGE_PATH -> if (current?.preview == false) picture(url.getQueryParameter("url")) else status(403, "Forbidden")
             path.startsWith("/_malu/") -> status(404, "Not Found")
-            forwarded(encodedPath) -> forward(request, encodedPath)
+            forwarded(url.encodedPath.orEmpty()) -> forward(request)
             else -> status(403, "Forbidden")
         }
     }
@@ -74,9 +75,9 @@ internal class PageServer(private val context: Context, private val graph: AppGr
         }
     }
 
-    private fun forward(request: WebResourceRequest, path: String): WebResourceResponse {
+    private fun forward(request: WebResourceRequest): WebResourceResponse {
         val base = graph.routing.baseUrl() ?: return status(404, "Not Found")
-        val target = base.newBuilder().encodedPath(path).encodedQuery(request.url.encodedQuery).build()
+        val target = base.withPathOf(request.url)
         val builder = Request.Builder().url(target)
         for (name in FORWARDED_REQUEST_HEADERS) {
             // A script may ask with any text, and OkHttp throws at one that no server takes.
@@ -86,7 +87,7 @@ internal class PageServer(private val context: Context, private val graph: AppGr
         return try {
             var response = forwardHttp.newCall(builder.build()).execute()
             var hops = 0
-            while (hops++ < MOST_REDIRECTS) {
+            while (hops++ < MAX_REDIRECTS) {
                 // Another server's answer would land in the page's origin.
                 val next = response.takeIf { it.isRedirect }?.header("Location")?.let(response.request.url::resolve)
                     ?.takeIf { it.sameOrigin(target) && forwarded(it.encodedPath) } ?: break
@@ -117,22 +118,21 @@ internal class PageServer(private val context: Context, private val graph: AppGr
         is PictureProxy.Answer.Refused -> status(answer.code, answer.reason)
     }
 
-    /** One of the app's files that every page loads, served under the address of its content. */
-    private class AppFile(assets: AssetManager, name: String, extension: String, private val type: String) {
-        private val content = assets.open("web/$name.$extension").use { it.readBytes() }
+    private class AppFile(name: String, extension: String, private val type: String, text: String) {
+        private val content = text.encodeToByteArray()
         val path = "/_malu/$name.${address(content)}.$extension"
 
         fun response() = bytes(type, content, LONG_CACHE)
     }
 
     private class AppFiles(assets: AssetManager) {
-        val runtime = AppFile(assets, "runtime", "js", "text/javascript")
-        val base = AppFile(assets, "base", "css", "text/css")
+        val runtime = AppFile("runtime", "js", "text/javascript", runtime(assets))
+        val base = AppFile("base", "css", "text/css", assets.text("web/base.css"))
     }
 
     private companion object {
         const val IMAGE_PATH = "/_malu/image"
-        const val MOST_REDIRECTS = 3
+        const val MAX_REDIRECTS = 3
         val NO_STORE = mapOf("Cache-Control" to "no-store")
         val LONG_CACHE = mapOf("Cache-Control" to "max-age=31536000, immutable")
         // Keeps the preview's code on the app's origin; Chromium leaves WebRTC outside any policy.
@@ -156,7 +156,6 @@ internal class PageServer(private val context: Context, private val graph: AppGr
 
         var cachedFiles: AppFiles? = null
 
-        /** The app's files change only with the app, so a process reads them once. */
         @Synchronized
         fun appFiles(assets: AssetManager): AppFiles = cachedFiles ?: AppFiles(assets).also { cachedFiles = it }
 
@@ -168,6 +167,12 @@ internal class PageServer(private val context: Context, private val graph: AppGr
     }
 }
 
+/** The page's runtime: its files, in the order of their names, share one scope that no script of the page can reach. */
+private fun runtime(assets: AssetManager): String = assets.list("web/runtime").orEmpty().sorted()
+    .joinToString("", prefix = "\"use strict\";\n(() => {\n", postfix = "})();\n") { assets.text("web/runtime/$it") }
+
+private fun AssetManager.text(path: String): String = open(path).bufferedReader().use { it.readText() }
+
 private val FORWARDED = listOf(
     "/local/", "/api/image_proxy/", "/api/camera_proxy/", "/api/media_player_proxy/", "/api/image/serve/", "/media/",
     "/static/", "/hacsfiles/",
@@ -175,6 +180,25 @@ private val FORWARDED = listOf(
 
 /** Whether a [path] is forwarded to Home Assistant: pictures and static files only, as others, such as webhooks, may act. */
 internal fun forwarded(path: String): Boolean = FORWARDED.any(path::startsWith)
+
+/** The client for what pages fetch, which keeps of the [home]'s answers only files that stay the same in [cache]. */
+internal fun pageClient(base: OkHttpClient, cache: File, home: () -> List<HttpUrl>): OkHttpClient = base.newBuilder()
+    .pingInterval(0, TimeUnit.MILLISECONDS)
+    .cache(Cache(cache, PAGE_CACHE_SIZE))
+    .addNetworkInterceptor { chain ->
+        val url = chain.request().url
+        val response = chain.proceed(chain.request())
+        val kept = home().none { it.host == url.host && it.port == url.port } || STATIC_PATHS.any(url.encodedPath::startsWith)
+        if (kept) response else response.newBuilder().header("Cache-Control", "no-store").build()
+    }
+    .build()
+
+private const val PAGE_CACHE_SIZE = 32L * 1024 * 1024
+
+/** Home Assistant's frontend, icons and fonts, the cards HACS installs, and photos such as those of rooms and people. */
+private val STATIC_PATHS = listOf("/frontend_latest/", "/frontend_es5/", "/static/", "/hacsfiles/", "/api/image/serve/")
+
+internal fun HttpUrl.withPathOf(url: Uri): HttpUrl = newBuilder().encodedPath(url.encodedPath.orEmpty()).encodedQuery(url.encodedQuery).build()
 
 private fun HttpUrl.sameOrigin(other: HttpUrl) = scheme == other.scheme && host == other.host && port == other.port
 

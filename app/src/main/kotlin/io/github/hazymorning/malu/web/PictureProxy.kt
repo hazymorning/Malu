@@ -28,11 +28,11 @@ internal class PictureProxy(client: Lazy<OkHttpClient>, private val named: () ->
         return try {
             val response = http.newCall(Request.Builder().url(target).header("Accept", "image/*").build()).execute()
             val type = response.body.contentType()
-            if (!response.isSuccessful || type?.type != "image" || response.body.contentLength() > MOST_BYTES) {
+            if (!response.isSuccessful || type?.type != "image" || response.body.contentLength() > MAX_BYTES) {
                 response.close()
                 return Answer.Refused(if (response.isSuccessful) 415 else 502, "Not A Picture")
             }
-            Answer.Picture("${type.type}/${type.subtype}", CappedStream(response.body.byteStream(), MOST_BYTES))
+            Answer.Picture("${type.type}/${type.subtype}", CappedStream(response.body.byteStream(), MAX_BYTES))
         } catch (e: IOException) {
             Answer.Refused(502, "Bad Gateway")
         }
@@ -46,6 +46,6 @@ internal class PictureProxy(client: Lazy<OkHttpClient>, private val named: () ->
     }
 
     private companion object {
-        const val MOST_BYTES = 20L * 1024 * 1024
+        const val MAX_BYTES = 20L * 1024 * 1024
     }
 }

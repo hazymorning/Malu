@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 class JsonFile<T>(file: File, private val serializer: KSerializer<T>) {
     private val atomic = AtomicFile(file)
 
-    /** The stored value; null when there is none or it cannot be read. */
     @Synchronized
     fun read(): T? = try {
         HaJson.decodeFromString(serializer, atomic.readFully().decodeToString())
@@ -29,7 +28,6 @@ class JsonFile<T>(file: File, private val serializer: KSerializer<T>) {
         false
     }
 
-    /** Writes what [latest] gives, or deletes the file for null; asked under the lock, so the last writer wins. */
     @Synchronized
     fun writeLatest(latest: () -> T?) {
         val value = latest()
@@ -42,7 +40,6 @@ class JsonFile<T>(file: File, private val serializer: KSerializer<T>) {
     fun delete() = atomic.delete()
 }
 
-/** Writes the file whole: whatever ends the process meanwhile leaves the content before or this one. */
 internal fun AtomicFile.write(bytes: ByteArray) {
     val stream = startWrite()
     try {
@@ -54,7 +51,6 @@ internal fun AtomicFile.write(bytes: ByteArray) {
     }
 }
 
-/** Runs a job in [scope] after a delay; calls that come before it starts share that run. */
 internal class Coalesced(private val scope: CoroutineScope) {
     private val waiting = AtomicBoolean(false)
 

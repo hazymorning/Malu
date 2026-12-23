@@ -10,7 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.view.children
 import io.github.hazymorning.malu.data.BlockKind
-import io.github.hazymorning.malu.ui.signedIn
+import io.github.hazymorning.malu.signedIn
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -21,7 +21,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.system.measureNanoTime
 
-/** The whole screen of the editor: its field, checks, suggestions, draft and preview. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h911dp-420dpi", application = Application::class)
@@ -31,7 +30,6 @@ class EditorScreenTest {
     @Test
     fun aKeyIsTakenAsFastInALongBlockAsInAShortOne() {
         val graph = signedIn(rule.activity.application)
-        rule.waitUntil(WAIT) { graph.ready.value }
         val line = "const lamp = ha.state('light.desk'); // here\n"
         val short = graph.library.add(BlockKind.SCRIPT, "Short", line.repeat(20)).id
         val long = graph.library.add(BlockKind.SCRIPT, "Long", line.repeat(4_000)).id
@@ -61,8 +59,4 @@ class EditorScreenTest {
 
     private fun View.field(): CodeField? =
         this as? CodeField ?: (this as? ViewGroup)?.children?.firstNotNullOfOrNull { it.field() }
-
-    private companion object {
-        const val WAIT = 20_000L
-    }
 }

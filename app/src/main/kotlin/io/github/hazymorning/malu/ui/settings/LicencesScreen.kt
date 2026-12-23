@@ -4,9 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,17 +17,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import io.github.hazymorning.malu.R
-import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ui.BandRow
 import io.github.hazymorning.malu.ui.GroupedPage
 import io.github.hazymorning.malu.ui.MaluSheet
 import io.github.hazymorning.malu.ui.SettingsGroup
 import io.github.hazymorning.malu.ui.SheetTitle
-import io.github.hazymorning.malu.ui.openLink
 import io.github.hazymorning.malu.ui.rememberToaster
+import io.github.hazymorning.malu.ui.theme.Cabin
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
+import io.github.hazymorning.malu.web.openLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -59,18 +56,15 @@ fun LicencesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val toaster = rememberToaster()
     var reading by rememberSaveable { mutableStateOf<ThirdParty?>(null) }
-    val noApp = stringResource(R.string.problem_link, SOURCE_URL)
-    GroupedPage(stringResource(R.string.licences), onBack, toaster = toaster) {
+    GroupedPage(stringResource(R.string.licences), onBack, toaster) {
         SettingsGroup(label = stringResource(R.string.app_name)) {
             band { BandRow(title = stringResource(R.string.licences_gpl), state = stringResource(R.string.licences_gpl_detail)) }
             band {
                 BandRow(
                     title = stringResource(R.string.licences_source),
                     state = SOURCE_URL.removePrefix("https://"),
-                    onClick = { if (!context.openLink(SOURCE_URL.toUri())) toaster.say(noApp) },
-                    trailing = {
-                        Icon(Icons.OpenInNew, contentDescription = null, tint = MaluTheme.palette.inkMuted, modifier = Modifier.size(Sizes.glyph))
-                    },
+                    onClick = { if (!context.openLink(SOURCE_URL.toUri())) toaster.say(R.string.problem_link, SOURCE_URL) },
+                    trailing = Icons.OpenInNew,
                 )
             }
         }
@@ -88,7 +82,6 @@ fun LicencesScreen(onBack: () -> Unit) {
     reading?.let { part -> LicenceSheet(part, onDismiss = { reading = null }) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LicenceSheet(part: ThirdParty, onDismiss: () -> Unit) {
     val palette = MaluTheme.palette

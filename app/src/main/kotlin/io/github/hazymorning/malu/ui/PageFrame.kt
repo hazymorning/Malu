@@ -21,7 +21,6 @@ import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.web.PageHost
 
-/** The host of a screen's page, for as long as the caller stays. */
 @Composable
 fun rememberPageHost(graph: AppGraph, listener: PageHost.Listener): PageHost {
     val context = LocalContext.current
@@ -30,10 +29,7 @@ fun rememberPageHost(graph: AppGraph, listener: PageHost.Listener): PageHost {
     return host
 }
 
-/**
- * Shows the page of [host]; [update] reaches the frame around it. The first WebView of a process takes a while to build, so
- * the window draws once before it does.
- */
+/** The first WebView of a process takes a while to build, so the window draws once before it does. */
 @Composable
 fun PageFrame(host: PageHost, modifier: Modifier = Modifier, update: (View) -> Unit = {}) {
     var drawn by remember { mutableStateOf(host.webView != null) }
@@ -42,7 +38,6 @@ fun PageFrame(host: PageHost, modifier: Modifier = Modifier, update: (View) -> U
     key(losses) { AndroidView(factory = { FrameLayout(it).also(host::fill) }, modifier = modifier, update = update) }
 }
 
-/** Says why the page of [host] does not show, and what helps; [onUpdate] leads to a newer WebView. */
 @Composable
 fun PageTrouble(
     host: PageHost,

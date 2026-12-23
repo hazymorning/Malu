@@ -4,11 +4,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 
-/** An area of the home; [temperature] and [humidity] are the sensors Home Assistant names for it, if any. */
+/** [temperature] and [humidity] are the sensors Home Assistant names for the area. */
 data class Area(val id: String, val name: String, val temperature: String?, val humidity: String?)
 
 /**
@@ -50,9 +47,8 @@ data class Rooms(
                 val device = entry.text("di")
                 if (device != null) deviceOf[id] = device
                 if (entry.text("pl") == MUSIC_ASSISTANT) assistant += id
-                val hidden = (entry["hb"] as? JsonPrimitive)?.booleanOrNull == true
                 val category = entry["ec"].let { it != null && it !is JsonNull }
-                if (hidden || category) leftOut += id
+                if (entry.flag("hb") || category) leftOut += id
                 areaOf[id] = entry.text("ai")?.takeIf { it in ids } ?: device?.let(deviceArea::get) ?: continue
             }
             val players = deviceOf.keys.filter { it.startsWith("media_player.") }.groupBy(deviceOf::getValue).values
@@ -66,6 +62,3 @@ data class Rooms(
         private const val MUSIC_ASSISTANT = "music_assistant"
     }
 }
-
-/** The field [key] as text; null where it is missing, empty or not a single value. */
-internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

@@ -1,9 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { native, style } from "./page.mjs";
+import { entity } from "./malu.mjs";
+import { native, respond, style } from "./page.mjs";
 import { NOW, board } from "./parts.mjs";
-
-const entity = (id, state, attributes = {}) => ({ entity_id: id, state, attributes });
 
 test("a part of the person's own extends counts, formats and the greeting", async (t) => {
   const own = `(window.maluStyle ??= []).push((style) => {
@@ -68,9 +67,8 @@ const HOME = {
   "lock.door": entity("lock.door", "unlocked"),
 };
 
-// The favorites in the page, in the order a screen reader goes.
 const inPage = (page) => [...page.document.querySelectorAll("[data-favorites] > [data-fav]")].map((tile) => tile.dataset.fav);
-const told = (page) => page.sent.filter((message) => message.t === "favorites").map((message) => message.ids);
+const told = (page) => page.told("favorites").map((message) => message.ids);
 
 test("the favorites sheet copies names and places without reading an entity, finds a row by what folding leaves of its name, and chooses", async (t) => {
   const page = await board(t, [FAVORITES], { states: HOME });
@@ -115,7 +113,7 @@ test("the favorites sheet copies names and places without reading an entity, fin
   assert.equal(row("fan.attic").querySelector(".press").getAttribute("aria-pressed"), "true");
 });
 
-const LAMPS = ["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((name) => `light.${name}`);
+const LAMPS = [..."abcdefghi"].map((name) => `light.${name}`);
 const lamps = (held) => {
   const tiles = LAMPS.map((id) => `<button class="tile lamp" data-fav="${id}" data-entity="${id}" data-action="light.toggle"><span class="name">${id}</span></button>`).join("");
   return `<a href="#" data-view-link="start"></a><a href="#favorites" data-view-link="favorites"></a><section data-view="start favorites"><p data-fav-count></p>
@@ -242,7 +240,7 @@ test("room pictures and scene tones kept on the phone come back only as the page
   const dot = (id) => page.$(`[data-entity="${id}"] .dot`).style.getPropertyValue("--dot");
   assert.equal(dot("scene.evening"), tone);
   assert.equal(dot("scene.night"), "");
-  assert.deepEqual(page.sent.filter((message) => message.t === "read").map(({ what, scene }) => scene ?? what), ["scene.night"],
+  assert.deepEqual(page.told("read").map(({ what, scene }) => scene ?? what), ["scene.night"],
     "what is not an hour old is not asked for again");
 });
 
@@ -252,17 +250,17 @@ test("a room finds its area by id, name or alias, however these are spelled, and
       <div class="room" data-area="lounge living_room"><div class="picture"><img alt=""></div></div>
       <div class="room" data-area="salle_de_bain"><div class="picture"><img alt=""></div></div>`],
   );
-  const reads = () => page.sent.filter((message) => message.t === "read" && message.what === "areas");
+  const reads = () => page.reads("areas");
   native(page, { t: "result", id: reads()[0].id, ok: false, error: "offline", code: "read" });
   await page.tick(20);
   assert.equal(reads().length, 1);
   await page.tick(61000, 1000);
   assert.equal(reads().length, 2, "after its wait");
-  native(page, { t: "result", id: reads()[1].id, ok: true, response: [
+  respond(page, reads()[1], [
     { area_id: "area_1", name: "Küche", aliases: [], picture: "/api/image/serve/k/original" },
     { area_id: "living_room", name: "Wohnzimmer", aliases: [], picture: "/api/image/serve/w/512x512" },
     { area_id: "area_3", name: "Bath", aliases: ["Salle de bain"], picture: "/api/image/serve/b/512x512" },
-  ] });
+  ]);
   await page.tick(20);
   const picture = (area) => page.$(`[data-area="${area}"] img`).getAttribute("src");
   assert.equal(picture("kuche"), "/api/image/serve/k/512x512", "by name, without its marks, in the size the page shows");
@@ -276,12 +274,12 @@ test("a scene's dot takes the colors of its lights from its settings, asked for 
     [`<div class="scenes"><button class="scene" data-entity="scene.evening"><span class="dot"></span><span class="label">Evening</span></button></div>`],
     { states: { "scene.evening": entity("scene.evening", "2026-12-14T18:00:00+00:00") } },
   );
-  const asks = () => page.sent.filter((message) => message.t === "read" && message.what === "scene");
+  const asks = () => page.reads("scene");
   assert.deepEqual(asks().map((ask) => ask.scene), ["scene.evening"]);
-  native(page, { t: "result", id: asks()[0].id, ok: true, response: {
+  respond(page, asks()[0], {
     "light.a": { state: "on", rgb_color: [255, 0, 0], brightness: 255 },
     "light.b": { state: "off" },
-  } });
+  });
   await page.tick(20);
   assert.match(page.$(".dot").style.getPropertyValue("--dot"), /^linear-gradient\(135deg, rgb\(\d+ \d+ \d+\), rgb\(\d+ \d+ \d+\)\)$/);
   page.push({ changed: { "scene.evening": entity("scene.evening", "2026-12-15T09:00:00+00:00") } });

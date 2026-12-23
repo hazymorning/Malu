@@ -62,7 +62,6 @@
     const turn = ((share - 0.5) * RING.sweep * Math.PI) / 180;
     return [RING.size / 2 + radius * Math.sin(turn), RING.size / 2 - radius * Math.cos(turn)];
   };
-  // 1 right at a point, falling softly to 0 at the given distance.
   const bell = (distance, width) => (distance >= width ? 0 : (1 + Math.cos((Math.PI * distance) / width)) / 2);
   const shareOf = (value, r) => Math.min(1, Math.max(0, (value - r.low) / (r.high - r.low)));
   const snapped = (value, r) => Math.min(r.high, Math.max(r.low, Number((Math.round(value / r.stride) * r.stride).toFixed(2))));
@@ -73,8 +72,14 @@
     placing.add(dial);
     requestAnimationFrame(() => requestAnimationFrame(() => dial.classList.add("placed")));
   };
-  // How each tick was drawn last; only those that a turn changes are drawn again.
   const painted = new WeakMap();
+  const dialFace = (unit) => `<div class="dial-face"><p class="dial-label"><span class="doing"></span><span class="where"></span></p>`
+    + `<p class="dial-value"><span class="number"></span><span class="unit">${unit}</span></p><p class="dial-note"></p></div>`;
+  const showValue = (holder, text, measured) => {
+    setText(holder.querySelector(".dial-value .number"), text);
+    const unit = holder.querySelector(".dial-value .unit");
+    if (unit.hidden === measured) unit.hidden = !measured;
+  };
   const dialKey = (step, label, icon) => `<button class="round key" data-dial-step="${step}" aria-label="${esc(label)}">${svg(icon)}</button>`;
 
   // The heater's ring: a tick every half degree, longer every degree and every five. Around the knob the ticks swell
@@ -107,8 +112,7 @@
     return `<div class="dial heat"${attributes({ "data-dial": id, "data-kind": "heat", "data-room": room })}>`
       + `<svg class="dial-scale" viewBox="0 0 ${RING.size} ${RING.size}" aria-hidden="true"><g class="dial-ticks">${lines.join("")}</g>`
       + `<circle class="dial-room" r="2.5" hidden/></svg>`
-      + `<div class="dial-face"><p class="dial-label"><span class="doing"></span><span class="where"></span></p>`
-      + `<p class="dial-value"><span class="number"></span><span class="unit">°</span></p><p class="dial-note"></p></div>`
+      + dialFace("°")
       + `<div class="dial-knob"><div class="dial-grip" role="slider" tabindex="0" aria-label="${esc(T.targetOf(name))}"></div></div>`
       + `<div class="dial-keys">${dialKey(-1, T.cooler, "minus")}${dialKey(1, T.warmer, "plus")}</div></div>`;
   }
@@ -122,9 +126,7 @@
     setText(holder.querySelector(".doing"), large ? T.goal : doing);
     setText(holder.querySelector(".where"), large ? "" : T.inside);
     const big = large ? target : r.room;
-    setText(holder.querySelector(".dial-value .number"), big === null ? "–" : decimal.format(big));
-    const unit = holder.querySelector(".dial-value .unit");
-    if (unit.hidden !== (big === null)) unit.hidden = big === null;
+    showValue(holder, big === null ? "–" : decimal.format(big), big !== null);
     setText(holder.querySelector(".dial-note"), large ? (r.room === null ? "" : `${T.inside} ${temp(r.room)}`)
       : r.range ? T.target(T.range(...r.range.map(temp))) : r.resting ? "" : T.target(temp(target)));
     const knobAt = r.resting || target === null ? null : shareOf(target, r);
@@ -227,9 +229,7 @@
     holder.classList.toggle("lit", shown);
     holder.classList.toggle("resting", r.resting);
     setText(holder.querySelector(".dial-label"), shown ? T.brightness : "");
-    setText(holder.querySelector(".dial-value .number"), r.gone ? "–" : shown ? whole.format(level) : word(r.on ? "on" : "off"));
-    const unit = holder.querySelector(".dial-value .unit");
-    if (unit.hidden !== !shown) unit.hidden = !shown;
+    showValue(holder, r.gone ? "–" : shown ? whole.format(level) : word(r.on ? "on" : "off"), shown);
     setText(holder.querySelector(".dial-note"), r.gone ? word(r.state ?? "unavailable") : "");
     const at = shown ? level / 100 : null;
     placeKnob(holder, at);
@@ -560,8 +560,7 @@
     return `<div class="dial vacuum"${attributes({ "data-vacuum": id, "data-sensors": sensors.join(" ") })}>`
       + `<svg class="dial-scale" viewBox="0 0 ${RING.size} ${RING.size}" aria-hidden="true"><path class="dial-track" d="${arc}"/>`
       + `<path class="dial-fill" d="${arc}" pathLength="100"/><g class="dial-marks">${marks}</g></svg>`
-      + `<div class="dial-face"><p class="dial-label"><span class="doing"></span><span class="where"></span></p>`
-      + `<p class="dial-value"><span class="number"></span><span class="unit">%</span></p><p class="dial-note"></p></div>`
+      + dialFace("%")
       + `<div class="dial-keys"><button class="round main" data-entity="${esc(id)}" data-action="vacuum.start" data-does="start">`
       + `${svg("play", "start")}${svg("pause", "pause")}${svg("home", "dock")}</button></div></div>`;
   }
@@ -573,9 +572,7 @@
     holder.classList.toggle("error", r.state === "error");
     setText(holder.querySelector(".doing"), word(r.state));
     setText(holder.querySelector(".where"), r.place);
-    setText(holder.querySelector(".dial-value .number"), r.value === null ? "–" : whole.format(r.value));
-    const unit = holder.querySelector(".dial-value .unit");
-    if (unit.hidden !== (r.value === null)) unit.hidden = r.value === null;
+    showValue(holder, r.value === null ? "–" : whole.format(r.value), r.value !== null);
     const battery = r.battery === null ? T.battery : `${T.battery} ${percent(r.battery)}`;
     setText(holder.querySelector(".dial-note"), r.shows === "progress" ? `${T.progress} · ${battery}`
       : r.state === "docked" && r.battery !== null ? (r.battery >= 100 ? T.batteryFull : `${T.battery} · ${T.charging}`) : T.battery);

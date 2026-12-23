@@ -1,5 +1,6 @@
 package io.github.hazymorning.malu.data
 
+import io.github.hazymorning.malu.ha.AddressPolicy
 import io.github.hazymorning.malu.ha.TrustedCertificate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -21,11 +22,17 @@ data class Server(
     val homeNetworks: List<String> = emptyList(),
     /** The user set the addresses, so those the server names are not taken. */
     val addressesSet: Boolean = false,
-    /** The server's own certificates the user trusted, as no authority vouches for them. */
     val certificates: List<TrustedCertificate> = emptyList(),
 ) {
     /** Every address of the server, the local ones first. */
     val addresses: List<HttpUrl> by lazy { listOfNotNull(internalUrl, url, externalUrl).mapNotNull { it.toHttpUrlOrNull() }.distinct() }
+
+    /** This server after a login at [base], which takes the place of the http address it upgrades; null when [base] is another's. */
+    fun signedInAt(base: HttpUrl): Server? {
+        if (!AddressPolicy.sameServer(addresses, base)) return null
+        val upgraded = url.toHttpUrlOrNull()?.let { AddressPolicy.isUpgrade(it, base) } == true
+        return copy(url = if (upgraded) base.toString() else url, lastUrl = base.toString())
+    }
 
     fun withHomeNetwork(id: String): Server = copy(homeNetworks = (listOf(id) + (homeNetworks - id)).take(MAX_HOME_NETWORKS))
 

@@ -7,11 +7,10 @@ import io.github.hazymorning.malu.data.Catalog
 import io.github.hazymorning.malu.ha.Area
 import io.github.hazymorning.malu.ha.EntityState
 import io.github.hazymorning.malu.ha.Rooms
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
+import io.github.hazymorning.malu.ha.entity
+import io.github.hazymorning.malu.ha.entry
+import io.github.hazymorning.malu.ha.json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -24,18 +23,6 @@ import org.junit.Test
 import java.io.File
 
 class ExamplesTest {
-    private fun entity(id: String, state: String, vararg attributes: Pair<String, Any?>) =
-        EntityState(id, state, JsonObject(attributes.associate { (key, value) -> key to json(value) }))
-
-    private fun json(value: Any?): JsonElement = when (value) {
-        null -> JsonNull
-        is String -> JsonPrimitive(value)
-        is Number -> JsonPrimitive(value)
-        is Boolean -> JsonPrimitive(value)
-        is List<*> -> JsonArray(value.map(::json))
-        else -> error("no JSON for $value")
-    }
-
     private fun temperature(id: String, name: String, value: String) =
         entity(id, value, "friendly_name" to name, "device_class" to "temperature", "unit_of_measurement" to "°C", "state_class" to "measurement")
 
@@ -128,18 +115,6 @@ class ExamplesTest {
         entity("switch.broken", "unavailable", "friendly_name" to "Broken Switch", "restored" to true),
     )
 
-    private val catalog = Catalog(home.sortedBy { it.entityId })
-
-    private fun entry(id: String, area: String? = null, device: String? = null, platform: String = "demo", category: Int? = null, hidden: Boolean = false) =
-        buildJsonObject {
-            put("ei", id)
-            put("pl", platform)
-            if (area != null) put("ai", area)
-            if (device != null) put("di", device)
-            if (category != null) put("ec", category)
-            if (hidden) put("hb", true)
-        }
-
     private val registry = Rooms.of(
         buildJsonArray {
             add(buildJsonObject { put("area_id", "living_room"); put("name", "Living Room"); put("picture", "/api/image/serve/living_room/original") })
@@ -182,17 +157,23 @@ class ExamplesTest {
         },
     )
 
+    private fun strings(folder: String) = Regex("""<string name="(\w+)"[^>]*>(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
+        .findAll(File("src/main/res/$folder/strings.xml").readText())
+        .associate { it.groupValues[1] to it.groupValues[2].replace("\\'", "'").replace("&lt;", "<").replace("&amp;", "&") }
+
     private fun texts(folder: String): Cards.Texts {
-        val values = Regex("""<string name="(\w+)"[^>]*>(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
-            .findAll(File("src/main/res/$folder/strings.xml").readText())
-            .associate { it.groupValues[1] to it.groupValues[2].replace("\\'", "'").replace("&lt;", "<").replace("&amp;", "&") }
-        val english = if (folder == "values") values else Regex("""<string name="(\w+)"[^>]*>(.*?)</string>""").findAll(File("src/main/res/values/strings.xml").readText())
-            .associate { it.groupValues[1] to it.groupValues[2] }
+        val words = strings("values") + strings(folder)
         val names = R.string::class.java.fields.associate { it.getInt(null) to it.name }
-        return Cards.Texts { id -> names.getValue(id).let { values[it] ?: english.getValue(it) } }
+        return Cards.Texts { id -> words.getValue(names.getValue(id)) }
     }
 
     private val english = texts("values")
+
+    private fun dashboard(entities: List<EntityState>, rooms: Rooms = registry, name: String? = "Our Home", texts: Cards.Texts = english) =
+        Examples.create(texts, Catalog(entities.sortedBy { it.entityId }), rooms, name)
+
+    private val blocks by lazy { dashboard(home) }
+    private val html by lazy { page(blocks) }
 
     private fun modules(blocks: List<Block>) = blocks.filter { it.kind == BlockKind.MODULE }
 
@@ -231,8 +212,6 @@ class ExamplesTest {
 
     @Test
     fun aHomeWithRoomsGetsAViewForEachOfThemInItsOrder() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
-        val html = page(blocks)
         val rooms = Regex("""<a class="room" href="#([\w-]+)" data-view-link="\1" data-area="([\w-]+)">""").findAll(html).map { it.groupValues[1] to it.groupValues[2] }.toList()
         assertEquals(listOf("living_room" to "living_room", "kitchen" to "kitchen", "bedroom" to "bedroom"), rooms)
         assertEquals(3, Regex("""<span class="picture" style="--tone: var\(--room-[1-6]\)" aria-hidden="true"><img alt=""></span>""").findAll(html).count())
@@ -250,7 +229,6 @@ class ExamplesTest {
 
     @Test
     fun theClimatePartHoldsTheAirAndOnlyTheReadingsTheHeadLeavesOut() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
         val head = module(blocks, "Living Room · Header")
         assertTrue(head, head.contains("""<p><span data-show="sensor.living_room_temperature temp"></span> · <span data-show="sensor.living_room_humidity pct"></span> · """))
         val climate = module(blocks, "Living Room · Climate")
@@ -265,7 +243,7 @@ class ExamplesTest {
             areas = registry.areas.map { if (it.id == "living_room") it.copy(temperature = sofa.entityId) else it },
             areaOf = registry.areaOf + (sofa.entityId to "living_room"),
         )
-        val withSofa = Examples.create(english, Catalog((home + sofa).sortedBy { it.entityId }), chosen, "Our Home")
+        val withSofa = dashboard(home + sofa, chosen)
         assertTrue(module(withSofa, "Living Room · Header").contains("""<p><span data-show="sensor.living_room_sofa temp"></span>"""))
         val tiles = module(withSofa, "Living Room · Climate")
         assertTrue(tiles, tiles.contains("""data-entity="climate.living_room" data-info="sensor.living_room_sofa sensor.living_room_humidity" """))
@@ -276,26 +254,23 @@ class ExamplesTest {
 
         // A room with nothing but a reading still shows it.
         val cellar = temperature("sensor.cellar_temperature", "Cellar Temperature", "12.5")
-        val alone = Examples.create(english, Catalog(listOf(cellar)), Rooms(listOf(Area("cellar", "Cellar", null, null)), mapOf(cellar.entityId to "cellar")), null)
+        val alone = dashboard(listOf(cellar), Rooms(listOf(Area("cellar", "Cellar", null, null)), mapOf(cellar.entityId to "cellar")), null)
         assertEquals(listOf("sensor.cellar_temperature"), values(module(alone, "Cellar · Climate"), "data-entity"))
     }
 
     @Test
     fun whatLiesInNoRoomShowsInMoreAndWhatHomeAssistantHidesNowhere() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
         val more = modules(blocks).filter { Examples.MORE in Cards.viewsOf(it.content) }.joinToString("\n") { it.content }
         for (id in listOf("weather.home", "person.alex", "calendar.family", "vacuum.robot", "lock.front_door", "sensor.outdoor_temperature", "script.good_night", "camera.front_door")) {
             assertTrue(id, more.contains("\"$id"))
         }
         assertEquals(listOf("More · Climate", "More · Devices", "More · Cameras"), modules(blocks).map { it.name }.filter { it.startsWith("More · ") && it != "More · Header" })
-        val html = page(blocks)
         for (id in listOf("light.helper", "sensor.living_room_signal", "switch.broken", "automation.morning")) assertFalse(id, html.contains(id))
         assertTrue(html.contains("scene.bedroom_night"))
     }
 
     @Test
     fun anEntityThatIsOnlyUnavailableNowStillShows() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
         assertTrue(module(blocks, "Bedroom · Lights").contains("""data-entity="light.bedroom_desk""""))
         assertTrue(values(page(blocks), "data-count").any { "light.bedroom_desk" in it.split(' ') })
         checkViews(blocks)
@@ -304,7 +279,7 @@ class ExamplesTest {
     @Test
     fun outsideTheAreasNoSensorStandsForAThermostatsRoomOrForThePlace() {
         // A sensor in no area may stand anywhere, such as outdoors or in a freezer.
-        val none = Examples.create(english, catalog, Rooms.NONE, "Our Home")
+        val none = dashboard(home, Rooms.NONE)
         val climate = module(none, "Our Home · Climate")
         assertTrue(climate, climate.contains("""data-entity="climate.living_room" data-info data-match="""))
         assertTrue(climate, climate.contains("""data-entity="sensor.bedroom_temperature""""))
@@ -312,14 +287,13 @@ class ExamplesTest {
         assertTrue(head, head.contains("""<p><span data-show="climate.living_room:current_temperature temp"></span> · <span data-count="""))
 
         val hall = entity("climate.hall", "heat", "friendly_name" to "Hall", "current_temperature" to 19.5, "temperature" to 20)
-        val html = page(Examples.create(english, Catalog((home + hall).sortedBy { it.entityId }), registry, "Our Home"))
+        val html = page(dashboard(home + hall))
         assertTrue(html.contains("""data-entity="climate.hall" data-info>"""))
         assertFalse(html.contains("""data-entity="climate.hall" data-info=""""))
     }
 
     @Test
     fun aLightGroupAcrossRoomsLeadsTheViewOfAllLights() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
         val names = modules(blocks).map { it.name }
         assertEquals(names.indexOf("Lights · Header") + 1, names.indexOf("Lights · Our Home"))
         assertEquals(
@@ -335,13 +309,12 @@ class ExamplesTest {
         // A group within one room stays in it.
         assertTrue(module(blocks, "Living Room · Lights").contains("data-entity=\"light.living_room\""))
         // Without areas nothing tells where the lamps stand.
-        assertFalse(modules(Examples.create(english, catalog, Rooms.NONE, "Our Home")).any { it.name == "Lights · Our Home" })
+        assertFalse(modules(dashboard(home, Rooms.NONE)).any { it.name == "Lights · Our Home" })
         checkViews(blocks)
     }
 
     @Test
     fun theViewOfAllLightsShowsTheLampsWhileTheScenesStayInTheirRooms() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
         val lamps = module(blocks, "Bedroom · Lights")
         assertTrue(lamps, lamps.startsWith("""<section data-view="bedroom lights" data-where="Bedroom">"""))
         assertTrue(lamps, lamps.contains("""<h2><span data-in="lights">Bedroom</span><span data-in="bedroom">Lights</span></h2>"""))
@@ -354,27 +327,27 @@ class ExamplesTest {
     fun whatARoomHasBeyondAGlanceFoldsAway() {
         val lamps = (1..5).map { entity("light.bedroom_$it", "off", "friendly_name" to "Bedroom Lamp $it", "supported_color_modes" to listOf("brightness")) }
         val scenes = (1..4).map { entity("scene.bedroom_$it", "unknown", "friendly_name" to "Bedroom Scene $it") }
-        val blocks = Examples.create(english, Catalog(lamps + scenes), Rooms(listOf(Area("bedroom", "Bedroom", null, null)), (lamps + scenes).associate { it.entityId to "bedroom" }), "Our Home")
+        val full = dashboard(lamps + scenes, Rooms(listOf(Area("bedroom", "Bedroom", null, null)), (lamps + scenes).associate { it.entityId to "bedroom" }))
         val fold = "<details class=\"more\">"
-        val (first, rest) = module(blocks, "Bedroom · Lights").split(fold)
+        val (first, rest) = module(full, "Bedroom · Lights").split(fold)
         assertEquals(listOf(4, 1), listOf(first, rest).map { values(it, "data-entity").size })
-        val (row, others) = module(blocks, "Bedroom · Scenes").split(fold)
+        val (row, others) = module(full, "Bedroom · Scenes").split(fold)
         assertEquals(listOf(3, 1), listOf(row, others).map { values(it, "data-entity").size })
         assertTrue(rest, rest.contains("""<summary data-press><span>Show more</span><span>Show less</span>"""))
-        assertFalse(module(Examples.create(english, catalog, registry, "Our Home"), "Bedroom · Lights").contains(fold))
+        assertFalse(module(blocks, "Bedroom · Lights").contains(fold))
     }
 
     @Test
     fun howWarmAndHumidTheRoomsAreStandsInMoreOnceTwoSaySo() {
-        val climate = module(Examples.create(english, catalog, registry, "Our Home"), "More · Climate")
+        val climate = module(blocks, "More · Climate")
         assertEquals("sensor.living_room_temperature sensor.kitchen_temperature sensor.bedroom_temperature", values(climate, "data-info").first())
         assertTrue(climate, climate.contains("""<span class="name">Temperature</span>""") && climate.contains("""<span class="name">Humidity</span>"""))
         val one = Rooms(listOf(Area("den", "Den", null, null), Area("hall", "Hall", null, null)), mapOf("sensor.den" to "den", "light.hall" to "hall"))
         val sensors = listOf(temperature("sensor.den", "Den", "20"), entity("light.hall", "on", "friendly_name" to "Hall"))
-        assertFalse(modules(Examples.create(english, Catalog(sensors), one, "Our Home")).any { it.name.startsWith("More · ") })
+        assertFalse(modules(dashboard(sensors, one)).any { it.name.startsWith("More · ") })
         val two = Rooms(one.areas, one.areaOf + ("sensor.hall" to "hall"))
-        val blocks = Examples.create(english, Catalog(sensors + temperature("sensor.hall", "Hall", "21")), two, "Our Home")
-        assertEquals(listOf("sensor.den sensor.hall"), values(module(blocks, "More · Climate"), "data-info"))
+        val both = dashboard(sensors + temperature("sensor.hall", "Hall", "21"), two)
+        assertEquals(listOf("sensor.den sensor.hall"), values(module(both, "More · Climate"), "data-info"))
     }
 
     @Test
@@ -382,7 +355,7 @@ class ExamplesTest {
         val purifier = entity("fan.bedroom_purifier", "on", "friendly_name" to "Bedroom Air Purifier")
         val fan = entity("fan.bedroom_fan", "on", "friendly_name" to "Bedroom Fan")
         val rooms = Rooms(listOf(Area("bedroom", "Bedroom", null, null)), mapOf(purifier.entityId to "bedroom", fan.entityId to "bedroom"))
-        val blocks = Examples.create(english, Catalog(listOf(purifier, fan)), rooms, "Our Home")
+        val blocks = dashboard(listOf(purifier, fan), rooms)
         assertEquals(listOf("fan.bedroom_fan"), values(module(blocks, "Rooms"), "data-count"))
         assertEquals("but it has its tile", 2, values(module(blocks, "Bedroom · Climate"), "data-entity").size)
     }
@@ -390,7 +363,7 @@ class ExamplesTest {
     @Test
     fun aLampInNoAreaShowsAmongAllLightsAndCountsThereAndInTheMenu() {
         val hall = entity("light.hall", "on", "friendly_name" to "Hall Lamp", "supported_color_modes" to listOf("brightness"), "brightness" to 120)
-        val blocks = Examples.create(english, Catalog((catalog.entities + hall).sortedBy { it.entityId }), registry, "Our Home")
+        val blocks = dashboard(home + hall)
         val lamps = module(blocks, "More · Lights")
         assertEquals(listOf("light.hall"), values(lamps, "data-entity"))
         assertTrue(lamps, lamps.contains("""<h2><span data-in="lights">More</span><span data-in="more">Lights</span></h2>"""))
@@ -401,7 +374,7 @@ class ExamplesTest {
 
         // Where no lamp has an area there is a view of all lights as well.
         val kettle = entity("switch.kettle", "off", "friendly_name" to "Kettle")
-        val alone = Examples.create(english, Catalog(listOf(hall, kettle)), Rooms(listOf(Area("kitchen", "Kitchen", null, null)), mapOf(kettle.entityId to "kitchen")), null)
+        val alone = dashboard(listOf(hall, kettle), Rooms(listOf(Area("kitchen", "Kitchen", null, null)), mapOf(kettle.entityId to "kitchen")), null)
         assertTrue(modules(alone).any { it.name == "Lights · Header" })
         checkViews(alone, entities = listOf(hall, kettle))
     }
@@ -434,7 +407,7 @@ class ExamplesTest {
                 })
             },
         )
-        val blocks = Examples.create(english, Catalog(lights.sortedBy { it.entityId }), rooms, "Our Home")
+        val blocks = dashboard(lights, rooms)
         assertEquals(listOf("light.everywhere"), values(module(blocks, "Lights · Our Home"), "data-entity"))
         assertEquals(listOf("light.living_room"), values(module(blocks, "Living Room · Lights"), "data-entity"))
         assertFalse(page(blocks).contains("light.sofa"))
@@ -442,7 +415,6 @@ class ExamplesTest {
 
     @Test
     fun theGreetingNamesItsEntities() {
-        val html = page(Examples.create(english, catalog, registry, "Our Home"))
         val heading = Regex("""<h1 class="climate"[^>]*>""").find(html)!!.value
         assertEquals(listOf("sensor.bedroom_temperature sensor.kitchen_temperature sensor.living_room_temperature"), values(heading, "data-temperature").map { it.split(' ').sorted().joinToString(" ") })
         assertEquals(listOf("binary_sensor.kitchen_window binary_sensor.living_room_window"), values(heading, "data-windows").map { it.split(' ').sorted().joinToString(" ") })
@@ -455,7 +427,6 @@ class ExamplesTest {
 
     @Test
     fun theFirstFavoritesAreAFewOfEachKindAndTheToDoLists() {
-        val html = page(Examples.create(english, catalog, registry, "Our Home"))
         assertEquals(
             listOf("light.living_room climate.living_room media_player.living_room_speaker switch.coffee_machine todo.ideas todo.shopping_list"),
             values(html, "data-favorites"),
@@ -464,11 +435,10 @@ class ExamplesTest {
         assertTrue(tile, tile.contains("""data-where="To-do list" data-entity="todo.shopping_list" data-info data-count="todo.shopping_list>0" data-mark>"""))
         assertTrue(tile, tile.contains("""<use href="#list"/>""") && tile.contains("""<span data-show="todo.shopping_list todo"></span>"""))
         assertTrue(html.contains("""data-fav="fan.living_room_fan" data-where="Living Room""""))
-        val waiting = Regex("""<template>.*?</template>""", RegexOption.DOT_MATCHES_ALL).find(module(Examples.create(english, catalog, registry, "Our Home"), "Favorites"))!!.value
+        val waiting = Regex("""<template>.*?</template>""", RegexOption.DOT_MATCHES_ALL).find(module(blocks, "Favorites"))!!.value
         assertEquals("those that do not show cost the page nothing", values(html, "data-fav"), values(waiting, "data-fav"))
 
-        val withoutLists = Catalog(home.filter { it.domain != "todo" }.sortedBy { it.entityId })
-        val plain = page(Examples.create(english, withoutLists, registry, "Our Home"))
+        val plain = page(dashboard(home.filter { it.domain != "todo" }))
         assertEquals(
             listOf("light.living_room light.kitchen_ceiling light.bedside_lamp climate.living_room media_player.living_room_speaker switch.coffee_machine"),
             values(plain, "data-favorites"),
@@ -478,7 +448,6 @@ class ExamplesTest {
 
     @Test
     fun eachToDoListHasItsPartInMore() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
         val lists = modules(blocks).filter { it.content.contains("data-todo") }
         assertEquals(listOf("Ideas", "Shopping List"), lists.map { it.name })
         assertEquals(
@@ -491,7 +460,6 @@ class ExamplesTest {
 
     @Test
     fun aVacuumListsTheBatteryAndTheMapsOfItsDeviceForItsStatusAndItsView() {
-        val html = page(Examples.create(english, catalog, registry, "Our Home"))
         assertTrue(
             html,
             html.contains(
@@ -501,7 +469,7 @@ class ExamplesTest {
         )
         assertFalse(html.contains("data-entity=\"sensor.robot_battery\"") || html.contains("data-entity=\"image.robot_map\""))
         // Without the registry nothing tells which entities belong to the vacuum.
-        val alone = page(Examples.create(english, catalog, Rooms.NONE, "Our Home"))
+        val alone = page(dashboard(home, Rooms.NONE))
         assertTrue(
             alone.contains(
                 """<button class="tile life" data-entity="vacuum.robot" data-info><svg class="icon"><use href="#vacuum"/></svg>""" +
@@ -512,8 +480,6 @@ class ExamplesTest {
 
     @Test
     fun theFacesOpenAViewOfThePeople() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
-        val html = page(blocks)
         assertTrue(html.contains("""<a class="people" href="#people" data-view-link="people" aria-label="People">"""))
         assertEquals(
             "<header class=\"greeting\" data-view=\"people\">\n  <p><span data-count=\"person.alex person.sam\" data-none=\"Nobody at home\" " +
@@ -524,24 +490,24 @@ class ExamplesTest {
         assertTrue(people, people.startsWith("""<section data-view="more people">""" + "\n" + """  <div class="section-head" data-in="more"><h2>People</h2></div>"""))
         assertTrue(Examples.PEOPLE in Cards.viewsOf(module(blocks, "Back")))
         val de = texts("values-de")
-        val german = page(Examples.create(de, catalog, registry, "Our Home"))
+        val german = page(dashboard(home, texts = de))
         assertTrue(german.contains("data-none=\"${de.string(R.string.example_nobody_home)}\" data-unit=\"${de.string(R.string.example_at_home)}\""))
         checkViews(blocks)
     }
 
     @Test
     fun aFaceShowsTheFirstCharacterOfTheNameWhole() {
-        assertTrue(page(Examples.create(english, catalog, registry, "Our Home")).contains("<span class=\"face\" data-person=\"person.alex\">A<img alt=\"\"></span>"))
+        assertTrue(html.contains("<span class=\"face\" data-person=\"person.alex\">A<img alt=\"\"></span>"))
         // An emoji takes two UTF-16 units.
         val ada = entity("person.ada", "home", "friendly_name" to " \uD83D\uDE00 Ada")
-        val html = page(Examples.create(english, Catalog(listOf(ada)), Rooms.NONE, null))
+        val html = page(dashboard(listOf(ada), Rooms.NONE, null))
         assertTrue(html, html.contains("<span class=\"face\" data-person=\"person.ada\">\uD83D\uDE00<img alt=\"\"></span>"))
     }
 
     @Test
     fun aHomeWithoutAreasIsOneRoomNamedLikeTheHome() {
         for (rooms in listOf(Rooms.NONE, Rooms(areas = registry.areas))) {
-            val blocks = Examples.create(english, catalog, rooms, "Our Home")
+            val blocks = dashboard(home, rooms)
             val html = page(blocks)
             assertEquals(listOf("home"), Regex("""<a class="room" href="#([\w-]+)"""").findAll(html).map { it.groupValues[1] }.toList())
             assertTrue(html.contains("""<span class="name">Our Home</span>"""))
@@ -556,7 +522,7 @@ class ExamplesTest {
     @Test
     fun aHomeWithFewEntitiesStillHasAllItNeeds() {
         val lamp = entity("light.lamp", "off", "friendly_name" to "Lamp", "supported_color_modes" to listOf("brightness"))
-        val blocks = Examples.create(english, Catalog(listOf(lamp)), Rooms.NONE, null)
+        val blocks = dashboard(listOf(lamp), Rooms.NONE, null)
         assertEquals(
             listOf("Basics", "Parts", "Views").map { "Malu style · $it" } + "Your style" +
                 listOf("Core", "Touch", "More info", "Charts", "Dials", "Lists", "Players", "Views").map { "Malu script · $it" },
@@ -572,28 +538,25 @@ class ExamplesTest {
         assertTrue(html.contains("class=\"malu-settings\""))
         checkViews(blocks, entities = listOf(lamp))
 
-        val empty = Examples.create(english, Catalog(), Rooms.NONE, "Flat")
+        val empty = dashboard(emptyList(), Rooms.NONE, "Flat")
         assertEquals(listOf("Malu icons", "Back", "Greeting", "Favorites · Header", "Favorites", "More info", "Menu"), modules(empty).map { it.name })
     }
 
     @Test
     fun theDashboardBringsTheStyleInPartsAndTheUsersOwnStylesheet() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
         assertEquals(MaluStyle.blocks(english, music = true).map { it.part }, blocks.filter { it.part != null }.map { it.part })
         assertEquals("the icons come first among the modules", "icons", blocks.first { it.kind == BlockKind.MODULE }.part)
         assertEquals(
             listOf("Malu style · Basics", "Malu style · Parts", "Malu style · Views", "Malu style · Music", "Your style"),
             blocks.filter { it.kind == BlockKind.STYLE }.map { it.name },
         )
-        val quiet = Examples.create(english, Catalog(catalog.entities.filter { it.domain != "media_player" }), registry, "Our Home")
+        val quiet = dashboard(home.filter { it.domain != "media_player" })
         assertEquals("a home without players has no music", MaluStyle.blocks(english).map { it.part }, quiet.filter { it.part != null }.map { it.part })
         assertFalse(page(quiet).contains("class=\"player\""))
     }
 
     @Test
     fun theMediaViewIsAPlayerForOneSpeakerAtATime() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
-        val html = page(blocks)
         // Every speaker in the order of the rooms, named by its room, and by itself where the room has more than one.
         assertEquals(
             listOf("media_player.living_room_speaker media_player.living_room_tv media_player.kitchen_speaker"),
@@ -625,8 +588,7 @@ class ExamplesTest {
         assertEquals("<aside class=\"mini\" aria-label=\"Playback\" hidden>\n  <div class=\"mini-track\"></div>\n  <div class=\"mini-dots\" hidden></div>\n</aside>", module(blocks, "Mini player"))
         checkViews(blocks)
 
-        val one = Catalog(home.filter { it.domain != "media_player" || it.entityId.startsWith("media_player.kitchen") }.sortedBy { it.entityId })
-        val single = Examples.create(english, one, registry, "Our Home")
+        val single = dashboard(home.filter { it.domain != "media_player" || it.entityId.startsWith("media_player.kitchen") })
         assertFalse("one speaker needs no choice", module(single, "Back").contains("class=\"pick\""))
         assertFalse(module(single, "Media · Player").contains("bluetooth"))
         assertTrue("yet the page learns its twin", page(single).contains("data-speaker=\"media_player.kitchen_speaker\" data-twin=\"media_player.kitchen_speaker_2\""))
@@ -636,14 +598,14 @@ class ExamplesTest {
     fun aSpeakerInNoAreaPlaysInTheMediaViewAndCountsInTheMenu() {
         // Such as a Music Assistant or Spotify player that is a device of its own.
         val spotify = entity("media_player.spotify", "playing", "friendly_name" to "Spotify", "supported_features" to 152511, "volume_level" to 0.3)
-        val html = page(Examples.create(english, Catalog((catalog.entities + spotify).sortedBy { it.entityId }), registry, "Our Home"))
+        val html = page(dashboard(home + spotify))
         val speakers = values(html, "data-speakers")
         assertEquals(listOf("media_player.living_room_speaker media_player.living_room_tv media_player.kitchen_speaker media_player.spotify"), speakers)
         assertEquals(speakers, values(html.substringAfter("class=\"menu-bar\""), "data-count").take(1))
 
         // A home whose one speaker is in no area has its player all the same.
         val lamp = entity("light.lamp", "off", "friendly_name" to "Lamp", "supported_color_modes" to listOf("brightness"))
-        val blocks = Examples.create(english, Catalog(listOf(lamp, spotify)), Rooms(listOf(Area("hall", "Hall", null, null)), mapOf(lamp.entityId to "hall")), null)
+        val blocks = dashboard(listOf(lamp, spotify), Rooms(listOf(Area("hall", "Hall", null, null)), mapOf(lamp.entityId to "hall")), null)
         assertEquals(MaluStyle.blocks(english, music = true).map { it.part }, blocks.filter { it.part != null }.map { it.part })
         assertTrue(modules(blocks).any { it.name == "Media · Player" })
         checkViews(blocks, entities = listOf(lamp, spotify))
@@ -651,7 +613,6 @@ class ExamplesTest {
 
     @Test
     fun aSpeakerThatPlaysFromBluetoothGetsATileForIt() {
-        val blocks = Examples.create(english, catalog, registry, "Our Home")
         val living = module(blocks, "Living Room · Media")
         // Each player beside its volume, then the source, which names its player as the room has two.
         assertEquals(
@@ -668,18 +629,15 @@ class ExamplesTest {
         assertFalse(module(blocks, "Kitchen · Media").contains("select_source"))
 
         // Alone in its room, a player needs no naming.
-        val alone = Catalog(catalog.entities.filter { it.entityId != "media_player.living_room_tv" })
-        val single = module(Examples.create(english, alone, registry, "Our Home"), "Living Room · Media")
+        val single = module(dashboard(home.filter { it.entityId != "media_player.living_room_tv" }), "Living Room · Media")
         assertTrue(single, single.contains("""<span class="name">Bluetooth</span><span class="status">Source</span>"""))
 
         // With two of them in a room, each tile names its player.
-        val both = Catalog(
-            home.map {
-                if (it.entityId != "media_player.living_room_tv") return@map it
-                it.copy(attributes = JsonObject(it.attributes + ("supported_features" to json(21437 or 2048)) + ("source_list" to json(listOf("HDMI 1", "Bluetooth")))))
-            }.sortedBy { it.entityId },
-        )
-        val media = module(Examples.create(english, both, registry, "Our Home"), "Living Room · Media")
+        val both = home.map {
+            if (it.entityId != "media_player.living_room_tv") return@map it
+            it.copy(attributes = JsonObject(it.attributes + ("supported_features" to json(21437 or 2048)) + ("source_list" to json(listOf("HDMI 1", "Bluetooth")))))
+        }
+        val media = module(dashboard(both), "Living Room · Media")
         assertEquals(
             listOf("Speaker", "TV"),
             Regex("""<span class="name">Bluetooth</span><span class="status">([^<]+)</span>""").findAll(media).map { it.groupValues[1] }.toList(),
@@ -689,14 +647,12 @@ class ExamplesTest {
     @Test
     fun speakersThatCanPlayTogetherGetTheirGroupView() {
         val grouping = setOf("media_player.living_room_speaker", "media_player.kitchen_speaker")
-        val together = Catalog(
-            home.map { each ->
-                if (each.entityId !in grouping) return@map each
-                val features = each.attributes.getValue("supported_features").jsonPrimitive.int or 524288
-                each.copy(attributes = JsonObject(each.attributes + ("supported_features" to JsonPrimitive(features))))
-            }.sortedBy { it.entityId },
-        )
-        val blocks = Examples.create(english, together, registry, "Our Home")
+        val together = home.map {
+            if (it.entityId !in grouping) return@map it
+            val features = it.attributes.getValue("supported_features").jsonPrimitive.int or 524288
+            it.copy(attributes = JsonObject(it.attributes + ("supported_features" to json(features))))
+        }
+        val blocks = dashboard(together)
         val html = page(blocks)
         val top = values(html, "data-view").first { it.startsWith("favorites") }.split(' ')
         assertEquals("the group view comes right after the media view", top.indexOf(Examples.MEDIA) + 1, top.indexOf(Examples.GROUP))
@@ -736,7 +692,7 @@ class ExamplesTest {
                 entity("lock.door", "locked", "friendly_name" to "Door"),
             )
             val rooms = Rooms(listOf(Area("porch", name, null, null)), things.take(3).associate { it.entityId to "porch" })
-            val html = page(Examples.create(english, Catalog(things.sortedBy { it.entityId }), rooms, name))
+            val html = page(dashboard(things, rooms, name))
             assertFalse(html, placeholder.containsMatchIn(html))
             val shown = name.replace("\u0000", "\uFFFD")
             assertTrue("the name still reads as it is", html.replace("\u200B", "").contains("<span class=\"name\">$shown</span>"))
@@ -750,8 +706,8 @@ class ExamplesTest {
     @Test
     fun theCatalogAsThePhoneStoresItMakesTheSameDashboard() {
         // Without a connection after a restart, the examples come from the stored catalog.
-        fun made(known: Catalog) = Examples.create(english, known, registry, "Our Home").map { Triple(it.kind, it.name, it.content) }
-        assertEquals(made(catalog), made(Catalog(catalog.entities.map { it.forCatalog() })))
+        fun List<Block>.texts() = map { Triple(it.kind, it.name, it.content) }
+        assertEquals(blocks.texts(), dashboard(home.map { it.forCatalog() }).texts())
     }
 
     @Test
@@ -759,12 +715,11 @@ class ExamplesTest {
         // Such as a housemate taken out of the configuration, whom Home Assistant restores as unavailable: the live
         // catalog leaves them out, and so does the one the phone stores.
         val former = entity("person.former", "unavailable", "friendly_name" to "Former", "restored" to true)
-        val known = Catalog((home.filter { it.domain != "person" } + former).sortedBy { it.entityId })
-        fun made(known: Catalog) = page(Examples.create(english, known, registry, "Our Home"))
-        val stored = made(known.forStorage())
+        val known = home.filter { it.domain != "person" } + former
+        val stored = page(dashboard(Catalog(known).forStorage().entities))
         assertFalse(stored.contains("person.former"))
         assertFalse(values(stored, "data-view").any { Examples.PEOPLE in it.split(' ') })
-        assertEquals(made(known), stored)
+        assertEquals(page(dashboard(known)), stored)
     }
 
     @Test

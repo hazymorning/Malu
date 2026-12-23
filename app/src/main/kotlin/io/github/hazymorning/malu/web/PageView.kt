@@ -2,6 +2,7 @@ package io.github.hazymorning.malu.web
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -13,13 +14,52 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.TextAttribute
 import android.webkit.WebView
+import android.webkit.WebViewRenderProcess
+import android.webkit.WebViewRenderProcessClient
+import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
+import androidx.webkit.Profile
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 
 /** Touches, keys, keyboard edits and the actions of services such as TalkBack all count as the user's input. */
-@SuppressLint("ViewConstructor")
+@SuppressLint("ViewConstructor", "RequiresFeature")
 internal class PageView(context: Context, private val input: InputGate) : WebView(context) {
     private var own: AccessibilityNodeProvider? = null
     private var counting: AccessibilityNodeProvider? = null
+
+    init {
+        warmUpRenderer()
+        allowScriptsAndStorage()
+        with(settings) {
+            setSupportZoom(false)
+            setGeolocationEnabled(false)
+            offscreenPreRaster = true
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
+        }
+        setBackgroundColor(Color.TRANSPARENT)
+        importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        webViewRenderProcessClient = object : WebViewRenderProcessClient() {
+            /** A touch or a load got no answer for five seconds, after which Android takes an app for hung as well. */
+            override fun onRenderProcessUnresponsive(view: WebView, renderer: WebViewRenderProcess?) {
+                renderer?.terminate()
+            }
+
+            override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) = Unit
+        }
+    }
+
+    @OptIn(Profile.ExperimentalWarmUpRendererProcess::class)
+    private fun warmUpRenderer() {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.WARM_UP_RENDERER_PROCESS)
+        ) {
+            WebViewCompat.getProfile(this).warmUpRendererProcess()
+        }
+    }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         input.note(startsInput(event.actionMasked))
@@ -77,7 +117,6 @@ internal class PageView(context: Context, private val input: InputGate) : WebVie
     }
 }
 
-/** Whether a key with [keyCode] reaches the page; the volume, back, call and camera keys, among others, never do. */
 internal fun reachesPage(keyCode: Int): Boolean = keyCode !in NOT_FOR_PAGE
 
 private val NOT_FOR_PAGE = setOf(

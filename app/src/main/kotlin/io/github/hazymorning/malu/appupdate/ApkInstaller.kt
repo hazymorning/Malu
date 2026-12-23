@@ -11,7 +11,7 @@ import java.io.File
 import java.io.IOException
 
 class ApkInstaller(private val app: Context) {
-    /** Why [apk] cannot update this app, or null. Android takes only a later build with the same name and key. */
+    /** Android takes only a later build with the same name and key. */
     @StringRes
     fun refusal(apk: File): Int? {
         val pm = app.packageManager

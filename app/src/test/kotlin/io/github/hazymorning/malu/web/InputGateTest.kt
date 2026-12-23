@@ -57,19 +57,4 @@ class InputGateTest {
         now += 1_000
         assertTrue(gate.untouchedFor(2_000))
     }
-
-    @Test
-    fun aTapTicksOnceHoweverOftenThePageAsks() {
-        val taps = OncePerInput(gate)
-        assertFalse(taps.allow())
-        gate.note(starts = true)
-        assertTrue(taps.allow())
-        repeat(50) { assertFalse(taps.allow()) }
-        now += 300
-        gate.note(starts = true)
-        assertTrue(taps.allow())
-        gate.note(starts = true)
-        now += InputGate.WINDOW + 1
-        assertFalse("input that is no longer recent ticks nothing", taps.allow())
-    }
 }

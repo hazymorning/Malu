@@ -3,36 +3,34 @@ package io.github.hazymorning.malu.data
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.IOException
 import java.util.UUID
 
-/** The user's stylesheets, modules and scripts. */
 class LibraryStore(private val file: File, scope: CoroutineScope) {
     private val json = JsonFile(file, Library.serializer())
     private val saves = Coalesced(scope)
-    private val state = MutableStateFlow(Library())
     @Volatile private var written = Library()
     private val early = mutableListOf<(Library) -> Library>()
 
-    val library: StateFlow<Library> = state.asStateFlow()
+    val library: StateFlow<Library>
+        field = MutableStateFlow(Library())
 
-    private val unreadable = MutableStateFlow(false)
-    /** True when the saved library could not be read; the app shows an empty one until something new is saved. */
-    val loadFailed: StateFlow<Boolean> = unreadable.asStateFlow()
+    /** The saved library could not be read; an empty one shows until something new is saved. */
+    val loadFailed: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
-    private val isLoaded = MutableStateFlow(false)
-    val loaded: StateFlow<Boolean> = isLoaded.asStateFlow()
+    val loaded: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
-    private val unsaved = MutableStateFlow(false)
-    val saveFailed: StateFlow<Boolean> = unsaved.asStateFlow()
+    val saveFailed: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
     fun load() {
         val read = json.read()
         if (read == null && json.exists()) {
-            unreadable.value = true
+            loadFailed.value = true
             try {
                 // The next change replaces the file, but an update of the app may still get something out of this copy.
                 file.copyTo(file.resolveSibling("library.unreadable.json"), overwrite = true)
@@ -43,25 +41,20 @@ class LibraryStore(private val file: File, scope: CoroutineScope) {
         written = read ?: Library()
         val stored = read?.let { it.copy(blocks = it.blocks.withSafeIds()) }
         synchronized(early) {
-            state.value = early.fold(stored ?: Library()) { library, transform -> transform(library) }
-            isLoaded.value = true
+            library.value = early.fold(stored ?: Library()) { library, transform -> transform(library) }
+            loaded.value = true
             if (early.isNotEmpty() || stored != read) scheduleSave()
             early.clear()
         }
     }
 
     fun dismissLoadFailure() {
-        unreadable.value = false
+        loadFailed.value = false
     }
 
     fun add(kind: BlockKind, name: String, content: String, after: String? = null): Block {
         val block = Block(kind = kind, name = name, content = content)
-        update { library ->
-            val at = after?.let { id -> library.blocks.indexOfFirst { it.id == id } } ?: -1
-            val blocks = library.blocks.toMutableList()
-            if (at < 0) blocks += block else blocks.add(at + 1, block)
-            library.copy(blocks = blocks)
-        }
+        update { it.with(block, after) }
         return block
     }
 
@@ -80,53 +73,48 @@ class LibraryStore(private val file: File, scope: CoroutineScope) {
     }
 
     fun duplicate(id: String, name: String): Block? {
-        val original = state.value[id] ?: return null
+        val original = library.value[id] ?: return null
         // A copy is the user's own, also of a part of the Malu style: updates go to the original only.
         val copy = original.copy(id = UUID.randomUUID().toString(), name = name, part = null, base = null)
-        update { library ->
-            val at = library.blocks.indexOfFirst { it.id == id }
-            library.copy(blocks = library.blocks.toMutableList().apply { add(at + 1, copy) })
-        }
+        update { it.with(copy, after = id) }
         return copy
     }
 
     fun delete(id: String): Removed? {
-        val library = state.value
-        val index = library.blocks.indexOfFirst { it.id == id }
+        val blocks = library.value.blocks
+        val index = blocks.indexOfFirst { it.id == id }
         if (index < 0) return null
         update { it.copy(blocks = it.blocks.filterNot { block -> block.id == id }) }
-        return Removed(library.blocks[index], index)
+        return Removed(blocks[index], index)
     }
 
     fun restore(removed: Removed) = restore(listOf(removed))
 
-    fun restore(removed: List<Removed>) = update { library ->
-        val blocks = library.blocks.toMutableList()
-        for (each in removed.asReversed()) {
-            if (blocks.none { it.id == each.block.id }) blocks.add(each.index.coerceAtMost(blocks.size), each.block)
-        }
-        library.copy(blocks = blocks)
+    fun restore(removed: List<Removed>) = update {
+        removed.asReversed().fold(it) { library, (block, index) -> library.restored(block, index) }
     }
 
-    fun reorder(kind: BlockKind, ids: List<String>) = update { library ->
-        val named = ids.distinct().mapNotNull { id -> library[id]?.takeIf { it.kind == kind } }
-        val places = named.mapTo(HashSet()) { it.id }
-        val next = named.iterator()
-        library.copy(blocks = library.blocks.map { if (it.id in places) next.next() else it })
-    }
+    fun reorder(kind: BlockKind, ids: List<String>) = update { it.ordered(kind, ids) }
 
     fun move(kind: BlockKind, from: Int, to: Int) = update { library ->
-        val ofKind = library.of(kind).toMutableList()
-        if (from !in ofKind.indices || to !in ofKind.indices || from == to) return@update library
-        ofKind.add(to, ofKind.removeAt(from))
-        val reordered = ofKind.iterator()
-        library.copy(blocks = library.blocks.map { if (it.kind == kind) reordered.next() else it })
+        val ids = library.of(kind).mapTo(mutableListOf()) { it.id }
+        if (from !in ids.indices || to !in ids.indices) return@update library
+        ids.add(to, ids.removeAt(from))
+        library.ordered(kind, ids)
+    }
+
+    /** Applies [transform] and returns what takes it back, and only it. */
+    fun change(transform: (Library) -> Library): () -> Unit {
+        val before = library.value
+        update(transform)
+        val after = library.value
+        return { update { it.undone(before, after) } }
     }
 
     fun update(transform: (Library) -> Library) {
         synchronized(early) {
-            state.update(transform)
-            if (!isLoaded.value) {
+            library.update(transform)
+            if (!loaded.value) {
                 early += transform
                 return
             }
@@ -134,15 +122,14 @@ class LibraryStore(private val file: File, scope: CoroutineScope) {
         scheduleSave()
     }
 
-    /** Writes the library now; true when the disk holds it as it is. */
-    fun flush(): Boolean = isLoaded.value && write()
+    fun flush(): Boolean = loaded.value && write()
 
     @Synchronized
     private fun write(): Boolean {
-        val library = state.value
-        val saved = library == written || json.tryWrite(library)
-        if (saved) written = library
-        unsaved.value = !saved
+        val current = library.value
+        val saved = current == written || json.tryWrite(current)
+        if (saved) written = current
+        saveFailed.value = !saved
         return saved
     }
 
