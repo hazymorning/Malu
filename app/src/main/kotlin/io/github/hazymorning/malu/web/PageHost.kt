@@ -272,14 +272,13 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
             "problem" -> listener.onProblem(
                 PageProblem(message.text("code") ?: "failed", message.text("detail").orEmpty(), message.text("message").orEmpty()),
             )
-            "error" -> listener.onProblem(
-                PageProblem(
-                    code = "script",
-                    detail = message.text("message").orEmpty(),
-                    script = message.text("source")?.let { loaded.page.scripts[it.removePrefix(PageBuilder.ORIGIN)]?.id },
-                    line = message["line"].asInt() ?: 0,
-                ),
-            )
+            "error" -> {
+                val line = message["line"].asInt() ?: 0
+                val place = message.text("source")?.let { loaded.page.scripts[it.removePrefix(PageBuilder.ORIGIN)] }?.locate(line)
+                listener.onProblem(
+                    PageProblem(code = "script", detail = message.text("message").orEmpty(), script = place?.first?.id, line = place?.second ?: line),
+                )
+            }
             "tap" -> if (taps.allow()) view?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             "module" -> message.text("id")?.let { id -> if (edits()) listener.onModule(id, message.texts("leads")) }
             "popups" -> listener.onPopups(message.flag("open"))

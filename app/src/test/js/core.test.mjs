@@ -59,7 +59,7 @@ test("a change from Home Assistant draws again what shows that entity, and what 
   );
   assert.equal(page.$("#desk").textContent, "100 %");
   assert.equal(page.$("#hall").textContent, "Off");
-  assert.equal(page.$("#lit").textContent, "1 on");
+  assert.equal(page.$("#lit").textContent, "Light on");
   page.$("#hall span").textContent = "untouched";
   page.push({ changed: { "light.desk": lamp("light.desk", 128) } });
   await page.tick(20);
@@ -68,7 +68,7 @@ test("a change from Home Assistant draws again what shows that entity, and what 
   page.push({ changed: { "light.hall": lamp("light.hall", 255) } });
   await page.tick(20);
   assert.equal(page.$("#hall").textContent, "100 %");
-  assert.equal(page.$("#lit").textContent, "2 on", "a count is drawn again when an entity it counts changes");
+  assert.equal(page.$("#lit").textContent, "2 lights on", "a count is drawn again when an entity it counts changes");
   page.$(".grid").insertAdjacentHTML("beforeend", `<span id="late" data-show="light.desk light"></span>`);
   await page.tick();
   assert.equal(page.$("#late").textContent, "50 %", "what a script puts into the page is drawn at once");
@@ -147,6 +147,35 @@ test("a view is drawn once as it opens, before the transition takes its picture"
   assert.deepEqual(plain(page.window.drawn), ["cellar"]);
 });
 
+const ASKS = `(window.maluStyle ??= []).push(({ answers, draw, setText }) => {
+  window.drawn = [];
+  const pastOf = answers("test", (id) => ha.history(id, 24).then(() => "told"));
+  draw(".tile, .room, .player", (element) => {
+    window.drawn.push(element.id);
+    if (element.dataset.asks) setText(element, pastOf(element.dataset.asks) ?? "asked");
+  });
+});`;
+
+test("the page draws everything once at its start, asks for no past, and draws again only what asked as an answer comes", async (t) => {
+  const page = await board(t,
+    [`<header class="greeting"><p data-today="calendar.none"></p><h1><span data-greeting></span></h1></header>
+      <a class="room" id="room" data-area="desk"><span class="picture"><img alt=""></span><span data-count="light.desk"></span></a>
+      <button class="tile" id="lamp" data-entity="light.desk"><span class="status"><span data-show="light.desk light"></span></span></button>
+      <section class="player" id="player" data-player="media_player.desk"></section>`],
+    { parts: [style, malu("script-music.js"), ASKS],
+      states: { "light.desk": lamp("light.desk", 255), "media_player.desk": entity("media_player.desk", "playing", { media_title: "Song" }) } });
+  await page.tick(200);
+  assert.deepEqual(plain(page.window.drawn), ["room", "lamp", "player"]);
+  assert.deepEqual(page.reads("history"), []);
+  page.$("#lamp").insertAdjacentHTML("afterend", `<p class="tile" id="past" data-asks="light.desk"></p>`);
+  await page.tick(200);
+  assert.deepEqual([plain(page.window.drawn).slice(3), page.$("#past").textContent], [["past"], "asked"]);
+  respond(page, page.reads("history")[0], {});
+  await page.tick(200);
+  assert.deepEqual([plain(page.window.drawn).slice(3), page.$("#past").textContent], [["past", "past"], "told"]);
+  assert.deepEqual(page.errors(), []);
+});
+
 test("entities joined by commas show as one number, their mean or with low or high their lowest or highest; one without a number does not count", async (t) => {
   const sensor = (id, state) => entity(id, state, { unit_of_measurement: "°C" });
   const list = "sensor.a,sensor.b,sensor.c";
@@ -157,7 +186,7 @@ test("entities joined by commas show as one number, their mean or with low or hi
       "sensor.d": sensor("sensor.d", "unknown") } },
   );
   const shown = () => ["mean", "low", "high", "none"].map((id) => page.$(`#${id}`).textContent);
-  assert.deepEqual(shown(), ["21.5°", "20°", "23°", "Unavailable"]);
+  assert.deepEqual(shown(), ["21.5°", "20°", "23°", "Offline"]);
   page.push({ changed: { "sensor.c": sensor("sensor.c", "26") } });
   await page.tick(20);
   assert.deepEqual(shown(), ["23°", "20°", "26°", "26"], "a change of any of them draws it again");
@@ -199,7 +228,7 @@ test("values and counts in a view that does not show wait for it, and show what 
   assert.deepEqual([page.$("#there").textContent, page.$("#lit").textContent], ["", ""]);
   page.window.location.hash = "#hall";
   await page.tick(40);
-  assert.deepEqual([page.$("#there").textContent, page.$("#lit").textContent], ["50 %", "1 on"]);
+  assert.deepEqual([page.$("#there").textContent, page.$("#lit").textContent], ["50 %", "Light on"]);
 });
 
 test("what says how long ago something was moves on with the clock, in a format of a part as well", async (t) => {
@@ -231,7 +260,7 @@ test("a binary sensor says what on and off mean for its kind", async (t) => {
   assert.deepEqual(said(), ["Closed", "Clear", "Disconnected", "Locked", "Normal", "Dry", "OK", "Off"]);
 });
 
-test("a robot's status shows how far it got while it cleans or pauses, else its battery, from the sensors its card lists", async (t) => {
+test("a robot's status shows how far it got while it cleans or pauses, at its dock that it charges, else what it does", async (t) => {
   const rover = (state) => entity("vacuum.rover", state, { friendly_name: "Rover", battery_level: 90 });
   const share = (id, value, more = {}) => entity(id, String(value), { unit_of_measurement: "%", ...more });
   const battery = (value) => share("sensor.rover_battery", value, { device_class: "battery" });
@@ -243,21 +272,163 @@ test("a robot's status shows how far it got while it cleans or pauses, else its 
     { states: { "vacuum.rover": rover("docked"), "sensor.rover_battery": battery(100), "sensor.rover_done": share("sensor.rover_done", 0) } },
   );
   const shown = () => ["listed", "battery", "bare"].map((id) => page.$(`#${id} .status`).textContent);
-  assert.deepEqual(shown(), ["Docked", "Docked", "Docked"], "at its dock, its state alone");
+  assert.deepEqual(shown(), ["Ready", "Ready", "Charging · 90 %"], "a card that lists no battery goes by the robot's own");
 
+  page.push({ changed: { "sensor.rover_battery": battery(80) } });
+  await page.tick(20);
+  assert.deepEqual(shown(), ["Charging · 80 %", "Charging · 80 %", "Charging · 90 %"], "a sensor its card lists draws it again");
   page.push({ changed: { "vacuum.rover": rover("cleaning"), "sensor.rover_done": share("sensor.rover_done", 40) } });
   await page.tick(20);
-  assert.deepEqual(shown(), ["Cleaning · 40 %", "Cleaning · 100 %", "Cleaning · 90 %"],
-    "a card that lists no progress shows the battery, one that lists nothing the robot's own");
-  page.push({ changed: { "sensor.rover_done": share("sensor.rover_done", 55), "sensor.rover_battery": battery(80) } });
-  await page.tick(20);
-  assert.deepEqual(shown(), ["Cleaning · 55 %", "Cleaning · 80 %", "Cleaning · 90 %"], "a sensor its card lists draws it again");
-  page.push({ changed: { "vacuum.rover": rover("paused") } });
+  assert.deepEqual(shown(), ["Cleaning · 40 %", "Cleaning", "Cleaning"], "a share is always one of the work, never of the battery");
+  page.push({ changed: { "vacuum.rover": rover("paused"), "sensor.rover_done": share("sensor.rover_done", 55) } });
   await page.tick(20);
   assert.equal(page.$("#listed .status").textContent, "Paused · 55 %");
   page.push({ changed: { "vacuum.rover": rover("returning") } });
   await page.tick(20);
-  assert.deepEqual(shown(), ["Returning · 80 %", "Returning · 80 %", "Returning · 90 %"], "on its way home, its battery");
+  assert.deepEqual(shown(), ["Returning", "Returning", "Returning"]);
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a line says what is on in few words: lamps, a TV, music, devices, a window and a heater; a room's card the first of them", async (t) => {
+  const named = (id, state, name, more = {}) => entity(id, state, { friendly_name: name, ...more });
+  const home = {
+    "light.all": named("light.all", "on", "Bad lamps", { entity_id: ["light.a", "light.b"] }),
+    "light.a": named("light.a", "on", "Bad ceiling"), "light.b": named("light.b", "on", "Badezimmer mirror"),
+    "media_player.tv": named("media_player.tv", "on", "Bad TV", { device_class: "tv" }), "media_player.box": named("media_player.box", "playing", "Bad box"),
+    "fan.bad": named("fan.bad", "on", "Bad fan"), "switch.plug": named("switch.plug", "on", "Bad plug"),
+    "binary_sensor.window": named("binary_sensor.window", "on", "Bad window", { device_class: "door" }),
+    "climate.bad": named("climate.bad", "heat", "Bad heater", { hvac_action: "heating" }),
+    "sensor.oven": named("sensor.oven", "finished", "Bad oven"),
+  };
+  const all = "light.all light.a media_player.tv media_player.box fan.bad switch.plug binary_sensor.window climate.bad";
+  const own = `(window.maluStyle ??= []).push(({ TELLS, redraw }) => {
+    window.addEventListener("own", () => { TELLS.unshift([(id) => id === "switch.plug", () => "Kettle boils"], [(id) => id === "fan.bad", () => ""]); redraw(); });
+  });`;
+  const page = await board(t,
+    [`<header class="greeting" data-view="home"><p id="line"><span data-count="${all}"></span></p><h1>Bad</h1></header>
+      <a class="room" id="card"><span class="picture"><img alt=""></span><span class="text"><span class="name">Bad</span><span class="status" data-count="${all}"></span></span></a>
+      <p id="oven" data-count="light.b sensor.oven=run|finished" data-unit="to look at" data-none="Nothing"></p>`],
+    { parts: [style, own], states: home },
+  );
+  const said = async (...off) => {
+    page.push({ changed: Object.fromEntries(off.map((id) => [id, { ...home[id], state: "off" }])) });
+    await page.tick(20);
+    return [page.$("#line").textContent, page.$("#card .status").textContent];
+  };
+  assert.deepEqual(await said(), ["2 lights on · TV on", "2 lights on"], "a group's lamps count once each");
+  assert.deepEqual(await said("light.b"), ["Light on · TV on", "Light on"]);
+  assert.deepEqual(await said("light.a"), ["TV on · Music playing", "TV on"]);
+  assert.deepEqual(await said("media_player.tv"), ["Music playing · 2 devices on", "Music playing"]);
+  assert.deepEqual(await said("media_player.box", "switch.plug"), ["Fan on · Window open", "1 device on"], "one goes by its name without the place's, where that fits");
+  assert.ok(page.$("#card").classList.contains("on"));
+  assert.deepEqual(await said("fan.bad"), ["Window open · Heating", "Window open"], "a window is one by its name, whatever its contact calls it");
+  assert.ok(!page.$("#card").classList.contains("on"), "a room that is only aired or heated is not in use");
+  assert.equal(page.$("#oven").textContent, "1 to look at", "a unit names what is counted, and an entity counts in the states it is given");
+
+  const idle = { ...home["climate.bad"], attributes: { ...home["climate.bad"].attributes, hvac_action: "idle" } };
+  page.push({ changed: { "climate.bad": idle, "light.b": home["light.b"], "sensor.oven": { ...home["sensor.oven"], state: "inactive" } } });
+  assert.deepEqual(await said(), ["Window open · Light on", "Window open"], "what the heater rests for goes first");
+  assert.equal(page.$("#oven").textContent, "1 to look at");
+  assert.deepEqual(await said("binary_sensor.window"), ["Light on", "Light on"]);
+  assert.deepEqual(await said("light.b"), ["All off", "All off"], "a heater that only would heat is not on");
+  assert.equal(page.$("#oven").textContent, "Nothing");
+
+  page.push({ changed: { "switch.plug": home["switch.plug"], "light.b": home["light.b"] } });
+  page.window.dispatchEvent(new page.window.Event("own"));
+  await page.tick(20);
+  assert.equal(page.$("#line").textContent, "Kettle boils · Light on", "a script's own words go before");
+  page.push({ changed: { "fan.bad": home["fan.bad"] } });
+  assert.deepEqual(await said("switch.plug", "light.b"), ["All off", "All off"], "what a script has no word for is off");
+  assert.ok(!page.$("#card").classList.contains("on"));
+
+  page.push({ changed: Object.fromEntries(all.split(" ").concat("light.b").map((id) => [id, entity(id, "unavailable")])) });
+  assert.deepEqual(await said(), ["Offline", "Offline"], "while nothing is known of any, none is called off");
+  page.push({ changed: { "fan.bad": { ...home["fan.bad"], state: "off" } } });
+  assert.deepEqual(await said(), ["All off", "All off"]);
+  assert.deepEqual(page.errors(), []);
+});
+
+test("the line of all lights says in which rooms they are on, that of a room only how many", async (t) => {
+  const lamp = (id, state, members) => entity(`light.${id}`, state, members && { entity_id: members.map((each) => `light.${each}`) });
+  const card = (name, list) => `<a class="room"><span class="name">${name}</span><span class="status" data-count="${list}"></span></a>`;
+  const page = await board(t,
+    [`<a href="#lights" data-view-link="lights">Lights</a>
+      <header class="greeting"><p id="all" data-count="light.a light.b light.c light.d light.hall" data-none="All off"></p><h1>Lights</h1></header>
+      <header class="greeting"><p id="own" data-count="light.group"></p><h1>Bath</h1></header>`,
+      `<div data-view="home">${card("Bath", "light.group")}${card("Kitchen", "light.c")}${card("Office", "light.d")}</div>`],
+    { states: { "light.group": lamp("group", "on", ["a", "b"]), "light.a": lamp("a", "on"), "light.b": lamp("b", "on"),
+      "light.c": lamp("c", "on"), "light.d": lamp("d", "on"), "light.hall": lamp("hall", "on") } },
+  );
+  const said = async (...off) => {
+    page.push({ changed: Object.fromEntries(off.map((id) => [`light.${id}`, lamp(id, "off")])) });
+    await page.tick(20);
+    return [page.$("#all").textContent, page.$("#own").textContent];
+  };
+  assert.deepEqual(await said(), ["5 lights on in 3 rooms", "2 lights on"]);
+  assert.deepEqual(await said("d"), ["4 lights on · Bath and Kitchen", "2 lights on"]);
+  assert.deepEqual(await said("a", "c"), ["2 lights on · Bath", "Light on"]);
+  assert.deepEqual(await said("b"), ["Light on", "All off"], "a lamp in no room is just on");
+  assert.deepEqual(await said("hall"), ["All off", "All off"]);
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a line names who is at home, a door as it is called, and when something ran last", async (t) => {
+  const person = (id, state) => entity(`person.${id}`, state, { friendly_name: id.toUpperCase() });
+  const ran = (hours) => entity("script.night", "off", { last_triggered: hours === null ? null : new Date(NOW - hours * 36e5).toISOString() });
+  const door = entity("binary_sensor.contact", "on", { friendly_name: "Kontakt Wohnzimmer Balkontür", device_class: "opening" });
+  const page = await board(t,
+    [`<header class="greeting"><p id="who" data-count="person.a person.b person.c" data-none="Niemand"></p><h1>Menschen</h1></header>
+      <header class="greeting"><p id="line" data-count="binary_sensor.contact"></p><h1>Wohnzimmer</h1></header>
+      <a class="room" id="card"><span class="status" data-count="binary_sensor.contact"></span></a>
+      <p id="last" data-show="script.night:last_triggered last"></p>`],
+    { lang: "de", states: { "person.a": person("a", "home"), "person.b": person("b", "not_home"), "person.c": person("c", "home"),
+      "binary_sensor.contact": door, "script.night": ran(1) } },
+  );
+  const said = async (id, ...changed) => {
+    page.push({ changed: Object.fromEntries(changed.map((each) => [each.entity_id, each])) });
+    await page.tick(20);
+    return page.$(`#${id}`).textContent;
+  };
+  assert.equal(await said("who"), "A und C zu Hause");
+  assert.equal(await said("who", person("b", "home")), "3 zu Hause", "more than two are counted");
+  assert.equal(await said("who", person("a", "not_home"), person("b", "unknown"), person("c", "not_home")), "Niemand");
+  assert.equal(await said("line"), "Balkontür offen");
+  assert.equal(await said("card"), "Tür offen", "a card has room for the kind alone");
+  assert.match(await said("last"), /^Zuletzt \d\d:\d\d$/);
+  assert.equal(await said("last", ran(24)), "Zuletzt gestern");
+  assert.equal(await said("last", ran(72)), "Vor 3 Tagen");
+  assert.equal(await said("last", ran(null)), "Noch nie");
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a heater says what it heats to, and while it rests for an open window that; a switch what its device draws, a fan how fast", async (t) => {
+  const at = (minutes) => new Date(NOW - minutes * 6e4).toISOString();
+  const bath = (state, action, minutes = 60) => ({
+    ...entity("climate.bath", state, { current_temperature: 21.4, temperature: 22, hvac_action: action }), last_changed: at(minutes),
+  });
+  const window = (state, minutes = 30) => ({ ...entity("binary_sensor.window", state, { device_class: "window" }), last_changed: at(minutes) });
+  const watts = (value) => entity("sensor.plug_power", value, { device_class: "power", unit_of_measurement: "W" });
+  const tile = (id, format, info) => `<div class="tile" data-entity="${id}" data-info="${info}"><span class="status" data-show="${id} ${format}"></span></div>`;
+  const page = await board(t,
+    [tile("climate.bath", "heating", "sensor.bath binary_sensor.window") + tile("switch.plug", "power", "sensor.plug_power") + tile("fan.desk", "fan", "")
+      + tile("sensor.plug_power", "power", "")],
+    { states: {
+      "climate.bath": bath("heat", "heating"), "binary_sensor.window": window("off"), "switch.plug": entity("switch.plug", "on"),
+      "sensor.plug_power": watts("119.6"), "fan.desk": entity("fan.desk", "on", { percentage: 60 }),
+    } },
+  );
+  const said = async (...changed) => {
+    page.push({ changed: Object.fromEntries(changed.map((each) => [each.entity_id, each])) });
+    await page.tick(20);
+    return [...page.document.querySelectorAll(".status")].map((status) => status.textContent);
+  };
+  assert.deepEqual(await said(), ["Heating to 22°", "On · 120 W", "60 %", "120 W"]);
+  assert.deepEqual(await said(bath("heat", "idle"), watts("2.34"), entity("fan.desk", "on")), ["21.4° → 22°", "On · 2.3 W", "On", "2.3 W"]);
+  assert.deepEqual(await said(window("on"), watts("unavailable"), entity("fan.desk", "off")), ["Window open", "On", "Off", "Offline"]);
+  assert.equal((await said(bath("heat", "heating")))[0], "Heating to 22°", "one that heats all the same does not rest");
+  assert.equal((await said(bath("off", "off", 29)))[0], "Window open", "turned off once the window opened, it rests for it");
+  assert.equal((await said(bath("off", "off", 31)))[0], "21.4° · Off", "one that was off before is just off");
+  assert.deepEqual(await said(bath("unavailable"), entity("switch.plug", "off"), watts("0")), ["Offline", "Off", "Off", "0 W"]);
   assert.deepEqual(page.errors(), []);
 });
 
@@ -1260,10 +1431,10 @@ test("an app a player reports by its package goes by its name: a known one as it
     await page.tick(20);
     return page.$("#box").textContent;
   };
-  assert.equal(page.$("#box").textContent, "Playing · Netflix");
-  assert.equal(await said("com.google.android.apps.tv.launcherx"), "Playing · Home screen");
-  assert.equal(await said("com.google.android.gms:persistent"), "Playing · Google services", "a process after a colon counts as its app");
-  assert.equal(await said("de.example.fancyplayer"), "Playing · Fancyplayer", "any other by the last word of its package that says something");
+  assert.equal(page.$("#box").textContent, "Netflix");
+  assert.equal(await said("com.google.android.apps.tv.launcherx"), "Home screen");
+  assert.equal(await said("com.google.android.gms:persistent"), "Google services", "a process after a colon counts as its app");
+  assert.equal(await said("de.example.fancyplayer"), "Fancyplayer", "any other by the last word of its package that says something");
 });
 
 test("a speaker's tile says what its twin plays as the page appears, though the card that names the twin is in another view", async (t) => {

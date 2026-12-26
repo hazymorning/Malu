@@ -17,7 +17,7 @@ object Cards {
         operator fun invoke(@StringRes text: Int): String = string(text)
     }
 
-    /** With [where] the tile is a favorite that names the place it comes from; its more-info view also shows [info]. */
+    /** With [where] the tile is a favorite that names the place it comes from; its status and its more-info view also tell of [info]. */
     fun tile(entity: EntityState, name: String, where: String? = null, info: List<EntityState> = emptyList()): String {
         val id = entity.entityId
         val action = actionOf(entity)
@@ -28,7 +28,8 @@ object Cards {
                 add("data-where" to where)
             }
             add("data-entity" to id)
-            if (action != null) add("data-action" to action) else add("data-info" to ids(info).ifEmpty { null })
+            if (action != null) add("data-action" to action)
+            if (action == null || info.isNotEmpty()) add("data-info" to ids(info).ifEmpty { null })
             if (dims) add("data-drag" to "light")
             // A thermostat is in its mode all season; its tile stands out while it does something about it.
             if ("hvac_action" in entity.attributes) add("data-match" to AT_WORK)
@@ -44,7 +45,7 @@ object Cards {
             attributes = attributes,
             icon = (if (dims) FILL else "") + icon(iconOf(entity), attributes = if (entity.domain == "weather") attr("data-weather", id) else ""),
             face = escape(name),
-            status = statusOf(entity),
+            status = if (entity.domain == "switch" && info.any { it.isPower() }) show(id, "power") else statusOf(entity),
         )
     }
 
@@ -179,6 +180,8 @@ object Cards {
 
     fun EntityState.isBattery(): Boolean = domain == "sensor" && deviceClass() == "battery"
 
+    fun EntityState.isPower(): Boolean = domain == "sensor" && deviceClass() == "power"
+
     fun EntityState.members(): List<String> = attributes.texts("entity_id")
 
     /** A light whose color modes are not known yet is taken to dim. */
@@ -253,6 +256,7 @@ object Cards {
             unit == "°C" || unit == "°F" -> "temp"
             unit == "%" -> "pct"
             entity.deviceClass() == "timestamp" -> "when"
+            entity.isPower() -> "power"
             entity.state.toDoubleOrNull() != null || unit != null -> "unit"
             else -> "state"
         }

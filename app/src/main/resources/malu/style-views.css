@@ -802,34 +802,24 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   display: none;
 }
 
+/* Larger than other round keys, and close enough to each other to stay clear of the ring. */
 .dial-keys {
   position: absolute;
   bottom: 18px;
   left: 50%;
   display: flex;
-  gap: calc(2 * var(--edge));
+  gap: calc(2 * var(--edge) - 16px);
   translate: -50% 0;
 }
 
-.dial-keys .round.main, .dimmer-keys .round.main {
-  width: 64px;
-  height: 64px;
-}
-
-/* A thermostat's minus and plus are larger; the pair keeps its width, so that it stays clear of the ring. */
-.dial.heat .dial-keys {
-  gap: calc(2 * var(--edge) - 16px);
-}
-
-.dial.heat .dial-keys .round {
+.dial-keys .round {
   width: 56px;
   height: 56px;
 }
 
-.dial-keys .round.main:not([data-does="start"]) > .start,
-.dial-keys .round.main:not([data-does="pause"]) > .pause,
-.dial-keys .round.main:not([data-does="dock"]) > .dock {
-  display: none;
+.dimmer-keys .round.main {
+  width: 64px;
+  height: 64px;
 }
 
 .dial.resting :is(.dial-knob, .dial-keys) {
@@ -839,6 +829,15 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
 
 .dial.heat.cool {
   --tint: var(--air);
+}
+
+/* While it rests for an open window, the ring says so in the color of openings and is without its own. */
+.dial.heat.paused {
+  --tint: var(--ink-muted);
+}
+
+.dial.paused .dial-label {
+  color: var(--air);
 }
 
 /* --mix: how strongly a tick shows its tone, set by the script from its distance to the knob. */
@@ -941,10 +940,6 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   margin-bottom: -6px;
 }
 
-.dial.vacuum.low, .dial.vacuum.error {
-  --tint: var(--heat);
-}
-
 .dial.vacuum .dial-fill {
   stroke: var(--tint);
 }
@@ -953,12 +948,8 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--tint) 45%, transparent));
 }
 
-.dial.vacuum.cleaning .doing, .dial.vacuum.low .doing, .dial.vacuum.error .doing {
+.dial.vacuum.cleaning .doing {
   color: var(--tint);
-}
-
-.dial.vacuum .dial-keys {
-  bottom: 6px;
 }
 
 .dial.vacuum .dial-value .unit, .dimmer .dial-value .unit {

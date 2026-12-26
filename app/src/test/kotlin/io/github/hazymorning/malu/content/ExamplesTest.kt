@@ -77,6 +77,8 @@ class ExamplesTest {
         humidity("sensor.kitchen_humidity", "Kitchen Humidity", "55"),
         entity("binary_sensor.kitchen_window", "on", "friendly_name" to "Kitchen Window", "device_class" to "window"),
         entity("switch.coffee_machine", "off", "friendly_name" to "Coffee Machine"),
+        entity("sensor.coffee_machine_power", "0", "friendly_name" to "Coffee Machine Power", "device_class" to "power", "unit_of_measurement" to "W"),
+        entity("switch.coffee_machine_child_lock", "off", "friendly_name" to "Coffee Machine Child Lock"),
         entity("light.bedroom_ceiling", "off", "friendly_name" to "Bedroom Ceiling", "supported_color_modes" to listOf("color_temp")),
         entity("light.bedside_lamp", "on", "friendly_name" to "Bedside Lamp", "supported_color_modes" to listOf("hs", "color_temp"), "brightness" to 60),
         // Switched off at the wall: unavailable for now, yet still there.
@@ -101,6 +103,9 @@ class ExamplesTest {
             "supported_features" to 14204,
         ),
         entity("sensor.robot_battery", "100", "friendly_name" to "Robot Battery", "device_class" to "battery", "unit_of_measurement" to "%"),
+        entity("sensor.robot_filter_left", "71", "friendly_name" to "Robot Filter left", "unit_of_measurement" to "%"),
+        entity("sensor.robot_cleaning_progress", "100", "friendly_name" to "Robot Cleaning progress", "unit_of_measurement" to "%"),
+        entity("sensor.robot_current_room", "unknown", "friendly_name" to "Robot Current room"),
         entity("image.robot_map", "2026-12-18T15:00:00+00:00", "friendly_name" to "Robot Map"),
         entity("lock.front_door", "locked", "friendly_name" to "Front Door", "supported_features" to 0),
         temperature("sensor.outdoor_temperature", "Outdoor Temperature", "7.4"),
@@ -126,6 +131,7 @@ class ExamplesTest {
             add(buildJsonObject { put("id", "climate_sensor"); put("area_id", "kitchen") })
             add(buildJsonObject { put("id", "kitchen_speaker"); put("area_id", "kitchen") })
             add(buildJsonObject { put("id", "robot"); put("area_id", null as String?) })
+            add(buildJsonObject { put("id", "plug"); put("area_id", "kitchen") })
         },
         buildJsonObject {
             put("entities", buildJsonArray {
@@ -135,7 +141,7 @@ class ExamplesTest {
                         "climate.living_room", "sensor.living_room_temperature", "sensor.living_room_humidity", "binary_sensor.living_room_window",
                         "fan.living_room_fan", "cover.living_room_curtains", "scene.living_room_evening", "scene.living_room_movie",
                     ),
-                    "kitchen" to listOf("light.kitchen_ceiling", "light.kitchen_counter", "binary_sensor.kitchen_window", "switch.coffee_machine"),
+                    "kitchen" to listOf("light.kitchen_ceiling", "light.kitchen_counter", "binary_sensor.kitchen_window"),
                     "bedroom" to listOf(
                         "light.bedroom_ceiling", "light.bedside_lamp", "light.bedroom_desk", "sensor.bedroom_temperature", "cover.bedroom_blinds",
                         "scene.bedroom_night",
@@ -147,8 +153,13 @@ class ExamplesTest {
                 add(entry("sensor.kitchen_humidity", device = "climate_sensor"))
                 add(entry("media_player.kitchen_speaker", device = "kitchen_speaker", platform = "linkplay"))
                 add(entry("media_player.kitchen_speaker_2", device = "kitchen_speaker", platform = "music_assistant"))
+                add(entry("switch.coffee_machine", device = "plug"))
+                add(entry("sensor.coffee_machine_power", device = "plug"))
+                add(entry("switch.coffee_machine_child_lock", device = "plug", category = 0))
                 add(entry("vacuum.robot", device = "robot"))
-                add(entry("sensor.robot_battery", device = "robot", category = 1))
+                for (id in listOf("sensor.robot_battery", "sensor.robot_filter_left", "sensor.robot_cleaning_progress", "sensor.robot_current_room")) {
+                    add(entry(id, device = "robot", category = 1))
+                }
                 add(entry("image.robot_map", device = "robot"))
                 add(entry("light.all_lamps", platform = "group"))
                 add(entry("light.helper", area = "living_room", hidden = true))
@@ -193,8 +204,10 @@ class ExamplesTest {
         return (lists + shown).filter { it.isNotEmpty() }.toSet()
     }
 
-    // A vacuum's battery is for diagnostics, yet the vacuum's tile shows it.
-    private fun checkViews(blocks: List<Block>, hidden: Set<String> = registry.leftOut - "sensor.robot_battery", entities: List<EntityState> = home) {
+    // What a vacuum's tile lists of its device is for diagnostics.
+    private val listed = setOf("sensor.robot_battery", "sensor.robot_cleaning_progress", "sensor.robot_current_room")
+
+    private fun checkViews(blocks: List<Block>, hidden: Set<String> = registry.leftOut - listed, entities: List<EntityState> = home) {
         val html = page(blocks)
         val links = values(html, "data-view-link")
         assertEquals("the start is the first view", Examples.START, links.first())
@@ -233,7 +246,7 @@ class ExamplesTest {
         assertTrue(head, head.contains("""<p><span data-show="sensor.living_room_temperature temp"></span> · <span data-show="sensor.living_room_humidity pct"></span> · """))
         val climate = module(blocks, "Living Room · Climate")
         assertEquals(listOf("climate.living_room", "binary_sensor.living_room_window", "fan.living_room_fan"), values(climate, "data-entity"))
-        assertTrue(climate, climate.contains("""data-entity="climate.living_room" data-info="sensor.living_room_temperature sensor.living_room_humidity" """))
+        assertTrue(climate, climate.contains("""data-entity="climate.living_room" data-info="sensor.living_room_temperature sensor.living_room_humidity binary_sensor.living_room_window" """))
         assertEquals(listOf("cover.living_room_curtains"), values(module(blocks, "Living Room · Devices"), "data-entity"))
         assertFalse("the bedroom's one reading stands in its head", modules(blocks).any { it.name == "Bedroom · Climate" })
 
@@ -246,7 +259,7 @@ class ExamplesTest {
         val withSofa = dashboard(home + sofa, chosen)
         assertTrue(module(withSofa, "Living Room · Header").contains("""<p><span data-show="sensor.living_room_sofa temp"></span>"""))
         val tiles = module(withSofa, "Living Room · Climate")
-        assertTrue(tiles, tiles.contains("""data-entity="climate.living_room" data-info="sensor.living_room_sofa sensor.living_room_humidity" """))
+        assertTrue(tiles, tiles.contains("""data-entity="climate.living_room" data-info="sensor.living_room_sofa sensor.living_room_humidity binary_sensor.living_room_window" """))
         assertEquals(
             listOf("climate.living_room", "binary_sensor.living_room_window", "fan.living_room_fan", "sensor.living_room_temperature"),
             values(tiles, "data-entity"),
@@ -459,15 +472,47 @@ class ExamplesTest {
     }
 
     @Test
-    fun aVacuumListsTheBatteryAndTheMapsOfItsDeviceForItsStatusAndItsView() {
+    fun aPlugSaysWhatItsDeviceDrawsWhereOneSensorIsOfItAlone() {
+        val tile = Regex("""<button class="tile life" data-entity="switch.coffee_machine".*?</button>""")
+        assertEquals(
+            """<button class="tile life" data-entity="switch.coffee_machine" data-action="switch.toggle" data-info="sensor.coffee_machine_power">""" +
+                """<svg class="icon"><use href="#plug"/></svg><span class="text"><span class="name">Coffee Machine</span>""" +
+                """<span class="status"><span data-show="switch.coffee_machine power"></span></span></span></button>""",
+            tile.find(html)?.value,
+        )
+        // A strip with one sensor for two plugs, and one with a sensor for each, of which nothing tells which it is.
+        val second = entity("switch.kettle", "on", "friendly_name" to "Kettle")
+        val another = entity("sensor.kettle_power", "2000", "friendly_name" to "Kettle Power", "device_class" to "power", "unit_of_measurement" to "W")
+        for (more in listOf(second, another)) {
+            val strip = registry.copy(deviceOf = registry.deviceOf + (more.entityId to "plug"), areaOf = registry.areaOf + (more.entityId to "kitchen"))
+            assertTrue(tile.find(page(dashboard(home + more, strip)))!!.value.contains("""data-action="switch.toggle"><svg"""))
+        }
+    }
+
+    @Test
+    fun theLineOfARoomSaysThatItIsHeatedOrAWindowOpenTooButTheseAloneMakeNone() {
+        assertEquals("binary_sensor.kitchen_window", values(module(blocks, "Kitchen · Header"), "data-count").single().split(' ').last())
+        assertEquals(
+            listOf("climate.living_room", "binary_sensor.living_room_window"),
+            values(module(blocks, "Rooms"), "data-count").first().split(' ').takeLast(2),
+        )
+        val window = entity("binary_sensor.attic", "on", "friendly_name" to "Attic Window", "device_class" to "window")
+        val heater = entity("climate.attic", "heat", "friendly_name" to "Attic", "hvac_action" to "heating")
+        val top = Rooms(listOf(Area("attic", "Attic", null, null)), listOf(window, heater).associate { it.entityId to "attic" })
+        val attic = dashboard(listOf(window, heater), top, null)
+        assertEquals(emptyList<String>(), values(module(attic, "Attic · Header") + module(attic, "Rooms"), "data-count"))
+    }
+
+    @Test
+    fun aVacuumListsWhatItsDeviceTellsOfItForItsStatusAndItsView() {
         assertTrue(
             html,
             html.contains(
-                """<button class="tile life" data-entity="vacuum.robot" data-info="sensor.robot_battery image.robot_map"><svg class="icon"><use href="#vacuum"/></svg>""" +
+                """<button class="tile life" data-entity="vacuum.robot" data-info="${listed.joinToString(" ")} image.robot_map"><svg class="icon"><use href="#vacuum"/></svg>""" +
                     """<span class="text"><span class="name">Robot</span><span class="status"><span data-show="vacuum.robot vacuum"></span></span></span></button>""",
             ),
         )
-        assertFalse(html.contains("data-entity=\"sensor.robot_battery\"") || html.contains("data-entity=\"image.robot_map\""))
+        assertFalse(values(html, "data-entity").any { it.startsWith("sensor.robot_") || it.startsWith("image.robot_") })
         // Without the registry nothing tells which entities belong to the vacuum.
         val alone = page(dashboard(home, Rooms.NONE))
         assertTrue(
@@ -482,8 +527,8 @@ class ExamplesTest {
     fun theFacesOpenAViewOfThePeople() {
         assertTrue(html.contains("""<a class="people" href="#people" data-view-link="people" aria-label="People">"""))
         assertEquals(
-            "<header class=\"greeting\" data-view=\"people\">\n  <p><span data-count=\"person.alex person.sam\" data-none=\"Nobody at home\" " +
-                "data-unit=\"at home\"></span></p>\n  <h1>People</h1>\n</header>",
+            "<header class=\"greeting\" data-view=\"people\">\n  <p><span data-count=\"person.alex person.sam\" data-none=\"Nobody at home\">" +
+                "</span></p>\n  <h1>People</h1>\n</header>",
             module(blocks, "People · Header"),
         )
         val people = module(blocks, "People")
@@ -491,7 +536,7 @@ class ExamplesTest {
         assertTrue(Examples.PEOPLE in Cards.viewsOf(module(blocks, "Back")))
         val de = texts("values-de")
         val german = page(dashboard(home, texts = de))
-        assertTrue(german.contains("data-none=\"${de.string(R.string.example_nobody_home)}\" data-unit=\"${de.string(R.string.example_at_home)}\""))
+        assertTrue(german.contains("data-none=\"${de.string(R.string.example_nobody_home)}\""))
         checkViews(blocks)
     }
 
@@ -566,7 +611,7 @@ class ExamplesTest {
         for (name in listOf("Living Room · Speaker", "Living Room · TV", "Kitchen")) assertTrue(name, html.contains("<span class=\"name\">$name</span>"))
         assertTrue(html.contains("<button class=\"pick\" popovertarget=\"speakers\" data-in=\"media\""))
         // The kitchen speaker's Music Assistant player plays through it and has no place of its own.
-        assertTrue(html.contains("""<button class="option" data-speaker="media_player.kitchen_speaker" data-twin="media_player.kitchen_speaker_2"><span class="thumb" aria-hidden="true">"""))
+        assertTrue(html.contains("""<button class="option" data-speaker="media_player.kitchen_speaker" data-twin="media_player.kitchen_speaker_2" data-press><span class="name">Kitchen</span><svg class="icon"><use href="#check"/></svg></button>"""))
         assertEquals(1, Regex("""media_player\.kitchen_speaker_2""").findAll(html).count())
         // The keys, each for what the speaker can do; the script gives them their speaker.
         for (action in listOf("shuffle_set", "media_previous_track", "media_play_pause", "media_next_track", "repeat_set")) {
@@ -577,7 +622,7 @@ class ExamplesTest {
         assertTrue(player, player.contains("""<button class="round main" data-do="media_player.media_play_pause" aria-label="Play"><svg class="icon when-paused">"""))
         assertTrue(player, player.contains("""<button class="step-key" data-step="-1" aria-label="Quieter">""") && player.contains("""<button class="step-key" data-step="1" aria-label="Louder">"""))
         assertTrue("a speaker that plays from Bluetooth gets the key for it", player.contains("""<button class="round key bluetooth" aria-label="Bluetooth" aria-pressed="false" hidden>"""))
-        for (gone in listOf("timeline", "class=\"ring\"", "class=\"round key mute\"", "pill source", "id=\"sources\"", "href=\"#check\"")) assertFalse(gone, player.contains(gone))
+        for (gone in listOf("timeline", "class=\"ring\"", "class=\"round key mute\"", "pill source", "id=\"sources\"")) assertFalse(gone, player.contains(gone))
         // The rooms keep their players; the media view has no list of rooms and no heading.
         assertFalse(html.contains("<section data-view=\"living_room media\""))
         assertTrue(html.contains("<section data-view=\"living_room\" data-where=\"Living Room\">\n  <div class=\"section-head\"><h2>Media</h2></div>"))

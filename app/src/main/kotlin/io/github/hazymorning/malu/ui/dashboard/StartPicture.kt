@@ -29,10 +29,10 @@ import java.io.IOException
 import java.util.concurrent.CompletableFuture
 
 /**
- * The dashboard's start view, for a cold start to show at once. A picture holds only for the window, configuration, build
- * and page it was taken with, and each night mode keeps one.
+ * The dashboard's start view, for a cold start to show at once, also the first one after an update of the app, which takes
+ * the longest. A picture holds only for the window, configuration and page it was taken with, and each night mode keeps one.
  */
-class StartPicture(private val folder: File, private val build: Lazy<Long>, private val scope: CoroutineScope) {
+class StartPicture(private val folder: File, private val scope: CoroutineScope) {
     private val lock = Mutex()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var page: String? = null
@@ -125,7 +125,6 @@ class StartPicture(private val folder: File, private val build: Lazy<Long>, priv
             density = configuration.densityDpi,
             fontScale = configuration.fontScale,
             language = configuration.locales[0].toLanguageTag(),
-            build = build.value,
         )
     }
 
@@ -143,9 +142,8 @@ internal data class PictureKey(
     val density: Int,
     val fontScale: Float,
     val language: String,
-    val build: Long,
 ) {
-    val prefix: String get() = "${if (night) "night" else "day"}_${width}x${height}_${density}_${fontScale}_${language}_${build}_"
+    val prefix: String get() = "${if (night) "night" else "day"}_${width}x${height}_${density}_${fontScale}_${language}_"
 
     fun name(page: String): String = prefix + page + PICTURE
 }

@@ -2,7 +2,7 @@
 (window.maluStyle ??= []).push((style) => {
   const {
     html, all, goBack, refuse, exists, friendly, listOf, setText, fill, made, esc, svg, still, MOVE, pictureSource,
-    setPicture, samples, cover, listed, mean, number, percent, word, draw, redraw, supports, attributes, live, tile, GONE,
+    setPicture, samples, cover, listed, mean, number, percent, word, draw, redraw, supports, attributes, live, GONE,
     dragAs, closeSheet, pullable, opens, appName, deviceOf, controlOf, SOUNDING, levelRow, playerKey, T, texts, share,
   } = style;
 
@@ -10,26 +10,30 @@
     de: {
       nothing: "Nichts läuft", music: "Musik", openMedia: "Medien öffnen", play: "Wiedergabe",
       chooseNow: (name) => `Lautsprecher wählen, gerade ${name}`, group: "Gruppieren",
-      groupCount: (n) => `Gruppieren, ${n} Lautsprecher spielen zusammen`, all: "Alle",
+      groupCount: (n) => `Gruppieren, ${n} Lautsprecher spielen zusammen`, groupVolume: "Gruppe",
       allVolume: (n) => `Lautstärke aller ${n} Lautsprecher`,
       repeat: (how) => `Wiederholen: ${how}`, repeats: { off: "aus", all: "alle", one: "einen Titel" },
       bluetoothOn: "Bluetooth einschalten", bluetoothOff: "Bluetooth ausschalten", party: "Partymodus", part: "Trennen",
-      gathering: "Gruppiert …", parting: "Wird getrennt …", playTogether: (n) => `${n} Lautsprecher spielen zusammen`,
-      allTogether: "Alle Lautsprecher zusammen", only: (name) => `Nur ${name}`,
+      gathering: "Gruppiert …", parting: "Wird getrennt …", allTogether: "Alle Lautsprecher zusammen",
+      playTogether: (n, of) => `${n < of ? `${n} von ${of}` : "Alle"} spielen zusammen`,
+      grouped: (n, of) => (n < of ? `${n} von ${of} gruppiert` : "Alle gruppiert"), everyone: "Alle Lautsprecher",
+      allBut: (name) => `Alle außer ${name}`, andMore: (name, n) => `${name} und ${n} weitere`, only: (name) => `Nur ${name}`,
       togetherWith: (name) => `Zusammen mit ${name}`, join: "Dazuholen", joining: "Kommt dazu …", leaving: "Geht …",
-      leads: "Gibt den Ton an", along: "Spielt mit", with: (names) => `Mit ${names}`,
+      along: "Spielt mit", otherGroup: "Andere Gruppe",
     },
     en: {
       nothing: "Nothing playing", music: "Music", openMedia: "Open media", play: "Play",
       chooseNow: (name) => `Choose speaker, now ${name}`, group: "Group speakers",
-      groupCount: (n) => `Group speakers, ${n} play together`, all: "All",
+      groupCount: (n) => `Group speakers, ${n} play together`, groupVolume: "Group",
       allVolume: (n) => `Volume of all ${n} speakers`,
       repeat: (how) => `Repeat: ${how}`, repeats: { off: "off", all: "all", one: "one title" },
       bluetoothOn: "Turn on Bluetooth", bluetoothOff: "Turn off Bluetooth", party: "Party mode", part: "Ungroup",
-      gathering: "Grouping …", parting: "Ungrouping …", playTogether: (n) => `${n} speakers play together`,
-      allTogether: "All speakers together", only: (name) => `Only ${name}`,
+      gathering: "Grouping …", parting: "Ungrouping …", allTogether: "All speakers together",
+      playTogether: (n, of) => `${n < of ? `${n} of ${of}` : "All"} play together`,
+      grouped: (n, of) => (n < of ? `${n} of ${of} grouped` : "All grouped"), everyone: "All speakers",
+      allBut: (name) => `All but ${name}`, andMore: (name, n) => `${name} and ${n} more`, only: (name) => `Only ${name}`,
       togetherWith: (name) => `Together with ${name}`, join: "Add", joining: "Joining …", leaving: "Leaving …",
-      leads: "Leads the group", along: "Plays along", with: (names) => `With ${names}`,
+      along: "Plays along", otherGroup: "Another group",
     },
   });
 
@@ -68,6 +72,15 @@
     const rooms = speakers();
     return [lead, ...rooms.filter((each) => each !== lead && list.includes(each)), ...list.filter((each) => each !== lead && !rooms.includes(each))];
   };
+
+  // A group in few words: two speakers by their names, all but one, and else what say makes of their number and that of all
+  // that can play together.
+  function together(group, say) {
+    const able = speakers().filter(groupable);
+    const apart = able.filter((id) => !group.includes(id));
+    if (group.length < (apart.length ? 3 : 2)) return namesOf(group);
+    return apart.length === 1 ? T.allBut(nameOf(apart[0])) : say(able.length - apart.length, able.length);
+  }
 
   // A teller's answer: {title, artist, picture, icon, wide, stop}, where stop labels a main key that stops.
   const tellers = [];
@@ -235,6 +248,7 @@
 
   const spoken = new WeakMap();
   function stage(player, now) {
+    pulls(player);
     const art = player.querySelector(":scope > .art");
     let loading = false;
     if (art) {
@@ -265,7 +279,11 @@
       skipped();
     }
     const title = player.querySelector(".title");
-    if (title) runTitle(title, false);
+    if (title) {
+      if (!hooked.has(title)) titles.observe(title);
+      hooked.add(title);
+      runTitle(title, false);
+    }
     keys(player, now);
     bluetooth(player, now);
     level(player, now);
@@ -344,16 +362,16 @@
     (row ?? holder).hidden = !ids.length && now.kind !== "gone";
     for (const key of row ? all(":scope > .step-key", row) : []) key.disabled = !ids.length;
     if (holder.hasAttribute("data-held")) return;
-    const together = now.group.length > 1;
+    const grouped = now.group.length > 1;
     const levels = ids.map((id) => number(ha.attr(id, "volume_level")) ?? 0);
     const average = mean(levels) || 0;
-    set(holder, "data-entity", together ? null : now.id);
-    set(holder, "data-drag", together ? "group" : "volume");
-    holder.classList.toggle("on", together && now.group.some((id) => ha.state(id) === "playing"));
-    setText(holder.querySelector(".name"), together ? T.all : T.volume);
+    set(holder, "data-entity", grouped ? null : now.id);
+    set(holder, "data-drag", grouped ? "group" : "volume");
+    holder.classList.toggle("on", grouped && now.group.some((id) => ha.state(id) === "playing"));
+    setText(holder.querySelector(".name"), grouped ? T.groupVolume : T.volume);
     const muted = ids.length > 0 && ids.every((id) => ha.attr(id, "is_volume_muted") === true);
     setText(holder.querySelector(".status"), !ids.length ? word("unavailable") : muted ? T.muted : percent(average * 100));
-    set(holder, "aria-label", together ? T.allVolume(now.group.length) : T.volume);
+    set(holder, "aria-label", grouped ? T.allVolume(now.group.length) : T.volume);
   }
   // A group's volume moves all in the proportions they had when it began: one at 0 stays there, a quiet one falls silent
   // only with all, and a muted one sounds again once the level rises.
@@ -391,7 +409,7 @@
     const grouped = now.group.length > 1;
     holder.querySelector(".spread")?.toggleAttribute("hidden", !grouped);
     if (!grouped) return closeSheet(popup);
-    fill(list, roomsOf(now).map((id) => tile(volumeSpec(id))).join(""));
+    fill(list, roomsOf(now).map((id) => levelRow(volumeSpec(id))).join(""));
   }
   function spreadTap(holder) {
     const popup = document.getElementById(holder.getAttribute("aria-controls"));
@@ -458,7 +476,7 @@
   function gathering(now, list) {
     const holder = document.querySelector("[data-joins]");
     if (!holder) return;
-    setText(document.querySelector("[data-together-line]"), now.group.length > 1 ? namesOf(now.group) : T.only(nameOf(now.id)));
+    setText(document.querySelector("[data-together-line]"), now.group.length > 1 ? together(now.group, T.grouped) : T.only(nameOf(now.id)));
     setText(document.querySelector("[data-together-title]"), T.togetherWith(nameOf(now.id)));
     const others = supports(now.id, "group") ? list.filter((id) => id !== now.id && supports(id, "group")) : [];
     fill(holder, others.map((id) => `<button class="tile media join" data-join="${esc(id)}" aria-pressed="false">${svg("check", "tick")}`
@@ -473,10 +491,10 @@
       row.toggleAttribute("data-pending", move !== undefined);
       set(row, "data-state", usable(id) ? null : "unavailable");
       setText(row.querySelector(".status"), move !== undefined ? (move ? T.joining : T.leaving)
-        : inside ? (id === now.lead ? T.leads : T.along) : sayOf(nowOf(id), id));
+        : inside ? T.along : apartSays(nowOf(id)));
     }
   }
-  async function together(row) {
+  async function join(row) {
     const id = row.dataset.join;
     const anchor = picked();
     const lead = leaderOf(anchor);
@@ -501,7 +519,8 @@
   function partyTile(list) {
     const key = document.querySelector("[data-party]");
     if (!key) return;
-    const grouped = list.filter((id) => groupOf(id).length > 1).length;
+    const able = list.filter(groupable);
+    const grouped = able.filter((id) => groupOf(id).length > 1).length;
     const apart = grouped > 0 && party !== "gathering";
     key.classList.toggle("on", apart && party !== "parting");
     key.classList.toggle("busy", party !== "");
@@ -512,7 +531,7 @@
     if (use) set(use, "href", apart ? "#unlink" : "#link");
     setText(key.querySelector(".name"), apart ? T.part : T.party);
     setText(key.querySelector(".status"), party === "gathering" ? T.gathering : party === "parting" ? T.parting
-      : grouped ? T.playTogether(grouped) : T.allTogether);
+      : grouped ? T.playTogether(grouped, able.length) : T.allTogether);
   }
   // The speaker shown stays with the music: parting, it becomes its group's leader; gathering, the one that leads.
   async function partyTap(key) {
@@ -536,26 +555,18 @@
     again();
   }
 
-  function sayOf(now, id) {
+  // What a speaker outside of the group does.
+  function apartSays(now) {
     if (now.kind === "gone") return word("unavailable");
-    const what = sounding(now) || now.kind === "told" ? (now.state === "paused" ? `${word("paused")} · ${now.title}` : now.title) : "";
-    const partners = now.group.filter((member) => member !== id);
-    return [partners.length ? T.with(namesOf(partners)) : "", what].filter(Boolean).join(" · ") || word(now.state);
+    if (now.group.length > 1) return T.otherGroup;
+    if (!sounding(now) && now.kind !== "told") return word(now.state);
+    return now.state === "paused" ? `${word("paused")} · ${now.title}` : now.title;
   }
 
   function chooser(player, mine) {
     for (const row of all("[data-speaker]", player)) {
-      const id = row.dataset.speaker;
-      const now = nowOf(id);
-      set(row, "aria-pressed", String(id === mine));
-      set(row, "data-state", now.kind === "gone" ? "unavailable" : null);
-      setText(row.querySelector(".status"), sayOf(now, id));
-      const image = row.querySelector(".thumb img");
-      if (!image) continue;
-      const was = image.getAttribute("src");
-      setPicture(image, sounding(now) || now.kind === "told" ? now.picture : null);
-      if (image.getAttribute("src") !== was) image.classList.remove("ready");
-      image.onload ??= () => image.classList.add("ready");
+      set(row, "aria-pressed", String(row.dataset.speaker === mine));
+      set(row, "data-state", usable(row.dataset.speaker) ? null : "unavailable");
     }
   }
   function choose(row) {
@@ -598,7 +609,8 @@
       ...playing(list).map((now) => ({
         ...open, hold: now.lead, listen: speakerIn(now, list), icon: now.icon, playback: now.control,
         keys: playerKey(now.control, "playPause", "round main inner") + playerKey(now.control, "next", "skip inner"),
-        name: nameOf(now.lead), where: T.music, title: now.title, status: namesOf(now.group), picture: now.picture,
+        name: nameOf(now.lead), where: T.music, title: now.title, picture: now.picture,
+        status: together(now.group, (n, of) => (n < of ? T.andMore(nameOf(now.lead), n - 1) : T.everyone)),
         group: now.group.length > 1, active: now.state !== "paused",
       })),
       ...makers.map((make) => make()).filter(Boolean).map((card) => ({ ...open, ...card })),
@@ -674,7 +686,7 @@
     [".player [data-do$='_track']", skip],
     [".player .level[aria-controls]", spreadTap],
     ["[data-speaker]", choose],
-    ["[data-join]", together],
+    ["[data-join]", join],
     ["[data-party]", partyTap],
     ["[data-listen]", (link) => pick(link.dataset.listen)],
     ["[data-view-link]", (link) => link.dataset.viewLink === playerView() && arrive()],
@@ -700,16 +712,13 @@
       if (at(playerView())) arrive();
     }
     html.classList.toggle("music", at(playerView()));
-    const title = player.querySelector(".title");
-    if (title && !hooked.has(title)) {
-      hooked.add(title);
-      titles.observe(title);
-    }
-    pulls(player);
     const now = nowOf(picked(list));
     top(now, list);
-    stage(player, now);
-    if (at(playerView())) chooser(player, now.id);
+    // A player in another view waits until that opens.
+    if (!player.closest("[hidden]")) {
+      stage(player, now);
+      chooser(player, now.id);
+    }
     if (at(groupView())) {
       gathering(now, list);
       balance(now, seen !== view);

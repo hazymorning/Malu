@@ -2,8 +2,8 @@
 (window.maluStyle ??= []).push((style) => {
   const {
     all, refuse, valid, exists, domainOf, listOf, setText, esc, svg, atEdge, decimal, whole, number, temp, percent, word,
-    named, FORMATS, draw, supports, attributes, live, grid, chips, nameOf, tile: tileMarkup, chip, chart, GONE, SETTLE,
-    nextStep, block, lampTiles, BUILDERS, T, texts, share,
+    named, besides, pausedBy, FORMATS, draw, supports, attributes, live, chips, nameOf, chip, chart, GONE, OPENINGS, SETTLE,
+    nextStep, block, head, lampTiles, BUILDERS, T, texts, share,
   } = style;
 
   texts({
@@ -17,8 +17,7 @@
       whiteOf: (name) => `Weißton ${name}`, colorOf: (name) => `Farbe ${name}`, percentSaid: (value) => `${value} Prozent`,
       roomTemperature: "Temperatur im Raum", roomHumidity: "Luftfeuchte im Raum", heatingTimes: "Heizzeiten",
       heatedWord: "geheizt", neverHeated: "Nicht geheizt", clean: "Saugen", outWord: "unterwegs",
-      neverOut: "Nicht unterwegs gewesen", resume: "Weitersaugen", station: "Station", battery: "Akku",
-      batteryFull: "Akku voll", charging: "lädt", progress: "Fortschritt", suction: "Saugkraft", map: "Karte",
+      neverOut: "Nicht unterwegs gewesen", resume: "Weiter", suction: "Saugkraft", map: "Karte",
       mapOf: (name) => `Karte von ${name}`,
     },
     en: {
@@ -31,8 +30,7 @@
       darker: "Darker", brighter: "Brighter", whiteOf: (name) => `White ${name}`, colorOf: (name) => `Color ${name}`,
       percentSaid: (value) => `${value} percent`, roomTemperature: "Room temperature", roomHumidity: "Room humidity",
       heatingTimes: "Heating times", heatedWord: "heating", neverHeated: "No heating", clean: "Clean", outWord: "out",
-      neverOut: "Never out", resume: "Resume", station: "Station", battery: "Battery", batteryFull: "Battery full",
-      charging: "charging", progress: "Progress", suction: "Suction", map: "Map", mapOf: (name) => `Map of ${name}`,
+      neverOut: "Never out", resume: "Resume", suction: "Suction", map: "Map", mapOf: (name) => `Map of ${name}`,
     },
   });
 
@@ -84,10 +82,11 @@
 
   // The heater's ring: a tick every half degree, longer every degree and every five. Around the knob the ticks swell
   // evenly and leave it a gap; up to it they take the tint, and where the room has yet to warm while it heats they pulse.
-  // A dot marks the room's temperature: the dial's data-room sensor, else the heater's own reading.
+  // A dot marks the room's temperature: the dial's data-room sensor, else the heater's own reading. While the heater rests
+  // for a window of data-openings, the ring says that and loses its color.
   const TICK = { half: 9, whole: 13, five: 19, peak: 27, calm: 12, reach: 30, gap: 8.5, room: 116 };
   const RANGE = ["target_temp_low", "target_temp_high"];
-  function heatReading(id, sensor) {
+  function heatReading(id, sensor, openings = []) {
     const entity = exists(id) ? ha.entity(id) : null;
     const a = entity?.attributes ?? {};
     const stride = number(a.target_temp_step) || 0.5;
@@ -99,9 +98,10 @@
     const room = number(exists(sensor) ? ha.state(sensor) : a.current_temperature);
     // A device that heats and cools may keep the room between two temperatures, in place of one.
     const range = !off && value === null && RANGE.every((end) => number(a[end]) !== null) ? RANGE.map((end) => number(a[end])) : null;
-    return { state: entity?.state, action: a.hvac_action, low, high, stride, near: stride / 2, room, value, range, gone, off, resting: off || value === null };
+    return { state: entity?.state, action: a.hvac_action, paused: entity ? pausedBy(entity, openings) : "", low, high, stride,
+      near: stride / 2, room, value, range, gone, off, resting: off || value === null };
   }
-  function heatDial(id, name, room) {
+  function heatDial(id, name, room, openings) {
     const r = heatReading(id, room);
     const every = r.high - r.low > 40 ? 1 : 0.5;
     const lines = [];
@@ -109,7 +109,7 @@
       const [x, y] = ringPoint(shareOf(value, r), RING.outer);
       lines.push(`<line data-value="${value.toFixed(1)}" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}"/>`);
     }
-    return `<div class="dial heat"${attributes({ "data-dial": id, "data-kind": "heat", "data-room": room })}>`
+    return `<div class="dial heat"${attributes({ "data-dial": id, "data-kind": "heat", "data-room": room, "data-openings": openings.join(" ") })}>`
       + `<svg class="dial-scale" viewBox="0 0 ${RING.size} ${RING.size}" aria-hidden="true"><g class="dial-ticks">${lines.join("")}</g>`
       + `<circle class="dial-room" r="2.5" hidden/></svg>`
       + dialFace("°")
@@ -121,14 +121,16 @@
     holder.classList.toggle("resting", r.resting);
     holder.classList.toggle("cool", r.state === "cool" || r.action === "cooling");
     holder.classList.toggle("warming", !r.resting && r.action === "heating");
+    holder.classList.toggle("paused", !large && r.paused !== "");
     const doing = r.gone ? word(r.state ?? "unavailable")
       : ["heating", "cooling"].includes(r.action) ? word(r.action) : ["off", "auto"].includes(r.state) ? word(r.state) : "";
-    setText(holder.querySelector(".doing"), large ? T.goal : doing);
-    setText(holder.querySelector(".where"), large ? "" : T.inside);
+    setText(holder.querySelector(".doing"), large ? T.goal : r.paused || doing);
+    setText(holder.querySelector(".where"), large || r.paused ? "" : T.inside);
     const big = large ? target : r.room;
     showValue(holder, big === null ? "–" : decimal.format(big), big !== null);
+    const goal = r.range ? T.target(T.range(...r.range.map(temp))) : r.resting ? "" : T.target(temp(target));
     setText(holder.querySelector(".dial-note"), large ? (r.room === null ? "" : `${T.inside} ${temp(r.room)}`)
-      : r.range ? T.target(T.range(...r.range.map(temp))) : r.resting ? "" : T.target(temp(target)));
+      : [r.paused && (r.off || r.action) && word("paused"), goal].filter(Boolean).join(" · "));
     const knobAt = r.resting || target === null ? null : shareOf(target, r);
     const roomAt = r.room === null || r.room < r.low || r.room > r.high ? null : shareOf(r.room, r);
     for (const line of holder.querySelectorAll(".dial-ticks line")) {
@@ -323,7 +325,7 @@
     },
   };
   const kindOf = (holder) => DIALS[holder.dataset.kind];
-  const readingOf = (holder) => kindOf(holder).read(holder.dataset.dial, holder.dataset.room);
+  const readingOf = (holder) => kindOf(holder).read(holder.dataset.dial, holder.dataset.room, listOf(holder.dataset.openings));
   const apart = (kind, a, b) => (kind.apart ? kind.apart(a, b) : Math.abs(a - b));
   // White and color are one setting of a light: what one scale sends ends a turn the other still waits on.
   const rivalsOf = (holder) => (holder.classList.contains("tone")
@@ -521,34 +523,27 @@
   addEventListener("pointerup", letGoOfDial);
   addEventListener("pointercancel", letGoOfDial);
 
-  // A robot's ring shows its battery, while it cleans or pauses its progress. Its main key pauses it while it cleans,
-  // sends it home after an error, and else starts it. The card's data-info lists its sensors: a battery, a share of
-  // the work done, and a text such as the room it is in.
-  const OUT = new Set(["cleaning", "paused", "returning"]);
-  const VACUUM_KEYS = {
-    pause: ["vacuum.pause", "pause", () => T.pause],
-    dock: ["vacuum.return_to_base", "home", () => T.dock],
-    start: ["vacuum.start", "start", (state) => (state === "paused" ? T.resume : T.clean)],
-  };
+  // A robot's card lists its sensors: a battery, a share of the work done, and a text such as the room it is in.
   function vacuumReading(id, listed) {
-    const entity = exists(id) ? ha.entity(id) : null;
-    const state = entity?.state ?? "unavailable";
+    const state = ha.state(id) ?? "unavailable";
     const sensors = listed.filter(exists);
     const battery = sensors.find((each) => ha.attr(each, "device_class") === "battery");
     const progress = sensors.find((each) => each !== battery && ha.attr(each, "unit_of_measurement") === "%");
     const place = sensors.find((each) => domainOf(each) === "sensor" && number(ha.state(each)) === null
       && ha.attr(each, "device_class") !== "timestamp" && !GONE.has(ha.state(each)) && String(ha.state(each)).toLowerCase() !== "none");
-    const charge = number(battery ? ha.state(battery) : entity?.attributes.battery_level);
-    const done = ["cleaning", "paused"].includes(state) && progress ? number(ha.state(progress)) : null;
-    return { state, gone: !entity || GONE.has(state), battery: charge, shows: done === null ? "battery" : "progress",
-      value: done ?? charge, place: place && OUT.has(state) ? String(ha.state(place)) : "" };
+    return {
+      state, battery: number(battery ? ha.state(battery) : ha.attr(id, "battery_level")), place: place ? String(ha.state(place)) : "",
+      progress: progress && ["cleaning", "paused"].includes(state) ? number(ha.state(progress)) : null,
+    };
   }
-  // A robot away from its dock shows what its ring shows, from the sensors its card lists in data-info.
+  // At its dock it charges or is ready, and at work it says how far it got.
   FORMATS.vacuum = (entity, value, element) => {
-    const { value: share } = vacuumReading(entity.entity_id, listOf(element.closest("[data-info]")?.dataset.info));
-    return entity.state === "docked" || share === null ? word(entity.state) : `${word(entity.state)} · ${percent(share)}`;
+    const { state, battery, progress } = vacuumReading(entity.entity_id, besides(element));
+    if (state === "docked") return battery !== null && battery < 100 ? `${word("charging")} · ${percent(battery)}` : word("ready");
+    return progress === null ? word(state) : `${word(state)} · ${percent(progress)}`;
   };
 
+  // While it cleans, a ring shows how far it got.
   function vacuumDial(id, sensors) {
     const [x1, y1] = ringPoint(0, RING.knob);
     const [x2, y2] = ringPoint(1, RING.knob);
@@ -559,37 +554,18 @@
     }).join("");
     return `<div class="dial vacuum"${attributes({ "data-vacuum": id, "data-sensors": sensors.join(" ") })}>`
       + `<svg class="dial-scale" viewBox="0 0 ${RING.size} ${RING.size}" aria-hidden="true"><path class="dial-track" d="${arc}"/>`
-      + `<path class="dial-fill" d="${arc}" pathLength="100"/><g class="dial-marks">${marks}</g></svg>`
-      + dialFace("%")
-      + `<div class="dial-keys"><button class="round main" data-entity="${esc(id)}" data-action="vacuum.start" data-does="start">`
-      + `${svg("play", "start")}${svg("pause", "pause")}${svg("home", "dock")}</button></div></div>`;
+      + `<path class="dial-fill" d="${arc}" pathLength="100"/><g class="dial-marks">${marks}</g></svg>${dialFace("%")}</div>`;
   }
-  function paintVacuum(holder) {
-    const id = holder.dataset.vacuum;
-    const r = vacuumReading(id, listOf(holder.dataset.sensors));
-    holder.classList.toggle("cleaning", r.state === "cleaning");
-    holder.classList.toggle("low", r.shows === "battery" && r.battery !== null && r.battery < 20 && r.state !== "docked");
-    holder.classList.toggle("error", r.state === "error");
-    setText(holder.querySelector(".doing"), word(r.state));
-    setText(holder.querySelector(".where"), r.place);
-    showValue(holder, r.value === null ? "–" : whole.format(r.value), r.value !== null);
-    const battery = r.battery === null ? T.battery : `${T.battery} ${percent(r.battery)}`;
-    setText(holder.querySelector(".dial-note"), r.shows === "progress" ? `${T.progress} · ${battery}`
-      : r.state === "docked" && r.battery !== null ? (r.battery >= 100 ? T.batteryFull : `${T.battery} · ${T.charging}`) : T.battery);
-    const fill = holder.querySelector(".dial-fill");
-    const offset = `${(100 - Math.min(100, Math.max(0, r.value ?? 0))).toFixed(2)}px`;
-    if (fill.style.strokeDashoffset !== offset) fill.style.strokeDashoffset = offset;
-    const main = holder.querySelector(".dial-keys .main");
-    const does = r.state === "cleaning" ? "pause" : r.state === "error" ? "dock" : "start";
-    const [action, feature, label] = VACUUM_KEYS[does];
-    if (main.dataset.does !== does) main.dataset.does = does;
-    if (main.dataset.action !== action) main.dataset.action = action;
-    if (main.getAttribute("aria-label") !== label(r.state)) main.setAttribute("aria-label", label(r.state));
-    main.hidden = !Object.values(VACUUM_KEYS).some(([, each]) => supports(id, each));
-    main.disabled = r.gone || !supports(id, feature);
+  draw("[data-vacuum]", (holder) => {
+    const { state, battery, progress, place } = vacuumReading(holder.dataset.vacuum, listOf(holder.dataset.sensors));
+    holder.classList.toggle("cleaning", state === "cleaning");
+    setText(holder.querySelector(".doing"), word(state));
+    setText(holder.querySelector(".where"), place);
+    showValue(holder, progress === null ? "–" : whole.format(progress), progress !== null);
+    setText(holder.querySelector(".dial-note"), battery === null ? "" : `${T.classes.battery} ${percent(battery)}`);
+    holder.querySelector(".dial-fill").style.strokeDashoffset = `${(100 - Math.min(100, Math.max(0, progress ?? 0))).toFixed(2)}px`;
     placeSoon(holder);
-  }
-  draw("[data-vacuum]", paintVacuum);
+  });
 
   const TONE_VALUE = '<span class="tone-value"></span>';
   function lightBlocks(state, entity) {
@@ -612,11 +588,12 @@
   function climateBlocks(state, entity) {
     const [id, ...sensors] = state.ids;
     const a = entity.attributes;
-    const present = sensors.filter(exists);
+    const openings = sensors.filter((each) => OPENINGS.has(ha.attr(each, "device_class")));
+    const present = sensors.filter((each) => exists(each) && !openings.includes(each));
     const humid = (sensor) => ha.attr(sensor, "device_class") === "humidity";
     const warm = (sensor) => ha.attr(sensor, "device_class") === "temperature" || ["°C", "°F"].includes(ha.attr(sensor, "unit_of_measurement"));
     const warmth = present.find(warm);
-    const parts = [block("", heatDial(id, state.name, warmth), "dial")];
+    const parts = [block("", heatDial(id, state.name, warmth, openings), "dial")];
     if (heatReading(id).range) {
       parts.push(block(T.heatTo, toneScale(id, "lowest", `${T.heatTo}, ${state.name}`), "lowest", TONE_VALUE),
         block(T.coolTo, toneScale(id, "highest", `${T.coolTo}, ${state.name}`), "highest", TONE_VALUE));
@@ -647,16 +624,19 @@
     return parts;
   }
 
+  // The ring stands in for the card that says what it does, as soon as there is something to show on it.
   function vacuumBlocks(state, entity) {
     const [id, ...listed] = state.ids;
     const a = entity.attributes;
-    const parts = [block("", vacuumDial(id, listed), "dial")];
-    if (supports(id, "home")) {
-      parts.push(block("", grid([tileMarkup({
-        id, action: "vacuum.return_to_base", tint: state.tint, icon: "home", name: T.station, status: live(id, "state"),
-        extra: { "data-match": { state: "docked" } },
-      })]), "station"));
-    }
+    const { state: does, progress } = vacuumReading(id, listed);
+    const battery = listed.find((each) => ha.attr(each, "device_class") === "battery");
+    const keys = chips([
+      does === "cleaning" ? supports(id, "pause") && chip({ id, action: "vacuum.pause", label: T.pause, icon: "pause" })
+        : supports(id, "start") && chip({ id, action: "vacuum.start", label: does === "paused" ? T.resume : T.clean, icon: "play" }),
+      supports(id, "home") && chip({ id, action: "vacuum.return_to_base", label: T.dock, icon: "home", match: { state: ["docked", "returning"] } }),
+    ]);
+    const status = live(id, "vacuum") + (battery && does !== "docked" ? ` · ${esc(T.classes.battery)} ${live(battery, "pct")}` : "");
+    const parts = [progress === null ? head({ ...state, status }, { icon: "vacuum" }, keys) : block("", vacuumDial(id, listed) + keys, "dial")];
     const speeds = Array.isArray(a.fan_speed_list) ? a.fan_speed_list.map(String) : [];
     if (supports(id, "fanSpeed") && speeds.length > 1) {
       parts.push(block(T.suction, chips(speeds.map((speed) => chip({

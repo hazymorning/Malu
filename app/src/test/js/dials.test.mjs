@@ -71,10 +71,11 @@ test("a heater's dial moves its target with each key at once, sends it once the 
 
 test("a dial moves only from its first picture on, a heater's ring and a robot's alike", async (t) => {
   const page = await board(t, [INFO], { states: {
-    "climate.bath": bath(21), "vacuum.rover": entity("vacuum.rover", "docked", { friendly_name: "Rover", supported_features: 8212, battery_level: 80 }),
+    "climate.bath": bath(21), "vacuum.rover": entity("vacuum.rover", "cleaning", { friendly_name: "Rover", supported_features: 8212 }),
+    "sensor.rover_done": entity("sensor.rover_done", "40", { unit_of_measurement: "%" }),
   } });
-  for (const [id, holds] of [["climate.bath", "data-dial"], ["vacuum.rover", "data-vacuum"]]) {
-    page.window.sessionStorage.setItem("malu.info", JSON.stringify({ from: "home", ids: [id] }));
+  for (const [holds, id, ...more] of [["data-dial", "climate.bath"], ["data-vacuum", "vacuum.rover", "sensor.rover_done"]]) {
+    page.window.sessionStorage.setItem("malu.info", JSON.stringify({ from: "home", ids: [id, ...more] }));
     page.window.location.hash = "#info";
     const dial = () => page.$(`.info-body .dial[${holds}="${id}"]`);
     while (!dial()) await page.tick(1);
@@ -84,6 +85,40 @@ test("a dial moves only from its first picture on, a heater's ring and a robot's
     page.window.location.hash = "#home";
     await page.tick(40);
   }
+  assert.deepEqual(page.errors(), []);
+});
+
+test("while a heater rests for an open window, its ring says so and loses its color; turning it shows the target as ever", async (t) => {
+  const contact = (state, changed) => ({ ...entity("binary_sensor.window", state, { friendly_name: "Bath window", device_class: "window" }), last_changed: changed });
+  const page = await board(t, [INFO], { states: {
+    "climate.bath": bath(21), "binary_sensor.window": contact("off", "2026-12-15T08:00:00Z"), "sensor.bath": entity("sensor.bath", "19.5", { device_class: "temperature" }),
+  } });
+  await showInfo(page, ["climate.bath", "sensor.bath", "binary_sensor.window"]);
+  const dial = () => page.$(".info-body .dial");
+  const says = () => [".doing", ".where", ".dial-note"].map((part) => dial().querySelector(part).textContent);
+  assert.deepEqual([...page.document.querySelectorAll(".info-body .chart")].map((chart) => chart.dataset.chart).filter((id) => /window/.test(id)), [],
+    "the window is no reading of the room");
+  assert.deepEqual(says(), ["Heating", "Inside", "Target 21°"]);
+
+  page.push({ changed: { "climate.bath": bath(21, { hvac_action: "idle" }), "binary_sensor.window": contact("on", "2026-12-15T09:00:00Z") } });
+  await page.tick(40);
+  assert.ok(dial().classList.contains("paused"));
+  assert.deepEqual(says(), ["Window open", "", "Paused · Target 21°"]);
+  dial().querySelectorAll("[data-dial-step]")[1].click();
+  await page.tick(20);
+  assert.ok(!dial().classList.contains("paused"), "a target set stands there large");
+  assert.deepEqual(says(), ["Target", "", "Inside 19.5°"]);
+
+  await page.tick(720);
+  page.push({ changed: { "climate.bath": bath(21.5, { hvac_action: "idle" }) } });
+  await page.tick(1600);
+  assert.deepEqual(says(), ["Window open", "", "Paused · Target 21.5°"]);
+  page.push({ changed: { "climate.bath": bath(21.5, { hvac_action: undefined }) } });
+  await page.tick(40);
+  assert.deepEqual(says(), ["Window open", "", "Target 21.5°"], "of one that does not tell whether it heats, no more than is known");
+  page.push({ changed: { "binary_sensor.window": contact("off", "2026-12-15T09:10:00Z") } });
+  await page.tick(40);
+  assert.ok(!dial().classList.contains("paused"));
   assert.deepEqual(page.errors(), []);
 });
 

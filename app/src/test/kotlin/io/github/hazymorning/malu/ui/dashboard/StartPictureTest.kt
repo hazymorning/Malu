@@ -5,11 +5,11 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class StartPictureTest {
-    private val night = PictureKey(night = true, width = 1080, height = 2400, density = 420, fontScale = 1f, language = "de-DE", build = 7)
+    private val night = PictureKey(night = true, width = 1080, height = 2400, density = 420, fontScale = 1f, language = "de-DE")
     private val day = night.copy(night = false)
 
     @Test
-    fun aPictureFitsOnlyTheWindowConfigurationAndBuildItWasTakenWith() {
+    fun aPictureFitsOnlyTheWindowAndConfigurationItWasTakenWith() {
         val names = listOf(night.name(page = "2a"))
         assertEquals(night.name("2a"), matching(names, night))
         assertNull(matching(names, day))
@@ -17,7 +17,6 @@ class StartPictureTest {
         assertNull(matching(names, night.copy(density = 480)))
         assertNull(matching(names, night.copy(fontScale = 1.15f)))
         assertNull(matching(names, night.copy(language = "en-US")))
-        assertNull(matching(names, night.copy(build = 8)))
     }
 
     @Test
