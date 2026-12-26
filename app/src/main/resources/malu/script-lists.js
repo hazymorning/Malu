@@ -1,9 +1,9 @@
 // Malu script: lists. Forecasts, events and to-do lists.
 (window.maluStyle ??= []).push((style) => {
   const {
-    all, refuse, valid, friendly, fill, esc, svg, lessMotion, MOVE, readJSON, failed, waiting, recovered, answers, LOCALE,
+    all, refuse, valid, friendly, fill, esc, svg, lessMotion, MOVE, readJSON, failed, waiting, recovered, answers, formatter,
     decimal, whole, WEATHER, number, temp, percent, word, isDate, moment, dayOf, when, draw, supports, live, grid,
-    tile: tileMarkup, block, head, BUILDERS, detailsAgain, T, texts,
+    tile: tileMarkup, block, head, BUILDERS, T, texts,
   } = style;
 
   texts({
@@ -23,11 +23,11 @@
   const listKept = (list) => (Array.isArray(list) ? list : undefined);
 
   const DAYS = 10;
-  const day = new Intl.DateTimeFormat(LOCALE, { weekday: "short" });
+  const day = formatter(Intl.DateTimeFormat, { weekday: "short" });
   const windSpeed = (value, unit) => `${(unit === "m/s" ? decimal : whole).format(value)} ${unit}`;
   const forecastOf = answers("malu.forecasts", (id) => ha.call("weather.get_forecasts", { type: "daily" }, { entity_id: id })
-    .then((answer) => answer?.[id]?.forecast ?? []), { kept: listKept, told: () => forecastAgain() });
-  const forecastAgain = draw("[data-forecast]", (row) => {
+    .then((answer) => answer?.[id]?.forecast ?? []), { kept: listKept });
+  draw("[data-forecast]", (row) => {
     const id = row.dataset.forecast;
     if (!valid(id)) return;
     const unit = ha.attr(id, "wind_speed_unit") || "km/h";
@@ -65,7 +65,7 @@
   }
 
   const eventsOf = answers("malu.events", (id) => ha.call("calendar.get_events", { duration: { days: 14 } }, { entity_id: id })
-    .then((answer) => answer?.[id]?.events ?? []), { fresh: 5 * 6e4, kept: listKept, told: () => detailsAgain() });
+    .then((answer) => answer?.[id]?.events ?? []), { fresh: 5 * 6e4, kept: listKept });
   function calendarBlocks(state) {
     const [id] = state.ids;
     const events = (eventsOf(id) ?? []).filter(({ end }) => !(moment(end) <= Date.now()));

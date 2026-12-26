@@ -6,6 +6,7 @@ import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.ha.EntitySnapshot
 import io.github.hazymorning.malu.ha.EntityState
 import io.github.hazymorning.malu.ha.HaJson
+import io.github.hazymorning.malu.util.sha256
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -39,12 +40,32 @@ class PageIdsTest {
     fun aScriptIsServedUnderTheAddressOfItsContent() {
         val clock = Block(id = "clock", kind = BlockKind.SCRIPT, name = "Clock", content = "tick()")
         val shown = page(clock)
-        val path = "${PageBuilder.SCRIPT_PATH}${address("tick()")}.js"
+        val (path, file) = shown.scripts.entries.single()
+        assertEquals("${PageBuilder.SCRIPT_PATH}${address(file.content)}.js", path)
         assertTrue("<script defer blocking=\"render\" src=\"$path\" data-script=\"Clock\"></script>" in shown.text())
-        assertEquals(clock, shown.scripts[path])
+        assertEquals("${COMPILE_WHOLE}tick()", file.content)
         assertEquals(16, address("tick()").length)
         assertFalse(path in page(clock.copy(content = "tock()")).scripts)
         assertFalse("?v=" in shown.text())
+    }
+
+    @Test
+    fun malusScriptsThatFollowEachOtherAsTheAppGaveThemShareAFile() {
+        fun script(name: String, content: String, given: Boolean = true) =
+            Block(id = name, kind = BlockKind.SCRIPT, name = name, content = content, part = name.takeIf { given }, base = content.sha256().takeIf { given })
+        val core = script("core", "one()\ntwo()\n")
+        val touch = script("touch", "three()")
+        val own = script("own", "mine()\nours()", given = false)
+        val music = script("music", "four()")
+        val changed = script("views", "five()").copy(content = "six()")
+        val files = page(core, touch, own, music, changed).scripts.values.toList()
+        assertEquals(listOf("core, touch", "own", "music", "views"), files.map { it.name })
+        assertEquals("${COMPILE_WHOLE}one()\ntwo()\n\nthree()", files.first().content)
+        val lines = files.first().content.lines()
+        assertEquals(core to 2, files.first().locate(lines.indexOf("two()") + 1))
+        assertEquals(touch to 1, files.first().locate(lines.indexOf("three()") + 1))
+        assertEquals(own to 2, files[1].locate(3))
+        assertEquals("a line that the page does not know stays unknown", own to 0, files[1].locate(0))
     }
 
     @Test
@@ -56,11 +77,18 @@ class PageIdsTest {
 
     @Test
     fun eachLoadCarriesItsNumberAndTheAppsFiles() {
-        val html = page(lights).html(load = 7, opening = true, runtime = "/_malu/runtime.ab.js", base = "/_malu/base.cd.css")
+        val style = Block(id = "style", kind = BlockKind.STYLE, name = "Own", content = "p {}")
+        val script = Block(id = "script", kind = BlockKind.SCRIPT, name = "Own", content = "tick()")
+        val html = page(lights, style, script).html(load = 7, opening = true, runtime = "/_malu/runtime.ab.js", base = "/_malu/base.cd.css")
         assertTrue("<meta name=\"malu-load\" content=\"7\" data-opening>" in html)
-        assertTrue("<link rel=\"stylesheet\" href=\"/_malu/base.cd.css\">" in html)
-        assertTrue("<script src=\"/_malu/runtime.ab.js\"></script>" in html)
-        assertTrue(html.indexOf("id=\"malu-boot\"") < html.indexOf("/_malu/runtime.ab.js"))
+        // What the page fetches comes before the styles and the states, so that it loads while the page reads those.
+        val order = listOf(
+            "<script defer ", "<link rel=\"preload\" href=\"/_malu/runtime.ab.js\" as=\"script\">",
+            "<link rel=\"stylesheet\" href=\"/_malu/base.cd.css\">", "<style data-stylesheet=\"Own\">", "id=\"malu-boot\"",
+            "<script src=\"/_malu/runtime.ab.js\"></script>",
+        ).map(html::indexOf)
+        assertFalse(-1 in order)
+        assertEquals(order.sorted(), order)
         assertTrue("<meta name=\"malu-load\" content=\"8\">" in page(lights).html(load = 8, opening = false, runtime = "r", base = "b"))
         assertTrue("<meta name=\"malu-load\" content=\"1\" data-preview>" in PageBuilder.preview(Library(listOf(lights)), lights, EntitySnapshot(), "en").text())
     }

@@ -82,8 +82,8 @@ class MaluStyleTest {
     // Numbers that are no distance but the build of one thing: how a picture sits in the room of a smaller one, or a unit
     // beside its number.
     private val geometry = setOf(
-        ".status", ".tile > .thumb", ".popup .option > .thumb", ".badge", ".icon.tick, .todo-item .check .icon", ".dial", ".dial.vacuum",
-        ".dial-value .unit", ".dial.vacuum .dial-value .unit, .dimmer .dial-value .unit", ".dial.heat .dial-keys", ".dimmer-scale",
+        ".status", ".tile > .thumb", ".badge", ".icon.tick, .todo-item .check .icon", ".dial", ".dial.vacuum",
+        ".dial-value .unit", ".dial.vacuum .dial-value .unit, .dimmer .dial-value .unit", ".dial-keys", ".dimmer-scale",
     )
 
     @Test

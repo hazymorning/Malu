@@ -32,7 +32,7 @@ test("a part of the person's own extends counts, formats and the greeting", asyn
       },
     },
   );
-  assert.equal(page.$("#warnings").textContent, "2 on", "a number above its threshold counts, one at it does not");
+  assert.equal(page.$("#warnings").textContent, "Light on · 1 on", "a number above its threshold counts, one at it does not");
   assert.ok(page.$("#tv").classList.contains("on"), "data-mark marks the element while its count is above zero");
   assert.equal(page.$("#oven").textContent, "Run 12", "a format sees the element it writes into");
   assert.equal(page.$("h1 .around").textContent, "at Haus", "without candles, the home's line");

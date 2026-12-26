@@ -89,12 +89,9 @@ class AppGraph(private val app: Application) {
     val onboarding =
         Onboarding(scope, connection, catalog, library, settings, { servers.server.value?.name }, { Cards.Texts(texts()) })
     private val apkInstaller = ApkInstaller(app)
-    /** When the app was installed or last updated, which tells one build from the next. */
-    @Suppress("DEPRECATION")
-    private val build = lazy { app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime }
 
     val version: String = BuildConfig.VERSION_NAME
-    val startPicture = StartPicture(File(local, "start"), build, scope)
+    val startPicture = StartPicture(File(local, "start"), scope)
 
     val updates = UpdateController(
         lazy { http.newBuilder().followSslRedirects(false).build() },
@@ -219,7 +216,9 @@ class AppGraph(private val app: Application) {
     /** Gives the Malu parts the user left unchanged their current release, once for each build of the app. */
     private fun renewStyle() {
         val renewed = JsonFile(File(local, "style-build.json"), Long.serializer())
-        val build = build.value
+        // When the app was installed or last updated tells one build from the next.
+        @Suppress("DEPRECATION")
+        val build = app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
         if (renewed.read() == build) return
         library.update { MaluStyle.renewed(it, Cards.Texts(texts())) }
         if (library.flush()) renewed.tryWrite(build)

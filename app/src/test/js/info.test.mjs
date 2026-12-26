@@ -154,12 +154,12 @@ test("the more-info view of a held tile shows its status as the card does in its
 
   const tile = page.$(".info-body .tile");
   const seen = (node) => [...node.childNodes].map((child) => (child.nodeType === 3 ? child.data : child.hidden ? "" : seen(child))).join("");
-  assert.equal(seen(tile.querySelector(".status")).replace(/\s+/g, " ").trim(), "Upstairs · 1 on", "what the card hid stays hidden");
+  assert.equal(seen(tile.querySelector(".status")).replace(/\s+/g, " ").trim(), "Upstairs · Light on", "what the card hid stays hidden");
   assert.equal(tile.querySelector(".icon use").getAttribute("href"), "#ceiling_fan", "the tile's own symbol");
   page.push({ changed: { "light.b": lamp("light.b", "on", 200) } });
   await page.tick(40);
-  assert.equal(page.$("#card [data-count]").textContent, "2 on");
-  assert.equal(tile.querySelector("[data-count]").textContent, "2 on", "the count follows the states as on the card");
+  assert.equal(page.$("#card [data-count]").textContent, "2 lights on");
+  assert.equal(tile.querySelector("[data-count]").textContent, "2 lights on", "the count follows the states as on the card");
 });
 
 test("a card shown in two views opens as it shows in the view the more-info view came from", async (t) => {
@@ -262,7 +262,7 @@ test("what an entity supports, it names in supported_features; one that names no
       states: {
         "vacuum.robot": entity("vacuum.robot", "docked", { friendly_name: "Robot", ...speeds }),
         "vacuum.rover": rover("docked"),
-        "sensor.rover_battery": entity("sensor.rover_battery", "100", { device_class: "battery", unit_of_measurement: "%" }),
+        "sensor.rover_battery": entity("sensor.rover_battery", "80", { device_class: "battery", unit_of_measurement: "%" }),
         "sensor.rover_room": entity("sensor.rover_room", "Kitchen"),
         "sensor.rover_done": entity("sensor.rover_done", "0", { unit_of_measurement: "%" }),
         "media_player.radio": entity("media_player.radio", "playing", { friendly_name: "Radio", media_title: "News" }),
@@ -270,22 +270,20 @@ test("what an entity supports, it names in supported_features; one that names no
       },
     },
   );
-  const main = () => page.$(".info-body [data-vacuum] .main");
-  const suction = () => [...page.document.querySelectorAll(".info-body .chips [data-action]")].map((key) => JSON.parse(key.dataset.params).fan_speed);
+  const does = () => [...page.document.querySelectorAll(".info-body .chip")].filter((key) => !key.dataset.params).map((key) => key.dataset.action);
+  const suction = () => [...page.document.querySelectorAll(".info-body .chip[data-params]")].map((key) => JSON.parse(key.dataset.params).fan_speed);
+  const home = () => page.$(".info-body [data-action='vacuum.return_to_base']");
+  const ring = () => page.$(".info-body [data-vacuum='vacuum.rover']");
+  const status = () => page.$(".info-body .tile .status").textContent;
   await showInfo(page, ["vacuum.robot"]);
-  assert.ok(main().hidden, "a vacuum that names no features gets no key");
-  assert.equal(page.$(".info-body .tile"), null, "and no station");
+  assert.deepEqual(does(), [], "a vacuum that names no features gets no keys");
   assert.deepEqual(suction(), [], "and no suction");
 
   await showInfo(page, ["vacuum.rover", "sensor.rover_battery", "sensor.rover_room", "sensor.rover_done"]);
-  const ring = page.$(".info-body [data-vacuum='vacuum.rover']");
-  assert.ok(!main().hidden);
-  assert.equal(main().dataset.action, "vacuum.start", "docked, its key starts it");
-  assert.equal(ring.querySelector(".dial-value .number").textContent, "100", "its ring shows the battery");
-  assert.equal(ring.querySelector(".dial-note").textContent, "Battery full");
-  assert.equal(ring.querySelector(".where").textContent, "", "at home it is in no room");
-  const station = page.$(".info-body .tile[data-action='vacuum.return_to_base']");
-  assert.ok(station.classList.contains("on"), "its station is lit while it is docked");
+  assert.deepEqual(does(), ["vacuum.start", "vacuum.return_to_base"]);
+  assert.equal(status(), "Charging · 80 %", "at its dock, a card says that it charges");
+  assert.equal(ring(), null, "and no ring is there without anything to show");
+  assert.ok(home().classList.contains("on"), "its station is lit while it is docked");
   assert.deepEqual(suction(), ["quiet", "turbo"]);
   assert.ok(page.$(".info-body .chips [data-params*='quiet']").classList.contains("on"), "the suction it cleans with is lit");
 
@@ -293,11 +291,17 @@ test("what an entity supports, it names in supported_features; one that names no
     "vacuum.rover": rover("cleaning", { fan_speed: "turbo" }), "sensor.rover_done": entity("sensor.rover_done", "40", { unit_of_measurement: "%" }),
   } });
   await page.tick(40);
-  assert.equal(main().dataset.action, "vacuum.pause", "while it cleans, its key pauses it");
-  assert.equal(ring.querySelector(".dial-value .number").textContent, "40", "and its ring shows how far it got");
-  assert.equal(ring.querySelector(".where").textContent, "Kitchen", "in the room it is in");
-  assert.ok(!station.classList.contains("on"));
+  assert.deepEqual(does(), ["vacuum.pause", "vacuum.return_to_base"], "while it cleans, a key pauses it");
+  assert.equal(ring().querySelector(".dial-value .number").textContent, "40", "and a ring shows how far it got");
+  assert.equal(ring().querySelector(".where").textContent, "Kitchen", "in the room it is in");
+  assert.equal(ring().querySelector(".dial-note").textContent, "Battery 80 %");
+  assert.ok(!home().classList.contains("on"));
   assert.ok(page.$(".info-body .chips [data-params*='turbo']").classList.contains("on"));
+
+  page.push({ changed: { "sensor.rover_done": entity("sensor.rover_done", "unknown", { unit_of_measurement: "%" }) } });
+  await page.tick(40);
+  assert.equal(ring(), null, "while nobody knows how far it got, the card stands there again");
+  assert.equal(status(), "Cleaning · Battery 80 %");
 
   await showInfo(page, ["media_player.radio"]);
   assert.equal(page.$(".info-body .transport"), null, "a player that names no features gets no keys");
@@ -344,7 +348,7 @@ test("the blocks of a more-info view carry their keys, by which a part drops the
   await showInfo(page, ["light.all"]);
   assert.deepEqual(keys(), ["dial", "white", "color", "effect", "lamps", "history"]);
   await showInfo(page, ["vacuum.rover"]);
-  assert.deepEqual(keys(), ["dial", "station", "suction", "map", "history"]);
+  assert.deepEqual(keys(), ["head", "suction", "map", "history"]);
 
   page.window.eval(`(window.maluStyle ??= []).push(({ BUILDERS }) => {
     const media = BUILDERS.media_player;
@@ -409,6 +413,25 @@ test("a heater's chart shows the room's temperature, and behind it as bars how m
   page.push({ changed: { "climate.bath": { ...bath, last_updated: started, attributes: { ...bath.attributes, hvac_action: "heating" } } } });
   await page.tick(40);
   assert.equal(chart.querySelector(".bars").getAttribute("d").match(/M[^M]+/g).length, 3, "it grows as the heater starts again");
+});
+
+test("a plug's more-info view says what its device draws and charts it, by the power sensor that its tile lists", async (t) => {
+  const page = await board(t, [INFO], { states: {
+    "switch.desk": entity("switch.desk", "on"), "switch.shelf": entity("switch.shelf", "on"),
+    "sensor.desk_power": entity("sensor.desk_power", "142.4", { device_class: "power", unit_of_measurement: "W" }),
+  } });
+  const card = (id, listed) => `<button class="tile" data-entity="${id}" data-action="switch.toggle" data-info="${listed}">
+    <span class="text"><span class="name">Plug</span><span class="status"><span data-show="${id} power"></span></span></span></button>`;
+  page.document.body.insertAdjacentHTML("beforeend", card("switch.desk", "sensor.desk_power") + card("switch.shelf", ""));
+  const shows = async (...ids) => {
+    await showInfo(page, ids);
+    return [page.$(".info-body .tile .status").textContent, ...[...page.document.querySelectorAll(".info-body .chart")]
+      .map((chart) => [chart.closest("[data-block]").dataset.block, chart.dataset.chart, chart.dataset.kind])];
+  };
+  assert.deepEqual(await shows("switch.desk", "sensor.desk_power"),
+    ["On · 142 W", ["power", "sensor.desk_power", "line"], ["history", "switch.desk", "band"]]);
+  assert.deepEqual(await shows("switch.shelf"), ["On", ["history", "switch.shelf", "band"]]);
+  assert.deepEqual(page.errors(), []);
 });
 
 test("a past ends with what the entity does now, and a long one is drawn in buckets", async (t) => {

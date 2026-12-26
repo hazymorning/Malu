@@ -21,8 +21,8 @@ body {
   transition: opacity 180ms ease-out;
 }
 
+/* By its opacity alone, which no element in it inherits: as the page appears, none needs its style looked up again. */
 html:not(.malu-ready) [data-malu-root] {
-  visibility: hidden;
   opacity: 0;
 }
 

@@ -61,13 +61,16 @@
   const recovered = (key) => failures.delete(key);
 
   const HOUR = 36e5;
+  // Has the element drawn right now drawn again.
+  let asker = null;
   // Answers of Home Assistant beyond the states, such as the past of an entity. The function that answers returns gives the
   // last answer to a question at once, to everything that shows it, and asks again once that is older than fresh, where may
-  // allows it; told hears when a question ends. Without an answer it gives undefined, or null while it waits after a failure.
-  // With kept the phone keeps the answers, under the same name, for the next start; kept gives what of one may still show.
-  function answers(name, ask, { fresh = HOUR, kept = null, told }) {
+  // allows it. What draw drew without an answer, or with the one before, is drawn again once it comes, and nothing else.
+  // Without an answer it gives undefined, or null while it waits after a failure. With kept the phone keeps the answers,
+  // under the same name, for the next start; kept gives what of one may still show.
+  function answers(name, ask, { fresh = HOUR, kept = null } = {}) {
     const known = new Map();
-    const asked = new Set();
+    const asked = new Map();
     for (const [question, { answer, until } = {}] of Object.entries((kept && readJSON(localStorage, name, (value) => value instanceof Object)) ?? {})) {
       const usable = kept(answer);
       if (usable !== undefined) known.set(question, { answer: usable, until });
@@ -76,16 +79,18 @@
       const { answer, until = 0 } = known.get(question) ?? {};
       const key = `${name} ${question}`;
       if (may && until <= Date.now() && !asked.has(question) && !waiting(key)) {
-        asked.add(question);
+        asked.set(question, new Set());
         ask(question).then((next) => {
           recovered(key);
           known.set(question, { answer: next, until: Date.now() + fresh });
           if (kept) localStorage.setItem(name, JSON.stringify(Object.fromEntries(known)));
         }, () => failed(key)).finally(() => {
+          const askers = asked.get(question);
           asked.delete(question);
-          told();
+          askers.forEach((drawAgain) => drawAgain());
         });
       }
+      if (asker) asked.get(question)?.add(asker);
       return answer ?? (waiting(key) ? null : undefined);
     };
   }
@@ -187,7 +192,7 @@
         auto: "Automatik", docked: "Angedockt", cleaning: "Saugt", returning: "Fährt zurück", open: "Offen",
         closed: "Geschlossen", opening: "Öffnet", closing: "Schließt", locked: "Verriegelt", unlocked: "Entriegelt",
         locking: "Verriegelt gerade", unlocking: "Entriegelt gerade", jammed: "Klemmt", error: "Fehler", home: "Zuhause",
-        not_home: "Unterwegs", active: "Läuft", unavailable: "Nicht erreichbar", unknown: "Unbekannt", sunny: "Sonnig",
+        not_home: "Unterwegs", active: "Läuft", unavailable: "Offline", unknown: "Unbekannt", sunny: "Sonnig",
         "clear-night": "Klar", partlycloudy: "Teils bewölkt", cloudy: "Bewölkt", rainy: "Regen", pouring: "Starkregen",
         snowy: "Schnee", "snowy-rainy": "Schneeregen", fog: "Nebel", hail: "Hagel", lightning: "Gewitter",
         "lightning-rainy": "Gewitter", windy: "Windig", "windy-variant": "Windig", exceptional: "Ungewöhnlich",
@@ -204,7 +209,9 @@
       today: "Heute", tomorrow: "Morgen", yesterday: "gestern", minutesAgo: (n) => `vor ${n} Min.`,
       hoursAgo: (n) => `vor ${n} Std.`, daysAgo: (n) => `vor ${n} Tagen`, minutesLeft: (n) => `noch ${n} Min.`,
       almostDone: "Gleich fertig", last: (when) => `Zuletzt ${when}`, never: "Noch nie", since: (stamp) => `Seit ${stamp}`,
-      target: (degrees) => `Ziel ${degrees}`,
+      target: (degrees) => `Ziel ${degrees}`, towards: (doing, degrees) => `${doing} auf ${degrees}`,
+      opened: { window: "Fenster offen", door: "Tür offen", garage_door: "Tor offen", opening: "Kontakt offen" },
+      stands: (name) => `${name} offen`,
       binary: {
         detection: ["Erkannt", "Frei"], connectivity: ["Verbunden", "Getrennt"], plug: ["Eingesteckt", "Ausgesteckt"],
         lock: ["Entriegelt", "Verriegelt"], battery: ["Schwach", "Normal"], battery_charging: ["Lädt", "Lädt nicht"],
@@ -212,6 +219,9 @@
         moving: ["In Bewegung", "In Ruhe"], running: ["Läuft", "Läuft nicht"], safety: ["Unsicher", "Sicher"], problem: ["Problem", "OK"],
       },
       noEvents: "Keine Termine", muted: "Stumm", count: (n) => `${n} aktiv`, allOff: "Alles aus",
+      lampsOn: (n) => (n > 1 ? `${n} Lampen an` : "Licht an"), inRooms: (says, n) => `${says} in ${n} Räumen`,
+      musicOn: "Musik läuft", tvOn: "Fernseher an",
+      deviceOn: (name) => `${name} an`, devicesOn: (n) => `${n} ${n > 1 ? "Geräte" : "Gerät"} an`, presentAre: (who) => `${who} zu Hause`,
       countLabel: (label, n) => `${label}, ${n} aktiv`, history: "Verlauf", run: "Ausführen", power: "Ein und aus",
       classes: {
         temperature: "Temperatur", humidity: "Luftfeuchte", power: "Leistung", energy: "Energie", battery: "Akku",
@@ -230,7 +240,7 @@
         heating: "Heating", preheating: "Preheating", cooling: "Cooling", drying: "Drying", fan: "Fan", defrosting: "Defrosting",
         cleaning: "Cleaning", returning: "Returning", open: "Open", closed: "Closed", opening: "Opening", closing: "Closing",
         locked: "Locked", unlocked: "Unlocked", locking: "Locking", unlocking: "Unlocking", jammed: "Jammed", error: "Error",
-        home: "Home", not_home: "Away", active: "Running", unavailable: "Unavailable", unknown: "Unknown", sunny: "Sunny",
+        home: "Home", not_home: "Away", active: "Running", unavailable: "Offline", unknown: "Unknown", sunny: "Sunny",
         "clear-night": "Clear", partlycloudy: "Partly cloudy", cloudy: "Cloudy", rainy: "Rain", pouring: "Heavy rain",
         snowy: "Snow", "snowy-rainy": "Sleet", fog: "Fog", hail: "Hail", lightning: "Thunderstorm",
         "lightning-rainy": "Thunderstorm", windy: "Windy", "windy-variant": "Windy", exceptional: "Unusual",
@@ -247,7 +257,9 @@
       today: "Today", tomorrow: "Tomorrow", yesterday: "yesterday", minutesAgo: (n) => `${n} min ago`,
       hoursAgo: (n) => `${n} h ago`, daysAgo: (n) => `${n} days ago`, minutesLeft: (n) => `${n} min left`,
       almostDone: "Almost done", last: (when) => `Last ${when}`, never: "Never", since: (stamp) => `Since ${stamp}`,
-      target: (degrees) => `Target ${degrees}`,
+      target: (degrees) => `Target ${degrees}`, towards: (doing, degrees) => `${doing} to ${degrees}`,
+      opened: { window: "Window open", door: "Door open", garage_door: "Garage open", opening: "Contact open" },
+      stands: (name) => `${name} open`,
       binary: {
         detection: ["Detected", "Clear"], connectivity: ["Connected", "Disconnected"], plug: ["Plugged in", "Unplugged"],
         lock: ["Unlocked", "Locked"], battery: ["Low", "Normal"], battery_charging: ["Charging", "Not charging"],
@@ -255,6 +267,9 @@
         moving: ["Moving", "Still"], running: ["Running", "Not running"], safety: ["Unsafe", "Safe"], problem: ["Problem", "OK"],
       },
       noEvents: "No events", muted: "Muted", count: (n) => `${n} on`, allOff: "All off",
+      lampsOn: (n) => (n > 1 ? `${n} lights on` : "Light on"), inRooms: (says, n) => `${says} in ${n} rooms`,
+      musicOn: "Music playing", tvOn: "TV on",
+      deviceOn: (name) => `${name} on`, devicesOn: (n) => `${n} ${n > 1 ? "devices" : "device"} on`, presentAre: (who) => `${who} at home`,
       countLabel: (label, n) => `${label}, ${n} on`, history: "History", run: "Run", power: "On and off",
       classes: {
         temperature: "Temperature", humidity: "Humidity", power: "Power", energy: "Energy", battery: "Battery",
@@ -268,16 +283,21 @@
     },
   });
 
-  // Numbers as the page's language writes them, with a true minus sign.
+  // Numbers, moments and lists as the page's language writes them. Making a formatter takes a while, so each is made with
+  // the first text it writes.
+  const formatter = (Format, options) => {
+    let made = null;
+    return { format: (value) => (made ??= new Format(LOCALE, options)).format(value) };
+  };
   const numbers = (maximumFractionDigits) => {
-    const written = new Intl.NumberFormat(LOCALE, { maximumFractionDigits });
+    const written = formatter(Intl.NumberFormat, { maximumFractionDigits });
     return { format: (value) => written.format(value).replace("-", "\u2212") };
   };
   const decimal = numbers(1);
   const whole = numbers(0);
-  const date = new Intl.DateTimeFormat(LOCALE, { weekday: "short", day: "numeric", month: "short" });
-  const clock = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" });
-  const listed = new Intl.ListFormat(LOCALE, { type: "conjunction" });
+  const date = formatter(Intl.DateTimeFormat, { weekday: "short", day: "numeric", month: "short" });
+  const clock = formatter(Intl.DateTimeFormat, { hour: "2-digit", minute: "2-digit" });
+  const listed = formatter(Intl.ListFormat, { type: "conjunction" });
   const capital = (text) => String(text).charAt(0).toUpperCase() + String(text).slice(1);
   const mean = (values) => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : NaN);
 
@@ -306,12 +326,9 @@
     at.setHours(hours, minutes, 0, 0);
     return at;
   };
-  // Whether a moment falls on today, or on the day that many days from it.
-  const isDay = (at, ahead = 0) => {
-    const day = new Date();
-    day.setDate(day.getDate() + ahead);
-    return new Date(at).toDateString() === day.toDateString();
-  };
+  // How many midnights ago a moment was, and whether it falls on today or on the day that many days from it.
+  const daysAgo = (at) => Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / (24 * HOUR));
+  const isDay = (at, ahead = 0) => daysAgo(at) === -ahead;
   const dayOf = (at, format) => (isDay(at) ? T.today : isDay(at, 1) ? T.tomorrow : format.format(at));
   const when = (value, allDay = isDate(value)) => {
     const at = moment(value);
@@ -334,6 +351,28 @@
   const binaryWords = ({ device_class: kind }) => (OPENINGS.has(kind) ? [word("open"), word("closed")]
     : T.binary[DETECTIONS.has(kind) ? "detection" : kind] ?? [word("on"), word("off")]);
 
+  // What the tile of an element lists besides its own entity.
+  function besides(element) {
+    const { info, sensors } = element?.closest("[data-info], [data-sensors]")?.dataset ?? {};
+    return listOf(sensors ?? info);
+  }
+  const isPower = (id) => ha.attr(id, "device_class") === "power" || ["W", "kW"].includes(ha.attr(id, "unit_of_measurement"));
+  // What stands open goes by its name where that says what it is, such as a balcony door, as many contacts call every window
+  // a door. A tile has room for the kind alone.
+  const KINDS = /\p{L}*(fenster|tür)(?!\p{L})|\b(?:window|garage(?= door)|door)\b/iu;
+  function opened(id, brief) {
+    const [name, kind = name] = String(friendly(id)).match(KINDS) ?? [];
+    return name ? T.stands(capital(brief ? kind : name)) : T.opened[ha.attr(id, "device_class")];
+  }
+  // A heater rests while a window is open among what its tile lists. An automation may have turned it off for that; one that
+  // was off before is just off.
+  function pausedBy({ state, attributes: { hvac_action: action }, last_changed: since }, listed, brief) {
+    if (GONE.has(state) || !["idle", "off"].includes(action ?? "idle")) return "";
+    const open = listed.map(ha.entity).find((each) => each?.state === "on" && OPENINGS.has(each.attributes.device_class)
+      && !(state === "off" && Date.parse(since) < Date.parse(each.last_changed)));
+    return open ? opened(open.entity_id, brief) : "";
+  }
+
   const FORMATS = {
     raw: (entity, value) => value ?? "–",
     temp: (entity, value) => temp(value),
@@ -346,16 +385,25 @@
     state: (entity, value) => word(value),
     when: (entity, value) => when(value),
     ago: (entity, value) => ago(value),
-    last: (entity, value) => (value && !isNaN(moment(value)) ? T.last(when(value)) : T.never),
+    last: (entity, value) => {
+      const at = moment(value);
+      if (isNaN(at)) return T.never;
+      return isDay(at) ? T.last(clock.format(at)) : isDay(at, -1) ? T.last(T.yesterday) : capital(T.daysAgo(daysAgo(at)));
+    },
     light: (entity) => {
       if (entity.state !== "on") return word(entity.state);
       const brightness = entity.attributes.brightness;
       return number(brightness) === null ? word("on") : percent((brightness / 255) * 100);
     },
-    fan: (entity) => {
-      if (entity.state !== "on") return word(entity.state);
-      const share = number(entity.attributes.percentage);
-      return share === null || share === 0 ? word("on") : `${word("on")} · ${percent(share)}`;
+    fan: (entity) => (entity.state === "on" && number(entity.attributes.percentage) ? percent(entity.attributes.percentage) : word(entity.state)),
+    // What a device draws: by its power sensor, or by the one that the tile of its switch lists, while that is on.
+    power: (entity, value, element) => {
+      const { entity_id: id, state } = entity;
+      const sensor = isPower(id) ? id : state === "on" ? besides(element).find(isPower) : null;
+      const power = sensor ? ha.state(sensor) : null;
+      if (number(power) === null) return word(state);
+      const draws = `${(power < 10 ? decimal : whole).format(power)} ${ha.attr(sensor, "unit_of_measurement") ?? "W"}`;
+      return sensor === id ? draws : `${word("on")} · ${draws}`;
     },
     thermostat: (entity) => {
       const a = entity.attributes;
@@ -365,10 +413,13 @@
       const range = number(a.temperature) === null && number(a.target_temp_low) !== null;
       return `${now} · ${T.target(range ? T.range(temp(a.target_temp_low), temp(a.target_temp_high)) : temp(a.temperature))}${doing}`;
     },
-    heating: (entity) => {
-      const a = entity.attributes;
-      if (entity.state === "off") return `${temp(a.current_temperature)} · ${word("off")}`;
-      return number(a.temperature) === null ? `${temp(a.current_temperature)} · ${word(entity.state)}` : `${temp(a.current_temperature)} → ${temp(a.temperature)}`;
+    heating: (entity, value, element) => {
+      const { hvac_action: action, current_temperature: now, temperature: target } = entity.attributes;
+      if (GONE.has(entity.state)) return word(entity.state);
+      const paused = pausedBy(entity, besides(element), true);
+      if (paused) return paused;
+      if (entity.state === "off" || number(target) === null) return `${temp(now)} · ${word(entity.state)}`;
+      return ["heating", "cooling"].includes(action) ? T.towards(word(action), temp(target)) : `${temp(now)} → ${temp(target)}`;
     },
     volume: (entity) => {
       if (entity.attributes.is_volume_muted === true) return T.muted;
@@ -427,30 +478,83 @@
     setText(element, String((FORMATS[format] || FORMATS.state)(entity, value, element)));
   }
 
-  // Groups count by their members, each device once; an entity followed by >n counts while its number is above n.
+  // What is on of a list: groups count by their members, each device once, and a heater while it heats. An entity followed by
+  // >n counts itself while its number is above n, and one followed by =a|b in those of its states.
+  const isOn = (id) => {
+    const action = ha.attr(id, "hvac_action");
+    return action ? !["idle", "off"].includes(action) : ha.active(ha.state(id));
+  };
+  const itemsOf = (list) => String(list ?? "").split(/\s+/).map((item) => {
+    const [, id, above, states] = item.match(/^([^>=]+)(?:>(-?\d+(?:\.\d+)?)|=(.+))?$/) ?? [];
+    const among = states?.toLowerCase().split("|");
+    return { id, test: above ? (each) => (number(ha.state(each)) ?? NaN) > above
+      : among ? (each) => among.includes(String(ha.state(each)).toLowerCase()) : isOn };
+  }).filter(({ id }) => valid(id));
   function counted(list) {
     const seen = new Set();
-    let total = 0;
-    const visit = (id, above) => {
+    const on = [];
+    const visit = (id, test) => {
       if (seen.has(id) || !valid(id)) return;
       seen.add(id);
-      const members = ha.attr(id, "entity_id");
-      if (Array.isArray(members) && members.length) return members.forEach((member) => visit(member, above));
-      const state = ha.state(id);
-      if (above === undefined ? ha.active(state) : number(state) !== null && Number(state) > Number(above)) total++;
+      const members = test === isOn ? ha.attr(id, "entity_id") : null;
+      if (Array.isArray(members) && members.length) members.forEach((member) => visit(member, test));
+      else if (test(id)) on.push(id);
     };
-    for (const item of String(list ?? "").split(/\s+/)) {
-      const [, id, above] = item.match(/^([^>]+)(?:>(-?\d+(?:\.\d+)?))?$/) || [];
-      visit(id, above);
-    }
-    return total;
+    itemsOf(list).forEach(({ id, test }) => visit(id, test));
+    return on;
+  }
+  // While nothing is known of any entity of a list, none may be called off: the word for that instead.
+  function lost(list) {
+    const states = itemsOf(list).map(({ id }) => ha.state(id));
+    return states.length && states.every((state) => GONE.has(state)) ? word(states[0]) : "";
+  }
+  // The rooms that entities are on in go by the cards that count them, which another view may hold. In one of these rooms
+  // itself there is nothing to say.
+  function roomsOf(ids, place) {
+    dispatchEvent(new CustomEvent("malu-place", { detail: { selector: ".room" } }));
+    const rooms = all(".room").map((card) => [card.querySelector(".name")?.textContent, card.querySelector("[data-count]")?.dataset.count]);
+    if (rooms.some(([name]) => name === place)) return [];
+    return rooms.filter(([name, list]) => name && counted(list).some((id) => ids.includes(id))).map(([name]) => name);
+  }
+  function lampsOn(ids, place) {
+    const says = T.lampsOn(ids.length);
+    const rooms = place ? roomsOf(ids, place) : [];
+    return !rooms.length ? says : rooms.length > 2 ? T.inRooms(says, rooms.length) : `${says} · ${listed.format(rooms)}`;
+  }
+  // What is on in few words, the most telling first: each row tests an entity and says what is on of those that pass, which
+  // the rows below no longer get. Only a line under the name of its place, which say gets then, has the room to name a
+  // device or where the lamps are. A script puts rows of its own before these, and what one says "" of is off here.
+  const TELLS = [
+    [(id) => domainOf(id) === "light", lampsOn],
+    [(id) => ha.attr(id, "device_class") === "tv", () => T.tvOn],
+    [(id) => domainOf(id) === "media_player" && ha.state(id) === "playing", () => T.musicOn],
+    [(id) => ["switch", "input_boolean", "fan", "humidifier", "media_player"].includes(domainOf(id)),
+      ([id, ...more], place) => (more.length || !place ? T.devicesOn(more.length + 1) : T.deviceOn(nameOf(id, place)))],
+    [(id) => domainOf(id) === "person", (ids) => T.presentAre(ids.length > 2 ? ids.length : listed.format(ids.map(friendly)))],
+    [(id) => OPENINGS.has(ha.attr(id, "device_class")), ([id], place) => opened(id, !place)],
+    [(id) => domainOf(id) === "climate", ([id]) => word(ha.attr(id, "hvac_action") ?? ha.state(id))],
+    [() => true, ({ length }) => T.count(length)],
+  ];
+  // What a heater of the line rests for goes before all of it.
+  function inWords(list, ids, place) {
+    const all = listOf(list);
+    const heaters = all.filter((id) => domainOf(id) === "climate").map(ha.entity).filter(Boolean);
+    let rest = ids;
+    const words = TELLS.map(([test, say]) => {
+      const these = rest.filter(test);
+      rest = rest.filter((id) => !these.includes(id));
+      return these.length ? say(these, place) : "";
+    });
+    return [...new Set([...heaters.map((heater) => pausedBy(heater, all, !place)), ...words])].filter(Boolean);
   }
 
   // A menu key without a label of its own is named by what it holds, its count included.
   const labelOf = (key) => (key.dataset.label ??= key.getAttribute("aria-label") ?? "");
 
+  // The card of a room says the first of it, any other line the first two.
   function count(element) {
-    const n = counted(element.dataset.count);
+    const on = counted(element.dataset.count);
+    const n = on.length;
     if (element.classList.contains("badge")) {
       setText(element, n ? String(n) : "");
       const link = element.closest("a, button");
@@ -461,8 +565,12 @@
     } else if (element.hasAttribute("data-mark")) {
       element.classList.toggle("on", n > 0);
     } else {
-      setText(element, n ? (element.dataset.unit ? `${n} ${element.dataset.unit}` : T.count(n)) : element.dataset.none || T.allOff);
-      element.closest(".room")?.classList.toggle("on", n > 0);
+      const { count: list, unit, none } = element.dataset;
+      const room = element.closest(".room");
+      const place = element.closest("header")?.querySelector("h1")?.textContent;
+      const words = !n ? "" : unit ? `${n} ${unit}` : inWords(list, on, place).slice(0, room ? 1 : 2).join(" · ");
+      setText(element, words || lost(list) || none || T.allOff);
+      room?.classList.toggle("on", words !== "" && on.some((id) => !["binary_sensor", "climate"].includes(domainOf(id))));
     }
   }
 
@@ -486,15 +594,16 @@
   let started = false;
   let frame = 0;
   function draw(selector, how, { last = false } = {}) {
-    const step = { selector, how, last, drawn: new Map() };
+    const again = (element) => {
+      for (const each of element instanceof Element ? [element] : step.drawn.keys()) if (step.drawn.has(each)) step.drawn.set(each, null);
+      schedule();
+    };
+    const step = { selector, how, last, again, drawn: new Map() };
     steps.push(step);
     moved = true;
     if (started) watch();
     schedule();
-    return (element) => {
-      for (const each of element instanceof Element ? [element] : step.drawn.keys()) if (step.drawn.has(each)) step.drawn.set(each, null);
-      schedule();
-    };
+    return again;
   }
   function schedule() {
     if (started) frame ||= requestAnimationFrame(pass);
@@ -540,7 +649,9 @@
       if (step.last !== last) continue;
       for (const [element, reads] of step.drawn) {
         if (!due(reads) || !element.isConnected || element.closest(RESTS)) continue;
+        asker = () => step.again(element);
         const ids = ha.reads(() => attempt(() => step.how(element)));
+        asker = null;
         step.drawn.set(element, ids);
         ids.forEach((id) => known.add(id));
       }
@@ -641,13 +752,17 @@
   const grid = rows("grid");
   const chips = rows("chips");
 
+  // The name of an entity without that of the place it stands in, such as "Ceiling" for "Kitchen ceiling" in the kitchen.
+  function shortName(id, place) {
+    const name = String(friendly(id));
+    if (!place) return name;
+    const itself = new RegExp(`(^|\\s)${place.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[\\s:,·–-]|$)`, "iu");
+    const left = name.replace(itself, " ").replace(/\s+/g, " ").replace(/^[\s:,·–-]+|[\s:,·–-]+$/g, "");
+    return left && left !== name ? capital(left) : name;
+  }
   function nameOf(id, where) {
     const card = all(`[data-entity="${CSS.escape(id)}"]`).find((element) => !element.closest(".info, .sheet") && element.querySelector(".name"));
-    const own = card?.querySelector(".name")?.textContent.trim();
-    if (own) return own;
-    const text = String(friendly(id));
-    const shorter = where ? text.replace(new RegExp(where.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ").replace(/\s+/g, " ").trim() : text;
-    return shorter || text;
+    return card?.querySelector(".name")?.textContent.trim() || shortName(id, where);
   }
 
   // A tile acts on a tap, opens the more-info view of its entity with info, or only shows. Its name is text, its status
@@ -740,9 +855,9 @@
   share({
     share, texts, html, all, editing, goBack, refuse, valid, exists, domainOf, friendly, listOf, setText, fill, made, esc, svg, lessMotion,
     still, MOVE, readJSON, atEdge, failed, waiting, recovered, HOUR, answers, onServer, pictureSource, setPicture, samples,
-    STAND_INS, cover, LOCALE, T, decimal, whole, clock, listed, capital, mean, WEATHER, OPENINGS, DETECTIONS, number,
-    temp, percent, word, named, isDate, moment, isDay, dayOf, when, left, stamp, FORMATS, attempt, draw, redraw, unveil,
-    OPENS, isLit, showChosen, supports, TINTS, TINT_OF, tintOf, attributes, live, grid, chips, nameOf, tile: tileMarkup,
+    STAND_INS, cover, LOCALE, T, formatter, decimal, whole, clock, listed, capital, mean, WEATHER, OPENINGS, DETECTIONS, number,
+    temp, percent, word, named, isDate, moment, daysAgo, isDay, dayOf, when, left, stamp, besides, isPower, pausedBy, FORMATS, TELLS,
+    attempt, draw, redraw, unveil, OPENS, isLit, showChosen, supports, TINTS, TINT_OF, tintOf, attributes, live, grid, chips, nameOf, tile: tileMarkup,
     chip, chart, GONE, offered, TIMED, step, drawing,
   });
 

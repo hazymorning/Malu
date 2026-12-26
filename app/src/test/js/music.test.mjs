@@ -37,8 +37,8 @@ const player = (ids, { volumes = true } = {}) => `<section class="player" data-v
       <span class="text"><span class="name">Volume</span><span class="status"></span></span><svg class="icon chevron spread" hidden><use href="#down"/></svg></div>
     <button class="step-key" id="louder" data-step="1"></button></div>
   ${volumes ? '<div class="popup volumes" id="volumes" popover><div class="grid" data-volumes></div></div>' : ""}
-  <div class="popup speakers" id="speakers" popover>${ids.map((id) => `<button class="option" data-speaker="${id}"><span class="thumb" aria-hidden="true"><img alt=""></span>
-    <svg class="icon"><use href="#speaker"/></svg><span class="text"><span class="name">${NAMES[id]}</span><span class="status"></span></span></button>`).join("")}</div>
+  <div class="popup speakers" id="speakers" popover>${ids.map((id) => `<button class="option" data-speaker="${id}" data-press><span class="name">${NAMES[id] ?? id}</span>
+    <svg class="icon"><use href="#check"/></svg></button>`).join("")}</div>
 </section>`;
 const GROUP = [
   `<header class="greeting" data-view="group"><p data-together-line></p><h1>Group speakers</h1></header>`,
@@ -197,7 +197,7 @@ test("in a group the keys go to the leader, the volume is that of all, and a ste
   await page.tick(40);
   assert.equal(key(page, "media_next_track").dataset.entity, HALL, "the leader skips for the group");
   const level = page.$(".player .level");
-  assert.equal(level.querySelector(".name").textContent, "All");
+  assert.equal(level.querySelector(".name").textContent, "Group");
   assert.equal(level.querySelector(".status").textContent, "30 %");
   assert.equal(level.dataset.entity, undefined);
   assert.equal(level.dataset.drag, "group");
@@ -217,8 +217,11 @@ test("in a group the keys go to the leader, the volume is that of all, and a ste
   await page.tick(40);
   const popup = page.$("#volumes");
   assert.ok(popup.matches(":popover-open"), "a tap on the volume of all opens the volume of each");
-  assert.deepEqual([...popup.querySelectorAll(".tile")].map((tile) => tile.dataset.entity), [HALL, DEN]);
+  assert.deepEqual([...popup.querySelectorAll(".level-row > .tile")].map((tile) => tile.dataset.entity), [HALL, DEN]);
   assert.equal(popup.querySelector(`[data-entity="${DEN}"]`).getAttribute("aria-label"), "Volume of Den");
+  popup.querySelector(".level-row [data-step='1']").click();
+  await page.tick(40);
+  assert.deepEqual(calls(page).slice(3), [["media_player.volume_set", { volume_level: 0.42 }, HALL]], "the keys beside it move that of one alone");
 });
 
 test("what a script says of the speaker shown changes with it", async (t) => {
@@ -311,7 +314,7 @@ test("party mode brings every speaker to the music with one call, and parts them
   await page.tick(40);
   assert.ok(!party.classList.contains("busy"));
   assert.equal(party.querySelector(".name").textContent, "Ungroup");
-  assert.equal(party.querySelector(".status").textContent, "3 speakers play together");
+  assert.equal(party.querySelector(".status").textContent, "All play together");
   assert.equal(party.querySelector("use").getAttribute("href"), "#unlink");
 
   page.window.localStorage.setItem("malu.music", KITCHEN);
@@ -319,6 +322,31 @@ test("party mode brings every speaker to the music with one call, and parts them
   await page.tick(0);
   assert.deepEqual(calls(page).slice(1), [["media_player.unjoin", {}, DEN], ["media_player.unjoin", {}, KITCHEN]], "every call of the tap leaves at once");
   assert.equal(localStorage(page), HALL, "the player stays with the music");
+});
+
+test("a group is told in few words: two speakers by their names, all but one, how many of them, or all", async (t) => {
+  const [ATTIC, CELLAR, TV] = ["media_player.attic", "media_player.cellar", "media_player.tv"];
+  const list = [HALL, DEN, KITCHEN, ATTIC, CELLAR, TV];
+  const states = (group, away = []) => list.map((id) => speaker(id, away.includes(id) ? "unavailable" : group.includes(id) ? "playing" : "idle", {
+    ...(group.includes(id) ? song("Song", group.length > 1 ? { group_members: group } : {}) : {}), ...(id === TV ? { supported_features: 1 } : {}),
+  }));
+  const page = await home(t, states([HALL]), { modules: [LINKS, TOP, player(list), ...GROUP, MINI, HOME], more: [UNASKED] });
+  const said = async (...now) => {
+    changed(page, ...states(...now));
+    page.window.location.hash = "#group";
+    await page.tick(60);
+    const words = [page.$("[data-together-line]").textContent, page.$("[data-party] .status").textContent];
+    page.window.location.hash = "#home";
+    await page.tick(60);
+    return [...words, page.$(".mini-card .status").textContent];
+  };
+  assert.deepEqual(await said([HALL]), ["Only Hall", "All speakers together", "Hall"]);
+  assert.deepEqual(await said([HALL, DEN]), ["Hall and Den", "2 of 5 play together", "Hall and Den"]);
+  assert.deepEqual(await said([HALL, DEN, KITCHEN]), ["3 of 5 grouped", "3 of 5 play together", "Hall and 2 more"]);
+  assert.deepEqual(await said([HALL, DEN, KITCHEN, ATTIC]), [`All but ${CELLAR}`, "4 of 5 play together", `All but ${CELLAR}`]);
+  assert.deepEqual(await said([HALL, DEN, KITCHEN, ATTIC], [CELLAR]), ["All grouped", "All play together", "All speakers"],
+    "all that can play along: none that is offline, and no player that never could");
+  assert.deepEqual(page.errors(), []);
 });
 
 test("a join and the party tile ask first, saying what yes does", async (t) => {
@@ -414,7 +442,8 @@ test("hooks tell what a speaker plays, stop it with their own label and add card
   assert.equal(main.dataset.action, "media_player.media_stop");
   assert.equal(main.dataset.mode, "power");
   assert.equal(main.getAttribute("aria-label"), "Switch off");
-  assert.equal(page.$(`[data-speaker="${KITCHEN}"] .status`).textContent, "News");
+  assert.deepEqual([...page.document.querySelectorAll("[data-speaker]")].map((row) => row.getAttribute("aria-pressed")), ["false", "false", "true"],
+    "among the speakers it is the one chosen");
 });
 
 test("the player comes to life when its module comes, after the page started in another view", async (t) => {

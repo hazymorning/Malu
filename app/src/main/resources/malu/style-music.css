@@ -75,6 +75,16 @@ html:not(.malu-editing) .pick:active {
   display: none;
 }
 
+/* The key that groups speakers has a glyph that keeps clear of the hole for their number. */
+.top .round > .icon:has(+ [data-together]) {
+  width: 20px;
+  height: 20px;
+}
+
+.top .round.on > .icon {
+  translate: -1px 1px;
+}
+
 .player {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -260,10 +270,18 @@ html:not(.malu-editing) .pick:active {
   display: none;
 }
 
-.player .level-row,
-.player > .level {
+.player > :is(.level-row, .level) {
   width: 100%;
   margin-top: var(--space-section);
+}
+
+/* On a narrow phone the keys give way, so that the volume keeps its name beside the arrow of a group. */
+.player > .level-row {
+  grid-template-columns: minmax(0, 1fr) minmax(168px, 2fr) minmax(0, 1fr);
+}
+
+.player .level-row > .tile {
+  grid-column: auto;
 }
 
 .player .level .spread {
@@ -282,10 +300,10 @@ html:not(.malu-editing) .pick:active {
   rotate: 180deg;
 }
 
-/* The time line, source pill, ring, mute key and speaker checks of older player markup stay hidden. */
+/* What only older markup of the player has stays hidden. */
 .player :is(.timeline, .pill, .main .ring),
 .player .level > .keys,
-.popup .option > .check {
+.popup.speakers :is(.check, .status) {
   display: none;
 }
 
@@ -342,6 +360,9 @@ html:not(.malu-editing) .pick:active {
 
 .popup.speakers {
   --from: 0 -6px;
+  width: max-content;
+  min-width: 272px;
+  max-width: calc(100vw - 2 * var(--edge));
   transform-origin: top center;
 }
 
@@ -363,15 +384,9 @@ html:not(.malu-editing) .pick:active {
   background: var(--popup-chosen);
 }
 
-.popup .option > .text {
-  display: flex;
+.popup .option > :is(.name, .text) {
   flex: 1;
-  flex-direction: column;
   min-width: 0;
-}
-
-.popup .option .status:empty {
-  display: none;
 }
 
 .popup .option > .icon {
@@ -380,29 +395,30 @@ html:not(.malu-editing) .pick:active {
   color: var(--ink-muted);
 }
 
-/* A playing speaker's picture keeps the 20px icon's room. */
-.popup .option > .thumb {
-  margin-inline: -4px;
+/* The check at the end of a row is that of the one chosen. */
+.popup .option:not([aria-pressed="true"]) > .name ~ .icon {
+  visibility: hidden;
 }
 
-.popup .option > .thumb img {
-  opacity: 0;
-  transition: opacity var(--time-state);
-}
-
-.popup .option > .thumb img.ready {
-  opacity: 1;
-}
-
-.popup.volumes .grid {
-  display: flex;
-  flex-direction: column;
+/* The volume of each speaker of a group, between keys as tall as it. */
+.popup.volumes :is(.grid, .level-row) {
   gap: var(--space-inline);
 }
 
-.popup.volumes .tile {
+.popup.volumes .level-row {
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
+}
+
+.popup.volumes :is(.tile, .step-key) {
   --radius: var(--radius-inner);
   min-height: 56px;
+}
+
+.popup.volumes .step-key {
+  --rest: color-mix(in srgb, var(--popup-well) 60%, var(--popup));
+}
+
+.popup.volumes .tile {
   padding: 0 var(--space-inset);
 }
 
@@ -419,6 +435,7 @@ html:not(.malu-editing) .pick:active {
 }
 
 .popup.volumes .tile .status {
+  flex: none;
   margin-top: 0;
 }
 

@@ -213,7 +213,7 @@
   const pastOf = answers("past", (question) => {
     const [id, attribute] = question.split(":");
     return ha.history(id, HOURS, attribute).then((past) => past[id]);
-  }, { fresh: HOUR / 2, told: () => chartsAgain() });
+  }, { fresh: HOUR / 2 });
   // An attribute's value as the app gives its past.
   const attributeState = (entity, attribute) => {
     const value = entity.attributes[attribute];

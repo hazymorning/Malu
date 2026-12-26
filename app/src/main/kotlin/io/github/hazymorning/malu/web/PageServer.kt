@@ -169,7 +169,7 @@ internal class PageServer(private val context: Context, private val graph: AppGr
 
 /** The page's runtime: its files, in the order of their names, share one scope that no script of the page can reach. */
 private fun runtime(assets: AssetManager): String = assets.list("web/runtime").orEmpty().sorted()
-    .joinToString("", prefix = "\"use strict\";\n(() => {\n", postfix = "})();\n") { assets.text("web/runtime/$it") }
+    .joinToString("", prefix = "$COMPILE_WHOLE\"use strict\";\n(() => {\n", postfix = "})();\n") { assets.text("web/runtime/$it") }
 
 private fun AssetManager.text(path: String): String = open(path).bufferedReader().use { it.readText() }
 

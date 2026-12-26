@@ -112,13 +112,13 @@
     return queue ? twin : device;
   }
 
+  // What plays goes without a word for it; what only rests has one.
   const PLAYING = new Set(["playing", "paused"]);
   FORMATS.media = (entity) => {
-    const shown = ha.entity(controlOf(entity.entity_id)) ?? entity;
-    const { media_title: title, media_artist: artist, app_name: app, source } = shown.attributes;
-    if (PLAYING.has(shown.state) && title) return [title, artist].filter(Boolean).join(" · ");
-    if (["playing", "on"].includes(shown.state) && (app || source)) return `${word(shown.state)} · ${appName(app || source)}`;
-    return word(shown.state);
+    const { state, attributes } = ha.entity(controlOf(entity.entity_id)) ?? entity;
+    const { media_title: title, media_artist: artist, app_name: app, source } = attributes;
+    if (PLAYING.has(state) && title) return (state === "paused" ? [word(state), title] : [title, artist]).filter(Boolean).join(" · ");
+    return ["playing", "on"].includes(state) && (app || source) ? appName(app || source) : word(state);
   };
 
   const stepKey = (direction) => `<button class="step-key" data-step="${direction}"`

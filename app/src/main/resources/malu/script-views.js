@@ -2,7 +2,7 @@
 (window.maluStyle ??= []).push((style) => {
   const {
     html, all, valid, exists, domainOf, friendly, listOf, setText, made, esc, svg, readJSON, answers, onServer, setPicture,
-    LOCALE, clock, mean, WEATHER, number, temp, percent, word, moment, isDay, draw, isLit, TINTS, clamp, whiteTone, mix, rgb,
+    formatter, clock, mean, WEATHER, number, temp, percent, word, moment, isDay, draw, isLit, TINTS, clamp, whiteTone, mix, rgb,
     T, texts, share,
   } = style;
 
@@ -101,7 +101,7 @@
     };
   }
 
-  const today = new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" });
+  const today = formatter(Intl.DateTimeFormat, { weekday: "long", day: "numeric", month: "long" });
   draw("[data-today]", (line) => {
     const calendar = valid(line.dataset.today) ? ha.entity(line.dataset.today) : null;
     const { message, all_day: allDay, start_time: start, end_time: end } = calendar?.attributes ?? {};
@@ -347,9 +347,8 @@
     return pictures;
   }), {
     kept: (pictures) => Object.fromEntries(Object.entries(pictures ?? {}).filter(([, picture]) => onServer(picture))),
-    told: () => roomsAgain(),
   });
-  const roomsAgain = draw(".room[data-area]", (room) => {
+  draw(".room[data-area]", (room) => {
     const pictures = areaPictures("") ?? {};
     setPicture(room.querySelector(".picture img"), room.dataset.area.split(/\s+/).map((name) => pictures[name]).find(Boolean));
   });
@@ -392,7 +391,6 @@
   const TONE = /^linear-gradient\(135deg(?:, rgb\(\d{1,3} \d{1,3} \d{1,3}\)){2,3}\)$/;
   const sceneTone = answers("malu.scenes", (id) => ha.scene(id).then(sceneGradient), {
     kept: (tone) => (tone === "" || TONE.test(tone) ? tone : undefined),
-    told: () => scenesAgain(),
   });
   function sceneGradient(entities) {
     const colors = [];
@@ -406,7 +404,7 @@
     const sorted = colors.sort((a, b) => a.reduce((s, v) => s + v, 0) - b.reduce((s, v) => s + v, 0)).reverse();
     return sorted.length ? gradient(sorted.slice(0, 3)) : "";
   }
-  const scenesAgain = draw(".scene[data-entity^='scene.']", (scene) => {
+  draw(".scene[data-entity^='scene.']", (scene) => {
     const id = scene.dataset.entity;
     if (valid(id)) scene.querySelector(".dot")?.style.setProperty("--dot", sceneTone(id) ?? "");
   });

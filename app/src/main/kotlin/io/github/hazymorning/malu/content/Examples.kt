@@ -13,6 +13,7 @@ import io.github.hazymorning.malu.content.Cards.hasVolume
 import io.github.hazymorning.malu.content.Cards.icon
 import io.github.hazymorning.malu.content.Cards.ids
 import io.github.hazymorning.malu.content.Cards.isBattery
+import io.github.hazymorning.malu.content.Cards.isPower
 import io.github.hazymorning.malu.content.Cards.isPurifier
 import io.github.hazymorning.malu.content.Cards.members
 import io.github.hazymorning.malu.content.Cards.show
@@ -34,7 +35,7 @@ object Examples {
 
     private class Module(val name: String, val content: String)
 
-    private class Plan(catalog: Catalog, registry: Rooms, val home: String) {
+    private class Plan(catalog: Catalog, private val registry: Rooms, val home: String) {
         private val present = catalog.entities.filter { it.entityId !in registry.leftOut }.let { known -> known.filter(::usable).ifEmpty { known } }
 
         /** Light groups whose lamps stand in two rooms or more belong to the whole home. */
@@ -45,11 +46,21 @@ object Examples {
 
         val shown = present.filter { it !in wholeHome && it.entityId !in twins.values }
 
-        /** A vacuum's battery and maps are entities of its device, often ones for diagnostics. */
-        private val siblings = shown.filter { it.domain == "vacuum" }.associate { vacuum ->
-            val device = registry.deviceOf[vacuum.entityId]
-            val parts = catalog.entities.filter { device != null && registry.deviceOf[it.entityId] == device && usable(it) }
-            vacuum.entityId to listOfNotNull(parts.firstOrNull { it.isBattery() }) + parts.filter { it.domain == "image" }
+        /** What a tile also tells of its device, often from entities for diagnostics. */
+        private val siblings = catalog.entities.filter { "restored" !in it.attributes }.groupBy { registry.deviceOf[it.entityId] }.let { devices ->
+            shown.associate { it.entityId to siblings(it, registry.deviceOf[it.entityId]?.let(devices::get).orEmpty()) }
+        }
+
+        /** How a vacuum gets on, and what a plug draws; the one sensor of several plugs is of none of them. */
+        private fun siblings(entity: EntityState, device: List<EntityState>): List<EntityState> = when (entity.domain) {
+            "vacuum" -> listOfNotNull(
+                device.firstOrNull { it.isBattery() },
+                device.firstOrNull { it.domain == "sensor" && it.attribute("unit_of_measurement") == "%" && PROGRESS.containsMatchIn(it.entityId) },
+                device.firstOrNull { it.domain == "sensor" && ROOM_NOW.containsMatchIn(it.entityId) },
+            ) + device.filter { it.domain == "image" && usable(it) }
+            "switch" -> device.filter { it.isPower() }
+                .takeIf { power -> power.size == 1 && device.count { it.domain == "switch" && it.entityId !in registry.leftOut } == 1 }.orEmpty()
+            else -> emptyList()
         }
 
         private val views = mutableSetOf(START, FAVORITES, LIGHTS, MEDIA, GROUP, MORE, PEOPLE, INFO)
@@ -233,13 +244,8 @@ object Examples {
         )
         val volumes = """  <div class="popup volumes" id="$VOLUMES" popover><div class="grid" data-volumes></div></div>""" + "\n"
         val speakers = plan.speakers.joinToString("\n") { (speaker, name) ->
-            "    " + built(
-                tag = "button",
-                classes = "option",
-                attributes = listOfNotNull("data-speaker" to speaker.entityId, plan.twins[speaker.entityId]?.let { "data-twin" to it }),
-                icon = """<span class="thumb" aria-hidden="true"><img alt=""></span>""" + icon(if (speaker.deviceClass() == "tv") "tv" else "speaker"),
-                face = escape(name),
-            )
+            """    <button class="option"${attr("data-speaker", speaker.entityId)}${plan.twins[speaker.entityId]?.let { attr("data-twin", it) }.orEmpty()} data-press>""" +
+                """<span class="name">${escape(name)}</span>${icon("check")}</button>"""
         }
         return """
             |<section class="player" data-view="$MEDIA"${attr("data-speakers", ids(plan.players))}>
@@ -283,7 +289,7 @@ object Examples {
         fun part(title: String, body: String, views: List<String> = listOf(MORE), where: String? = null, headIn: String? = null) =
             Module(title, section(views, body, h2(title), where, headIn))
         if (plan.people.isNotEmpty()) {
-            val home = count(plan.people, texts(R.string.example_nobody_home), texts(R.string.example_at_home))
+            val home = count(plan.people, texts(R.string.example_nobody_home))
             modules += Module("$people · $header", head(PEOPLE, "<p>$home</p>", people))
         }
         modules += climate.map { it.module(MORE, title) }
@@ -377,12 +383,15 @@ object Examples {
         val temperatures = named(entities.filter { it.reads("temperature") })
         val humidities = named(entities.filter { it.reads("humidity") })
         val openings = named(entities.filter { it.domain == "binary_sensor" && it.deviceClass() in OPENINGS })
+        val windows = openings.filter { it.deviceClass() == "window" }
         val devices = (DEVICES + listOfNotNull("automation".takeIf { automations })).flatMap(::of)
         val cameras = of("camera")
         private val others = listOf(media, lights, scenes, climates, airs, openings, devices, cameras)
         val empty = others.all { it.isEmpty() } && temperatures.isEmpty() && humidities.isEmpty()
 
-        val counted = lights + media + (airs + devices).filter { it.domain in COUNTED && !it.isPurifier() }
+        /** What the line of the place says is on: also that it is heated or a window open, but these alone make no line. */
+        val counted = (lights + media + (airs + devices).filter { it.domain in COUNTED && !it.isPurifier() })
+            .let { on -> if (on.isEmpty()) on else on + climates.filter { "hvac_action" in it.attributes } + windows }
 
         /**
          * The readings an area goes by: the sensors it names, else its first ones. Outside areas a sensor may stand
@@ -391,11 +400,13 @@ object Examples {
         val temperature = area?.let { room -> temperatures.firstOrNull { it.entityId == room.temperature } ?: temperatures.firstOrNull() }
         val humidity = area?.let { room -> humidities.firstOrNull { it.entityId == room.humidity } ?: humidities.firstOrNull() }
 
+        /** A thermostat rests while a window of its room is open; outside areas any window may stand in another one. */
+        private val aroundThermostat = listOfNotNull(temperature, humidity) + if (area == null) emptyList() else windows
+
         fun name(entity: EntityState) = shortName(entity.friendlyName, place)
 
-        /** What a tile's more-info view also shows: a thermostat's room readings, a vacuum's battery and maps. */
-        fun info(entity: EntityState): List<EntityState> =
-            if (entity.domain == "climate") listOfNotNull(temperature, humidity) else siblings[entity.entityId].orEmpty()
+        /** What a tile also tells, and its more-info view shows: the room of a thermostat, or other entities of the same device. */
+        fun info(entity: EntityState): List<EntityState> = if (entity.domain == "climate") aroundThermostat else siblings[entity.entityId].orEmpty()
 
         private fun tiles(list: List<EntityState>) = list.map { Cards.tile(it, name(it), info = info(it)) }
 
@@ -488,7 +499,7 @@ object Examples {
         val sensors = listOf(
             "data-temperature" to ids(inRooms.flatMap { it.temperatures }),
             "data-humidity" to ids(inRooms.flatMap { it.humidities }),
-            "data-windows" to ids(inRooms.flatMap { contents -> contents.openings.filter { it.deviceClass() == "window" } }),
+            "data-windows" to ids(inRooms.flatMap { it.windows }),
             "data-vacuums" to ids(plan.shown.filter { it.domain == "vacuum" }),
             "data-people" to ids(plan.people),
             "data-outside" to plan.weather.firstOrNull()?.entityId.orEmpty(),
@@ -544,8 +555,7 @@ object Examples {
     private fun titles(vararg titles: Pair<String, String>) =
         titles.joinToString("", "<h2>", "</h2>") { (view, title) -> "<span${attr("data-in", view)}>${escape(title)}</span>" }
 
-    private fun count(entities: List<EntityState>, none: String, unit: String? = null) =
-        "<span${attr("data-count", ids(entities))}${attr("data-none", none)}${unit?.let { attr("data-unit", it) }.orEmpty()}></span>"
+    private fun count(entities: List<EntityState>, none: String) = "<span${attr("data-count", ids(entities))}${attr("data-none", none)}></span>"
 
     /** A name without the name of the place it stands in, such as "Ceiling" for "Kitchen ceiling" in the kitchen. */
     internal fun shortName(name: String, place: String): String {
@@ -577,4 +587,8 @@ object Examples {
     private const val LAMPS_AT_A_GLANCE = 4
     private val DEVICES = listOf("switch", "input_boolean", "cover", "vacuum", "lock", "script")
     private val COUNTED = setOf("switch", "input_boolean", "fan", "humidifier")
+
+    /** How the integrations of vacuums name the sensors for the work done and for the room the vacuum is in. */
+    private val PROGRESS = Regex("progress|fortschritt")
+    private val ROOM_NOW = Regex("current_room|aktueller_raum")
 }

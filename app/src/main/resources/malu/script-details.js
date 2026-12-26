@@ -2,7 +2,7 @@
 (window.maluStyle ??= []).push((style) => {
   const {
     html, all, refuse, valid, exists, domainOf, friendly, listOf, setText, fill, esc, still, MOVE, readJSON, answers,
-    OPENINGS, DETECTIONS, number, named, attempt, draw, unveil, OPENS, supports, TINT_OF, tintOf, attributes, live, grid,
+    OPENINGS, DETECTIONS, number, named, isPower, attempt, draw, unveil, OPENS, supports, TINT_OF, tintOf, attributes, live, grid,
     chips, nameOf, tile: tileMarkup, chip, chart, onHold, T, texts, share,
   } = style;
 
@@ -191,7 +191,8 @@
   const without = (blocks, ...keys) => blocks.filter((each) => !keys.includes(/ data-block="([^"]*)"/.exec(each)?.[1]));
   const head = (state, { icon, action, status, drag: dragged, meter, extra }, more = "") => block("", grid([tileMarkup({
     id: state.ids[0], action: state.action || action, params: state.action ? state.params : undefined, tint: state.tint,
-    icon: state.icon || icon, name: state.name, status: state.status || status, drag: dragged, fill: Boolean(dragged), meter, extra,
+    icon: state.icon || icon, name: state.name, status: state.status || status, drag: dragged, fill: Boolean(dragged), meter,
+    extra: { "data-sensors": state.ids.slice(1).join(" "), ...extra },
   })]) + more, "head");
 
   // The lamps of a group or a scene switch with a tap, as lamps do everywhere.
@@ -208,6 +209,8 @@
       parts.push(block(T.run, chips([chip({ id, action: "automation.trigger", label: T.runNow, icon: "play" })])
         + `<p class="hint">${live(`${id}:last_triggered`, "last")}</p>`, "run"));
     }
+    const power = state.ids.find(isPower);
+    if (power) parts.push(block(T.classes.power, chart(power, "line", state.tint), "power"));
     parts.push(block(T.history, chart(id, "band", state.tint), "history"));
     return parts;
   }
@@ -313,7 +316,7 @@
   }
 
   const lampsOf = answers("scene", (id) => ha.scene(id).then((entities) => Object.keys(entities ?? {})
-    .filter((member) => valid(member) && domainOf(member) === "light")), { fresh: 5 * 6e4, told: () => detailsAgain() });
+    .filter((member) => valid(member) && domainOf(member) === "light")), { fresh: 5 * 6e4 });
   function sceneBlocks(state) {
     const [id] = state.ids;
     return [
@@ -392,5 +395,5 @@
   // Its card may come into the page after it.
   addEventListener("malu-modules", detailsAgain);
 
-  share({ opens, block, without, head, lampTiles, BUILDERS, detailsAgain });
+  share({ opens, block, without, head, lampTiles, BUILDERS });
 });

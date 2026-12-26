@@ -1,5 +1,6 @@
 package io.github.hazymorning.malu.data
 
+import io.github.hazymorning.malu.util.sha256
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.UUID
@@ -27,7 +28,10 @@ data class Block(
     val part: String? = null,
     /** The SHA-256 of the text the app last gave the part, to tell whether the user changed it. */
     val base: String? = null,
-)
+) {
+    /** Whether this is a part of the Malu style with the text the app gave it. */
+    val unchanged: Boolean get() = base != null && base == content.sha256()
+}
 
 /** The order within each kind is the order on the dashboard. */
 @Serializable

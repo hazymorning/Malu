@@ -105,8 +105,7 @@ object MaluStyle {
 
     private fun isChanged(block: Block): Boolean {
         val part = partOf(block) ?: return false
-        val hash = block.content.sha256()
-        return hash != block.base && hash != part.hash
+        return !block.unchanged && block.content.sha256() != part.hash
     }
 
     /** [library] with the current release in place of what the user changed in [block], which gets each new release again. */

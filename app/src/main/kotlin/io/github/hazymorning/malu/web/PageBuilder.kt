@@ -27,7 +27,7 @@ class Page internal constructor(
     private val start: String,
     private val middle: String,
     private val end: String,
-    internal val scripts: Map<String, Block>,
+    internal val scripts: Map<String, ScriptFile>,
     internal val favorites: List<String>?,
     internal val snapshot: EntitySnapshot,
     internal val insets: Insets,
@@ -53,6 +53,7 @@ class Page internal constructor(
             if (opening) append(" data-opening")
             if (preview) append(" data-preview")
             append(">\n")
+            append("<link rel=\"preload\" href=\"").append(runtime).append("\" as=\"script\">\n")
             append("<link rel=\"stylesheet\" href=\"").append(base).append("\">\n")
             append(middle)
             append("<script src=\"").append(runtime).append("\"></script>\n")
@@ -71,6 +72,46 @@ internal data class PageSource(
     @Serializable
     data class PageBlock(val id: String, val name: String, val content: String)
 }
+
+/**
+ * A script file of the page: a script of the user's own, which may fail alone, or Malu's scripts that follow each other as
+ * the app gave them, which share a request.
+ */
+internal class ScriptFile(private val scripts: List<Block>) {
+    val name = scripts.joinToString { it.name }
+    val content = scripts.joinToString("\n", COMPILE_WHOLE) { it.content }
+    val path = "${PageBuilder.SCRIPT_PATH}${address(content)}.js"
+
+    /** The script that [line] of the file is in, and the line there. */
+    fun locate(line: Int): Pair<Block, Int> {
+        var before = 1
+        for (script in scripts) {
+            val lines = script.content.count { it == '\n' } + 1
+            if (line <= before + lines) return script to (line - before).coerceAtLeast(0)
+            before += lines
+        }
+        return scripts.last() to 0
+    }
+
+    companion object {
+        fun of(scripts: List<Block>): List<ScriptFile> {
+            val files = mutableListOf<MutableList<Block>>()
+            var open = false
+            for (script in scripts) {
+                val given = script.unchanged
+                if (given && open) files.last() += script else files += mutableListOf(script)
+                open = given
+            }
+            return files.map(::ScriptFile)
+        }
+    }
+}
+
+/**
+ * The first line of a script that the page runs nearly whole as it starts: the engine compiles all of it while it loads, off
+ * the main thread. A WebView keeps no compiled code from one start of the app to the next.
+ */
+internal const val COMPILE_WHOLE = "//# allFunctionsCalledOnLoad\n"
 
 internal fun address(text: String): String = address(text.encodeToByteArray())
 
@@ -128,7 +169,7 @@ object PageBuilder {
         focus: Int? = null,
     ): Page {
         val fontsCss = fontsCss(fonts)
-        val served = scripts.map { SCRIPT_PATH + address(it.content) + ".js" to it }
+        val files = ScriptFile.of(scripts)
         val boot = HaJson.encodeToString(
             Boot.serializer(),
             Boot(snapshot.entities, snapshot.missing.sorted(), modules.map { it.content }, favorites, focus),
@@ -143,6 +184,11 @@ object PageBuilder {
             for (font in preloads(styles, fonts)) {
                 append("<link rel=\"preload\" href=\"").append(escape(font)).append("\" as=\"font\" crossorigin>\n")
             }
+            // Ahead of the styles and the states, so that the scripts load while those are read.
+            for (file in files) {
+                append("<script defer blocking=\"render\" src=\"").append(file.path).append("\" data-script=\"").append(escape(file.name))
+                    .append("\"></script>\n")
+            }
         }
         val middle = buildString {
             for (style in styles) {
@@ -152,10 +198,6 @@ object PageBuilder {
             append("<script id=\"malu-boot\" type=\"application/json\">").append(boot).append("</script>\n")
         }
         val end = buildString {
-            for ((path, script) in served) {
-                append("<script defer blocking=\"render\" src=\"").append(path).append("\" data-script=\"").append(escape(script.name))
-                    .append("\"></script>\n")
-            }
             append("</head>\n<body>\n<main class=\"board\" data-malu-root>\n")
             for (module in modules) {
                 append("<section class=\"module\" id=\"module-").append(escape(module.id)).append("\" data-module=\"")
@@ -168,7 +210,7 @@ object PageBuilder {
             start = start,
             middle = middle,
             end = end,
-            scripts = served.toMap(),
+            scripts = files.associateBy { it.path },
             favorites = favorites,
             snapshot = snapshot,
             insets = insets,
