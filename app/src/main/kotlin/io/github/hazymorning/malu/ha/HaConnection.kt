@@ -5,6 +5,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
@@ -13,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -52,8 +55,28 @@ sealed interface ConnectionStatus {
     data class CertificateChanged(val host: String, val port: Int, val certificate: X509Certificate) : ConnectionStatus
 }
 
+/** How the app stands with the home, which decides what it may show of it. */
+enum class Contact {
+    NONE,
+
+    /** Just opened, the app has yet to hear how the home is, and only remembers how it was. */
+    SOUGHT,
+
+    /** What the app knows is how the home is, or was a moment ago: a connection that comes back at once was never lost. */
+    MADE,
+
+    /** The home stays silent, so what the app remembers has to do. */
+    LOST,
+}
+
 fun interface Credentials {
     suspend fun accessToken(base: HttpUrl, refresh: Boolean): String
+
+    /** The same while [base] has yet to answer: whatever needs that waits for [answered]. */
+    suspend fun accessToken(base: HttpUrl, refresh: Boolean, answered: suspend () -> Unit): String {
+        answered()
+        return accessToken(base, refresh)
+    }
 
     /** [base] also refused the renewed login. */
     fun refused(base: HttpUrl) {}
@@ -74,20 +97,32 @@ class HaConnection(
     val status: StateFlow<ConnectionStatus>
         field = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Idle)
 
+    val contact: StateFlow<Contact>
+        field = MutableStateFlow(Contact.NONE)
+
     private val followed = MutableStateFlow<Set<String>?>(null)
     private val session = MutableStateFlow<Session?>(null)
     private val turn = Mutex()
     private var loop: Job? = null
+    private var watch: Job? = null
 
     @Synchronized
     fun start() {
-        if (status.value != ConnectionStatus.Connecting && status.value !is ConnectionStatus.Connected) begin()
+        if (status.value == ConnectionStatus.Connecting || status.value is ConnectionStatus.Connected) return
+        if (status.value == ConnectionStatus.Idle) {
+            contact.value = Contact.SOUGHT
+            watch = scope.launch { watchContact() }
+        }
+        begin()
     }
 
     @Synchronized
     fun stop() {
         loop?.cancel()
+        watch?.cancel()
         status.value = ConnectionStatus.Idle
+        contact.value = Contact.NONE
+        entities.offline()
     }
 
     /** Stops, and returns once nothing of the last session can reach the entities any more. */
@@ -152,9 +187,28 @@ class HaConnection(
         return live.request(command, timeout)
     }
 
-    private suspend fun report(next: ConnectionStatus) {
+    /** What a job still says after its end counts no more. */
+    private suspend fun report(change: () -> Unit) {
         val job = currentCoroutineContext().job
-        synchronized(this) { if (job.isActive) status.value = next }
+        synchronized(this) { if (job.isActive) change() }
+    }
+
+    private suspend fun report(next: ConnectionStatus) = report {
+        status.value = next
+        // Only the user mends these, so nothing is left to wait for. The status comes first, as the note takes its words from it.
+        if (next is ConnectionStatus.LoginRequired || next is ConnectionStatus.CertificateChanged) contact.value = Contact.LOST
+    }
+
+    private suspend fun watchContact() {
+        val live = entities.snapshot.map { it.live }
+        while (true) {
+            if (withTimeoutOrNull(PATIENCE) { live.first { it } } == null) {
+                report { contact.value = Contact.LOST }
+                live.first { it }
+            }
+            report { contact.value = Contact.MADE }
+            live.first { !it }
+        }
     }
 
     private suspend fun run() {
@@ -179,16 +233,32 @@ class HaConnection(
 
     private suspend fun connect(refreshToken: Boolean): End = coroutineScope {
         val addresses = endpoints()
-        if (addresses.isEmpty()) return@coroutineScope End.FAILED
+        val first = addresses.firstOrNull() ?: return@coroutineScope End.FAILED
+        // A login that ran out is renewed while the socket opens, as the one takes about as long as the other.
+        val answered = CompletableDeferred<Unit>()
+        val early = async { attempt { credentials.accessToken(first, refreshToken, answered::await) } }
         val opened = open(addresses)
         val live = Session(opened.socket, entities)
         try {
-            logIn(opened, refreshToken)?.let { return@coroutineScope it }
+            if (opened.answer() != "auth_required") return@coroutineScope End.FAILED
+            // The phone may have left the network that allowed http while the socket opened.
+            if (!opened.base.isHttps && opened.base !in endpoints()) return@coroutineScope End.FAILED
+            val token = if (opened.base == first) {
+                answered.complete(Unit)
+                early.await().getOrThrow()
+            } else {
+                early.cancel()
+                credentials.accessToken(opened.base, refreshToken)
+            }
+            opened.socket.send(command("auth") { put("access_token", token) }.toString())
+            // Home Assistant takes what comes right behind a login once it has let the app in, which spares a round trip.
             live.send(command("supported_features") { putJsonObject("features") { put("coalesce_messages", 1) } })
+            followed.value?.ifEmpty { null }?.let(live::follow)
+            refusal(opened, refreshToken)?.let { return@coroutineScope it }
             session.value = live
             report(ConnectionStatus.Connected(opened.base))
             val since = TimeSource.Monotonic.markNow()
-            val following = launch {
+            launch {
                 // Right after a start, Home Assistant accepts connections before its integrations add their entities.
                 launch {
                     while (!running(live)) delay(STARTUP_CHECK)
@@ -197,25 +267,21 @@ class HaConnection(
                 followed.collect { ids -> if (ids != null) live.follow(ids) }
             }
             for (frame in opened.messages) live.dispatch(frame)
-            following.cancel()
             // Only a session that lasted counts as one; a server that drops each socket at once is waited for longer.
             if (since.elapsedNow() >= STEADY) End.CLOSED else End.FAILED
         } catch (e: TimeoutCancellationException) {
             End.FAILED
         } finally {
+            coroutineContext.cancelChildren()
             session.value = null
             live.close()
             entities.offline()
         }
     }
 
-    private suspend fun logIn(opened: Opened, refreshToken: Boolean): End? {
-        if (opened.answer() != "auth_required") return End.FAILED
-        // The phone may have left the network that allowed http while the socket opened.
-        if (!opened.base.isHttps && opened.base !in endpoints()) return End.FAILED
-        val token = credentials.accessToken(opened.base, refreshToken)
-        opened.socket.send(command("auth") { put("access_token", token) }.toString())
-        return when (opened.answer()) {
+    /** Null once Home Assistant has let the app in. */
+    private suspend fun refusal(opened: Opened, refreshToken: Boolean): End? =
+        when (opened.answer()) {
             "auth_ok" -> null
             "auth_invalid" -> {
                 // A refused token is renewed once; refused again, the login only goes on where another address is left.
@@ -227,7 +293,6 @@ class HaConnection(
             }
             else -> End.FAILED
         }
-    }
 
     /** A server that does not say it is starting counts as running, so that the IDs it lacks show as missing. */
     private suspend fun running(live: Session): Boolean = attempt {
@@ -406,6 +471,7 @@ class HaConnection(
         const val REQUEST_TIMEOUT = 15_000L
         const val CONNECT_WAIT = 5_000L
         const val STARTUP_CHECK = 2_000L
+        const val PATIENCE = 2_000L
         val STEADY = 30.seconds
         val BACKOFF = longArrayOf(500, 1_000, 2_000, 4_000, 7_000, 10_000)
 

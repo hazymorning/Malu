@@ -608,7 +608,8 @@
     const cards = at(view) || at(groupView()) ? [] : [
       ...playing(list).map((now) => ({
         ...open, hold: now.lead, listen: speakerIn(now, list), icon: now.icon, playback: now.control,
-        keys: playerKey(now.control, "playPause", "round main inner") + playerKey(now.control, "next", "skip inner"),
+        keys: (now.radio ? "" : playerKey(now.control, "previous", "skip inner")) + playerKey(now.control, "playPause", "round main inner")
+          + playerKey(now.control, "next", "skip inner"),
         name: nameOf(now.lead), where: T.music, title: now.title, picture: now.picture,
         status: together(now.group, (n, of) => (n < of ? T.andMore(nameOf(now.lead), n - 1) : T.everyone)),
         group: now.group.length > 1, active: now.state !== "paused",

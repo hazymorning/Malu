@@ -6,10 +6,8 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,7 +25,6 @@ import io.github.hazymorning.malu.ui.navigation.MaluUi
 import io.github.hazymorning.malu.ui.theme.Appearance
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import kotlinx.coroutines.flow.MutableStateFlow
-import java.util.concurrent.CompletableFuture
 
 class MainActivity : ComponentActivity() {
     private var opening by mutableStateOf(true)
@@ -111,32 +108,16 @@ class MainActivity : ComponentActivity() {
         graph.save()
     }
 
-    private fun cover(picture: CompletableFuture<Bitmap?>?) {
+    private fun cover(picture: Bitmap?) {
         val cover = View(this).apply {
-            // The splash's colour; before Android 12 it follows the system's night mode rather than the app's.
-            setBackgroundColor(applicationContext.getColor(R.color.page))
+            // Else the splash's colour; before Android 12 it follows the system's night mode rather than the app's.
+            background = picture?.toDrawable(resources) ?: applicationContext.getColor(R.color.page).toDrawable()
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         (window.decorView as ViewGroup).addView(cover, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         this.cover = cover
-        if (picture != null) waitForPicture(cover, picture)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { it.remove() }
         cover.postDelayed(::uncover, FIRST_FRAME_LIMIT)
-    }
-
-    private fun waitForPicture(cover: View, picture: CompletableFuture<Bitmap?>) {
-        cover.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-            private var until = 0L
-
-            override fun onPreDraw(): Boolean {
-                val now = SystemClock.uptimeMillis()
-                if (until == 0L) until = now + PICTURE_WAIT
-                if (!picture.isDone && now < until) return false
-                cover.viewTreeObserver.removeOnPreDrawListener(this)
-                picture.getNow(null)?.let { cover.background = it.toDrawable(resources) }
-                return true
-            }
-        })
     }
 
     private fun shown() {
@@ -158,7 +139,6 @@ class MainActivity : ComponentActivity() {
         private const val DASHBOARD_VISIBLE = "dashboardVisible"
 
         private const val FIRST_FRAME_LIMIT = 3_000L
-        private const val PICTURE_WAIT = 100L
         private const val UNCOVER = 150L
     }
 }

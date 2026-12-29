@@ -39,8 +39,8 @@ internal class FakeHomeAssistant(certificate: HeldCertificate? = null) : Closeab
 
     val logins = MutableStateFlow(0)
 
-    /** What it does at a path or with a type of message in place of the usual answer. */
-    val at = ConcurrentHashMap<String, (RecordedRequest) -> MockResponse>()
+    /** What it does at a path, or with a type of message, in place of the usual answer; at a path, null leaves it at that. */
+    val at = ConcurrentHashMap<String, (RecordedRequest) -> MockResponse?>()
     val on = ConcurrentHashMap<String, (WebSocket, JsonObject) -> Unit>()
 
     private val socket = object : WebSocketListener() {
@@ -79,7 +79,7 @@ internal class FakeHomeAssistant(certificate: HeldCertificate? = null) : Closeab
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.url.encodedPath
                 if (path.startsWith("/auth/")) forms += request.body?.utf8().orEmpty()
-                at[path]?.let { return it(request) }
+                at[path]?.invoke(request)?.let { return it }
                 val response = MockResponse.Builder()
                 return when (path) {
                     "/api/websocket" -> response.webSocketUpgrade(socket)

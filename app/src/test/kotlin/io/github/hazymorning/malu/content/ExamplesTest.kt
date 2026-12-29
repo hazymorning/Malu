@@ -283,6 +283,15 @@ class ExamplesTest {
     }
 
     @Test
+    fun moreSaysWhatTheDayBringsThenHowTheHomeIsThenWhoIsThereAndThenTheRest() {
+        val names = modules(blocks).map { it.name }
+        assertEquals(
+            listOf("More · Header", "Weather", "Calendar", "Ideas", "Shopping List", "More · Climate", "People · Header", "People", "More · Devices", "More · Cameras"),
+            names.subList(names.indexOf("More · Header"), names.indexOf("More info")),
+        )
+    }
+
+    @Test
     fun anEntityThatIsOnlyUnavailableNowStillShows() {
         assertTrue(module(blocks, "Bedroom · Lights").contains("""data-entity="light.bedroom_desk""""))
         assertTrue(values(page(blocks), "data-count").any { "light.bedroom_desk" in it.split(' ') })
@@ -558,7 +567,7 @@ class ExamplesTest {
             assertTrue(html.contains("""<span class="name">Our Home</span>"""))
             val names = modules(blocks).map { it.name }
             assertTrue(names.toString(), "Our Home · Lights" in names && "Our Home · Media" in names && "Our Home · Climate" in names)
-            assertEquals(listOf("More · Header", "Weather", "People", "Calendar"), names.filter { it.startsWith("More · ") || it in listOf("Weather", "People", "Calendar") })
+            assertEquals(listOf("More · Header", "Weather", "Calendar", "People"), names.filter { it.startsWith("More · ") || it in listOf("Weather", "People", "Calendar") })
             assertTrue(html.contains("light.kitchen_counter") && html.contains("cover.bedroom_blinds"))
             checkViews(blocks, rooms.leftOut)
         }

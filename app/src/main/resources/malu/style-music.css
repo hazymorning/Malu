@@ -40,7 +40,7 @@ html.music:not(.malu-editing) .tint {
   max-width: calc(100% - 2 * (48px + var(--gap)));
   height: 48px;
   padding: 0 var(--space-row);
-  border-radius: 999px;
+  border-radius: var(--radius-inner);
   background: var(--face);
   transition: background-color var(--time-state), box-shadow var(--time-state), filter var(--time-press);
 }
@@ -235,25 +235,10 @@ html:not(.malu-editing) .pick:active {
 .player .transport :is(.shuffle, .repeat) {
   width: 44px;
   height: 44px;
+}
+
+.player .transport :is(.shuffle, .repeat):not([aria-pressed="true"]) {
   color: var(--ink-muted);
-}
-
-/* An order key that is on shows it by its ink and a dot below its icon, not by the lit face of other keys. */
-.player .transport :is(.shuffle, .repeat)[aria-pressed="true"] {
-  background: none;
-  box-shadow: none;
-  color: var(--ink);
-}
-
-.player .transport :is(.shuffle, .repeat)[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  bottom: 3px;
-  left: calc(50% - 2px);
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 .player .transport .round.main {
@@ -524,7 +509,7 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
   display: flex;
   flex: 0 0 100%;
   align-items: center;
-  gap: var(--space-inline);
+  gap: var(--space-row);
   height: var(--mini-card);
   padding: 0 var(--space-row);
   border-radius: var(--radius);
@@ -617,16 +602,18 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
   height: 18px;
 }
 
+/* What a key without a face takes around its glyph for touches is no distance. */
 .mini .skip {
   display: grid;
   place-items: center;
   flex: none;
-  width: 44px;
+  width: 48px;
   height: 48px;
+  margin-inline: calc(-1 * var(--space-reach));
   color: var(--ink);
 }
 
-.mini .skip use[href="#next"] {
+.mini .skip use:is([href="#prev"], [href="#next"]) {
   fill: currentColor;
 }
 
@@ -694,6 +681,13 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
     translate: 0 100vh;
     opacity: 0;
     transition: opacity var(--time-exit) var(--ease-exit), translate var(--time-exit) var(--ease-exit);
+  }
+}
+
+/* The smallest phones have no room for a title beside three keys. */
+@media (max-width: 339px) {
+  .mini .skip:has(+ .main) {
+    display: none;
   }
 }
 

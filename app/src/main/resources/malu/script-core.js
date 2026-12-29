@@ -622,10 +622,8 @@
   const changes = new MutationObserver((records) => {
     if (noted(records)) pass();
   });
-  const watch = () => changes.observe(document.body, {
-    childList: true, subtree: true, attributeOldValue: true,
-    attributeFilter: [...new Set(steps.map(({ selector }) => selector).join().match(/data-[\w-]+/g))],
-  });
+  const drawnBy = () => [...new Set(steps.map(({ selector }) => selector).join().match(/data-[\w-]+/g))];
+  const watch = () => changes.observe(document.body, { childList: true, subtree: true, attributeOldValue: true, attributeFilter: drawnBy() });
   function noted(records) {
     for (const { type, target, attributeName, oldValue, addedNodes, removedNodes } of records) {
       if (type === "childList") {
@@ -752,6 +750,38 @@
   const grid = rows("grid");
   const chips = rows("chips");
 
+  // A fold lays out its cards at once, and what lies around it glides from its old place to the new one, as far as it shows.
+  const FOLD = { opens: 220, closes: 160, shadow: 24 };
+  let gliding = [];
+  function around(fold) {
+    const parts = [fold.firstElementChild];
+    for (let at = fold; at.parentElement && !at.matches(".board, .sheet"); at = at.parentElement) {
+      parts.push(...[...at.parentElement.children].filter((part) => part !== at));
+    }
+    return parts;
+  }
+  document.addEventListener("click", (event) => {
+    const fold = event.target.closest?.(".more > summary")?.parentElement;
+    if (!fold || event.defaultPrevented || still()) return;
+    event.preventDefault();
+    const cards = fold.lastElementChild;
+    const parts = around(fold);
+    const places = () => parts.map((part) => part.getBoundingClientRect());
+    const shows = ({ top, bottom, height }) => height > 0 && bottom > 0 && top < innerHeight;
+    const before = places();
+    const tall = cards.offsetHeight;
+    gliding.forEach((each) => each.cancel());
+    fold.open = !fold.open;
+    const after = places();
+    const timing = { ...MOVE, duration: fold.open ? FOLD.opens : FOLD.closes };
+    gliding = parts.flatMap((part, i) => {
+      const way = before[i].top - after[i].top;
+      return way && (shows(before[i]) || shows(after[i])) ? part.animate({ translate: [`0 ${way}px`, "0 0"] }, timing) : [];
+    });
+    const [shut, wide] = [`inset(-${FOLD.shadow}px -${FOLD.shadow}px ${tall || cards.offsetHeight}px)`, `inset(-${FOLD.shadow}px)`];
+    gliding.push(cards.animate({ clipPath: fold.open ? [shut, wide] : [wide, shut] }, timing));
+  });
+
   // The name of an entity without that of the place it stands in, such as "Ceiling" for "Kitchen ceiling" in the kitchen.
   function shortName(id, place) {
     const name = String(friendly(id));
@@ -830,6 +860,15 @@
   };
   document.addEventListener("visibilitychange", again);
   addEventListener("online", again);
+
+  // A view is drawn only as it opens, but complete: what its cards name is asked for as soon as they lie in the page, as
+  // what came later would push the rest down.
+  addEventListener("malu-modules", ({ detail }) => {
+    const cards = [...drawnBy(), "data-info"].map((name) => `[${name}]`).join();
+    for (const { dataset: { action, params, ...named } } of detail.modules.flatMap((module) => all(cards, module))) {
+      Object.values(named).join(" ").match(/[a-z_]+\.\w+/g)?.filter(valid).forEach(ha.state);
+    }
+  });
 
   // The first pass comes once every part is there, right before the page appears.
   document.addEventListener("DOMContentLoaded", () => {

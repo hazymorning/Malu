@@ -152,20 +152,21 @@
   filter: var(--rest-filter);
 }
 
-/* The shade runs out so softly that no edge shows. */
+/* The shade is full behind the words and runs out well above them, so softly that no edge shows. */
 .room::after {
   --shade: var(--tone-shade);
   content: "";
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: linear-gradient(to top, var(--shade) 27%, color-mix(in srgb, var(--shade) 79%, transparent) 40%,
-    color-mix(in srgb, var(--shade) 30%, transparent) 56%, var(--haze) 78%);
+  background: linear-gradient(to top, var(--shade) 34%, color-mix(in srgb, var(--shade) 84%, transparent) 46%,
+    color-mix(in srgb, var(--shade) 48%, transparent) 60%, color-mix(in srgb, var(--shade) 16%, transparent) 76%, var(--haze) 92%);
   transition: --shade var(--time-picture), --haze var(--time-picture);
 }
 
 .room:has(.picture img[src])::after {
   --shade: var(--photo-shade);
+  --haze: var(--photo-haze);
 }
 
 .room:not(.on):has(.picture img[src])::after {
@@ -217,10 +218,12 @@
   overflow: hidden;
 }
 
+/* A map has the shape of its picture, and until that has come, the shape of the last one. */
 .map img {
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: auto var(--map,);
 }
 
 /* A forecast, a chart or a map with nothing to show takes its title along. */
@@ -767,8 +770,9 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   color: var(--ink-muted);
 }
 
-.dial-label .doing:not(:empty) + .where:not(:empty)::before {
+.dial-label > :not(:empty) + :not(:empty)::before {
   content: " · ";
+  color: var(--ink-muted);
 }
 
 .dial-value {
@@ -817,9 +821,15 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   height: 56px;
 }
 
-.dimmer-keys .round.main {
+.dimmer-keys .power {
   width: 64px;
   height: 64px;
+}
+
+.dimmer-keys .power .icon {
+  width: 28px;
+  height: 28px;
+  stroke-width: 2;
 }
 
 .dial.resting :is(.dial-knob, .dial-keys) {
@@ -831,12 +841,8 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   --tint: var(--air);
 }
 
-/* While it rests for an open window, the ring says so in the color of openings and is without its own. */
-.dial.heat.paused {
-  --tint: var(--ink-muted);
-}
-
-.dial.paused .dial-label {
+/* What stands open while the heater rests has the color of openings. */
+.dial.paused .dial-note {
   color: var(--air);
 }
 

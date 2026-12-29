@@ -88,37 +88,44 @@ test("a dial moves only from its first picture on, a heater's ring and a robot's
   assert.deepEqual(page.errors(), []);
 });
 
-test("while a heater rests for an open window, its ring says so and loses its color; turning it shows the target as ever", async (t) => {
+test("a heater that rests for an open window looks like one that is off, its mode as well, and says what stands open", async (t) => {
   const contact = (state, changed) => ({ ...entity("binary_sensor.window", state, { friendly_name: "Bath window", device_class: "window" }), last_changed: changed });
   const page = await board(t, [INFO], { states: {
     "climate.bath": bath(21), "binary_sensor.window": contact("off", "2026-12-15T08:00:00Z"), "sensor.bath": entity("sensor.bath", "19.5", { device_class: "temperature" }),
   } });
   await showInfo(page, ["climate.bath", "sensor.bath", "binary_sensor.window"]);
   const dial = () => page.$(".info-body .dial");
-  const says = () => [".doing", ".where", ".dial-note"].map((part) => dial().querySelector(part).textContent);
+  const says = () => [".dial-label", ".dial-note"].map((part) => dial().querySelector(part).textContent);
+  const modes = () => [...page.document.querySelectorAll(".info-body [data-hvac]")]
+    .map((key) => [key.textContent, key.classList.contains("on"), key.getAttribute("aria-pressed")]);
+  const [off, heat] = [["Off", false, "false"], ["Heat", true, "true"]];
   assert.deepEqual([...page.document.querySelectorAll(".info-body .chart")].map((chart) => chart.dataset.chart).filter((id) => /window/.test(id)), [],
     "the window is no reading of the room");
-  assert.deepEqual(says(), ["Heating", "Inside", "Target 21°"]);
+  assert.deepEqual(says(), ["InsideHeating", "Target 21°"]);
+  assert.deepEqual(modes(), [off, heat]);
 
   page.push({ changed: { "climate.bath": bath(21, { hvac_action: "idle" }), "binary_sensor.window": contact("on", "2026-12-15T09:00:00Z") } });
   await page.tick(40);
-  assert.ok(dial().classList.contains("paused"));
-  assert.deepEqual(says(), ["Window open", "", "Paused · Target 21°"]);
+  assert.ok(dial().classList.contains("paused") && dial().classList.contains("resting"), "without a knob, keys and a color of its own");
+  assert.equal(dial().querySelectorAll(".dial-ticks .lit").length, 0);
+  assert.deepEqual(says(), ["InsideOff", "Window open"]);
+  assert.deepEqual(modes(), [off, ["HeatPaused", false, "false"]], "the mode it waits in is not on and says so");
+
+  page.push({ changed: { "climate.bath": bath(21, { hvac_action: undefined }) } });
+  await page.tick(40);
+  assert.ok(!dial().classList.contains("resting"), "one that does not tell whether it heats may well do so");
+  assert.deepEqual(says(), ["Inside", "Window open · Target 21°"]);
+  assert.deepEqual(modes(), [off, heat]);
   dial().querySelectorAll("[data-dial-step]")[1].click();
   await page.tick(20);
   assert.ok(!dial().classList.contains("paused"), "a target set stands there large");
-  assert.deepEqual(says(), ["Target", "", "Inside 19.5°"]);
+  assert.deepEqual(says(), ["Target", "Inside 19.5°"]);
 
   await page.tick(720);
-  page.push({ changed: { "climate.bath": bath(21.5, { hvac_action: "idle" }) } });
+  page.push({ changed: { "climate.bath": bath(21.5), "binary_sensor.window": contact("off", "2026-12-15T09:10:00Z") } });
   await page.tick(1600);
-  assert.deepEqual(says(), ["Window open", "", "Paused · Target 21.5°"]);
-  page.push({ changed: { "climate.bath": bath(21.5, { hvac_action: undefined }) } });
-  await page.tick(40);
-  assert.deepEqual(says(), ["Window open", "", "Target 21.5°"], "of one that does not tell whether it heats, no more than is known");
-  page.push({ changed: { "binary_sensor.window": contact("off", "2026-12-15T09:10:00Z") } });
-  await page.tick(40);
   assert.ok(!dial().classList.contains("paused"));
+  assert.deepEqual(says(), ["InsideHeating", "Target 21.5°"]);
   assert.deepEqual(page.errors(), []);
 });
 
@@ -285,9 +292,12 @@ test("a light's brightness follows a finger along its scale while it slides, and
   await page.tick(720);
   assert.deepEqual(sent().at(-1), 45, "and the taps go once they pause");
 
-  dial.querySelector(".main").click();
+  const power = dial.querySelector(".power");
+  assert.equal(power.getAttribute("aria-pressed"), "true", "its key is on as the light is");
+  power.click();
   await page.tick(20);
-  assert.deepEqual(calls(page).at(-1), ["light.toggle", {}, "light.desk"], "its key switches the light");
+  assert.equal(power.getAttribute("aria-pressed"), "false");
+  assert.deepEqual(calls(page).at(-1), ["light.toggle", {}, "light.desk"], "and switches it");
   assert.equal(face(), "Off", "and the dial shows at once what it does, not what was being set");
   assert.deepEqual(calls(page).filter(([action]) => action === "light.turn_on").length, 5);
   assert.deepEqual(page.errors(), []);
@@ -314,7 +324,7 @@ test("a light that is off switches on where a finger lands on its scale, and a r
 
   page.push({ changed: { "light.desk": lamp("off", { supported_color_modes: ["onoff"] }) } });
   await showInfo(page, ["light.desk"]);
-  assert.ok(page.$(".info-body .dimmer.plain .main"), "a light that cannot dim has only its key");
+  assert.ok(page.$(".info-body .dimmer.plain .power"), "a light that cannot dim has only its key");
   assert.equal(page.$(".info-body .dimmer.plain .dimmer-scale"), null);
   assert.equal(page.$(".info-body .dimmer.plain [data-dial-step]"), null);
 });

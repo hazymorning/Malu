@@ -11,6 +11,7 @@ import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.end
+import io.github.hazymorning.malu.ha.Contact
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.waitUntil
 import kotlinx.serialization.json.jsonObject
@@ -52,7 +53,7 @@ class PageHostTest {
         graph.entities.announce(setOf("light.desk"), HaJson.parseToJsonElement("""{"a":{"light.desk":{"s":"$state"}}}""").jsonObject)
 
     private fun states(state: String) =
-        """{"t":"states","changed":{"light.desk":{"entity_id":"light.desk","state":"$state","attributes":{}}},"removed":[]}"""
+        """{"t":"states","changed":{"light.desk":{"entity_id":"light.desk","state":"$state","attributes":{}}}}"""
 
     @Before
     fun open() {
@@ -100,6 +101,44 @@ class PageHostTest {
         view.load()
         view.say("hello")
         assertEquals(listOf("""{"t":"states"}"""), heard(1))
+    }
+
+    @Test
+    fun aPageThatOpensWithTheAppAppearsOnceTheStatesAreThoseOfTheHome() {
+        desk("off")
+        graph.entities.offline()
+        host.show(page(lights))
+        view.load()
+        graph.connection.start()
+        view.say("hello")
+        idle()
+        assertEquals("the app only remembers how the home was", emptyList<Any>(), view.heard)
+        desk("on")
+        assertEquals(listOf(states("on")), heard(1))
+    }
+
+    @Test
+    fun aHomeThatStaysSilentLeavesThePageWithWhatTheAppRemembers() {
+        graph.connection.start()
+        host.show(page(lights))
+        view.load()
+        view.say("hello")
+        assertEquals(listOf("""{"t":"states"}"""), heard(1))
+        assertEquals(Contact.LOST, graph.connection.contact.value)
+    }
+
+    @Test
+    fun aPageThatTheUserComesBackToWaitsForTheStatesOutOfFocus() {
+        desk("off")
+        host.show(page(lights))
+        view.load()
+        view.say("hello")
+        heard(1)
+        graph.connection.stop()
+        graph.connection.start()
+        assertEquals("""{"t":"states","waiting":true}""", heard(2).last())
+        desk("on")
+        assertEquals(states("on"), heard(3).last())
     }
 
     @Test

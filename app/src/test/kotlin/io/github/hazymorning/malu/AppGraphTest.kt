@@ -30,6 +30,7 @@ import java.nio.channels.SocketChannel
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
@@ -156,6 +157,44 @@ class AppGraphTest {
         keystore.asked = { if (stored.incrementAndGet() > 1) error("Keystore operation failed") }
         signIn()
         assertTrue("$stored", stored.get() > 1)
+    }
+
+    @Test
+    fun aLoginThatRanOutIsRenewedWhileTheSocketOpens() {
+        home.lasts = 1
+        signIn()
+        val renewed = CountDownLatch(1)
+        val inTime = AtomicBoolean()
+        home.at["/auth/token"] = {
+            renewed.countDown()
+            null
+        }
+        home.at["/api/websocket"] = {
+            inTime.set(renewed.await(5, TimeUnit.SECONDS))
+            null
+        }
+        graph.connection.retry(closeSession = true)
+        waitUntil("the next login") { home.logins.value == 2 }
+        assertTrue(inTime.get())
+    }
+
+    @Test
+    fun overHttpARenewalWaitsUntilTheAddressAnswersAsHomeAssistant() {
+        FakeHomeAssistant().use { local ->
+            local.lasts = 1
+            graph.routing.onNetwork(NetworkFingerprint.Network("home", NetworkFingerprint.Kind.WIFI, router = true))
+            graph.scope.launch { graph.signIn(local.base, "code") }
+            waitUntil("the connection") { local.logins.value == 1 }
+            val renewals = { local.forms.count { it.startsWith("grant_type=refresh_token") } }
+            val before = renewals()
+            local.at["/api/websocket"] = { MockResponse.Builder().code(404).build() }
+            graph.connection.retry(closeSession = true)
+            waitUntil("the refusal") { graph.connection.status.value == ConnectionStatus.Offline }
+            assertEquals(before, renewals())
+            local.at.clear()
+            waitUntil("the next login") { local.logins.value == 2 }
+            assertTrue(renewals() > before)
+        }
     }
 
     @Test

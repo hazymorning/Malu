@@ -32,7 +32,9 @@ class Login(
         HaAuth(lazy { client.value.newBuilder().connectTimeout(QUICK_CONNECT_TIMEOUT, TimeUnit.MILLISECONDS).build() })
     private val renewing = Mutex()
 
-    override suspend fun accessToken(base: HttpUrl, refresh: Boolean): String = renewing.withLock {
+    override suspend fun accessToken(base: HttpUrl, refresh: Boolean): String = accessToken(base, refresh) {}
+
+    override suspend fun accessToken(base: HttpUrl, refresh: Boolean, answered: suspend () -> Unit): String = renewing.withLock {
         val current = withContext(Dispatchers.IO) { tokens.load() } ?: throw AuthRejectedException("signed out")
         if (!refresh && current.expiresAt - System.currentTimeMillis() > TOKEN_MARGIN) return current.accessToken
         val targets = targets(base, servers.server.value ?: throw AuthRejectedException("signed out"))
@@ -40,6 +42,8 @@ class Login(
         if (targets.isEmpty() && base in addresses.skipped.value) throw AuthRejectedException("refused")
         var failure: Exception = IOException("no address")
         for ((target, via) in targets) {
+            // Over https the certificate already names the server.
+            if (!target.isHttps) answered()
             try {
                 val renewed = via.refresh(target, current)
                 withContext(Dispatchers.IO) { tokens.renew(renewed) }

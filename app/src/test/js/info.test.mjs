@@ -62,7 +62,7 @@ test("the more-info view shows what its card shows, braces and all, and reads no
 
     await showInfo(page, ["light.all"]);
     assert.equal(page.$(".info-body [data-entity='light.desk'] .name").textContent, "Desk {{ lock.door }}", "a lamp of the group as its card shows it");
-    assert.equal(page.$(".info-body [data-dial] .main").getAttribute("data-params"), card("light.all").getAttribute("data-params"),
+    assert.equal(page.$(".info-body [data-dial] .power").getAttribute("data-params"), card("light.all").getAttribute("data-params"),
       "the light's key does what its card does");
     told();
     assert.ok(!page.needed().includes("lock.door"), "no other entity is read");
@@ -88,7 +88,7 @@ test("a more-info view keeps only its entities and where it came from; all else 
   assert.ok(dial, "the light shows");
   assert.equal(page.document.querySelectorAll("img, [onerror], [style*=url]").length, 0, "nothing stored becomes an element or loads");
   assert.equal(page.$(".info-name").textContent, "Ceiling", "the card names it");
-  const key = dial.querySelector(".main");
+  const key = dial.querySelector(".power");
   assert.equal(key.getAttribute("data-action"), "light.turn_on", "the card's own action");
   assert.deepEqual(JSON.parse(key.getAttribute("data-params")), { brightness_pct: 40 }, "and its own data");
   assert.ok(!page.$(".info-body").textContent.includes("{{"), "no stored text shows");
@@ -479,7 +479,7 @@ test("a more-info view restored with the page takes its card's name once the car
   idle.shift()({ didTimeout: false, timeRemaining: () => 50 });
   await page.tick(40);
   assert.equal(page.$(".info-name").textContent, "Ceiling", "then its card");
-  assert.equal(page.$(".info-body [data-dial] .main").getAttribute("data-action"), "light.turn_on");
+  assert.equal(page.$(".info-body [data-dial] .power").getAttribute("data-action"), "light.turn_on");
 });
 
 test("a more-info view restored with the page takes its name from the card that lists the same entities, of two that start alike", async (t) => {
@@ -683,7 +683,7 @@ test("a chart whose entity Home Assistant keeps no past of says so, and one whos
   assert.deepEqual([fresh.$(".range").textContent, fresh.$(".value").textContent], ["Last 24 h", "Off all the time"]);
 });
 
-test("a band says when it was on in its hours: the last three times, the one that runs since it began, then what it is since", async (t) => {
+test("a band says how often it was on in its hours and when last, the one that runs since it began, then what it is since", async (t) => {
   const clock = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" });
   const date = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", month: "short" });
   const today = (at) => new Date(at).toDateString() === new Date(NOW).toDateString();
@@ -693,11 +693,13 @@ test("a band says when it was on in its hours: the last three times, the one tha
   const page = await board(t,
     [`<div id="pump" class="chart" data-chart="switch.pump" data-kind="band"></div>
       <div id="robot" class="chart" data-chart="vacuum.robot" data-kind="band" data-word="out" data-none="Never out" data-states="cleaning returning"></div>
-      <div id="gate" class="chart" data-chart="switch.gate" data-kind="band"></div>`],
+      <div id="gate" class="chart" data-chart="switch.gate" data-kind="band"></div>
+      <div id="door" class="chart" data-chart="switch.door" data-kind="band" data-word="open"></div>`],
     { states: {
       "switch.pump": { ...entity("switch.pump", "on"), last_changed: at(2 * hour) },
       "vacuum.robot": { ...entity("vacuum.robot", "docked"), last_changed: at(140 * 6e4) },
       "switch.gate": { ...entity("switch.gate", "off"), last_changed: at(40 * hour) },
+      "switch.door": { ...entity("switch.door", "off"), last_changed: at(3 * hour) },
     } },
   );
   const pasts = {
@@ -706,11 +708,13 @@ test("a band says when it was on in its hours: the last three times, the one tha
     "vacuum.robot": [{ s: "docked", lu: seconds(NOW - 24 * hour) }, { s: "cleaning", lu: seconds(NOW - 3 * hour) },
       { s: "returning", lu: seconds(NOW - 150 * 6e4) }, { s: "docked", lu: seconds(NOW - 140 * 6e4) }],
     "switch.gate": [{ s: "off", lu: seconds(NOW - 24 * hour) }],
+    "switch.door": [8, 7.5, 6, 5.5, 4, 3].map((ago, i) => ({ s: i % 2 ? "off" : "on", lu: seconds(NOW - ago * hour) })),
   };
   for (const read of page.reads("history")) respond(page, read, { [read.ids[0]]: pasts[read.ids[0]] });
   await page.tick(20);
   const words = (id) => page.$(`#${id} .changes`).textContent;
-  assert.equal(words("pump"), `On ${from(NOW - 6 * hour, NOW - 5 * hour)} and again since ${stamp(NOW - 2 * hour)}.`);
+  assert.equal(words("pump"), `Twice, again since ${stamp(NOW - 2 * hour)}.`);
+  assert.equal(words("door"), `3 times, last ${from(NOW - 4 * hour, NOW - 3 * hour)}.`);
   assert.equal(words("robot"), `Out ${from(NOW - 3 * hour, NOW - 140 * 6e4)}.`, "cleaning and returning meet, so they are one time out");
   assert.equal(words("gate"), `Off since ${stamp(NOW - 40 * hour)}.`, "never on in its hours, it says since when it is as it is");
 

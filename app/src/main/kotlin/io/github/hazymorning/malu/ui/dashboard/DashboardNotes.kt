@@ -5,11 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -20,13 +16,13 @@ import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.design.Elevation
 import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.ha.ConnectionStatus
+import io.github.hazymorning.malu.ha.Contact
 import io.github.hazymorning.malu.ui.FloatingNote
 import io.github.hazymorning.malu.ui.Pill
 import io.github.hazymorning.malu.ui.Route
 import io.github.hazymorning.malu.ui.StateMessage
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
-import kotlinx.coroutines.delay
 
 @Composable
 internal fun DashboardEmpty(building: Boolean, onAdd: () -> Unit, onLoad: () -> Unit, modifier: Modifier = Modifier) {
@@ -72,23 +68,20 @@ internal enum class ConnectionProblem(@StringRes val text: Int) {
     OFFLINE(R.string.hint_offline),
 }
 
+/** The likely problem, and whether there is one. */
 @Composable
 internal fun rememberConnectionProblem(graph: AppGraph): Pair<ConnectionProblem, Boolean> {
     val status by graph.connection.status.collectAsStateWithLifecycle()
+    val contact by graph.connection.contact.collectAsStateWithLifecycle()
     val away by graph.addresses.away.collectAsStateWithLifecycle(false)
     val localRefused by graph.routing.localRefused.collectAsStateWithLifecycle(false)
-    val disconnected = status is ConnectionStatus.Offline || status is ConnectionStatus.Connecting
-    var lasts by remember { mutableStateOf(false) }
-    // A connection that comes back within a moment never shows the note.
-    LaunchedEffect(disconnected) {
-        if (disconnected) delay(OFFLINE_HINT_DELAY)
-        lasts = disconnected
+    val problem = when {
+        status is ConnectionStatus.LoginRequired || localRefused -> ConnectionProblem.LOGIN
+        status is ConnectionStatus.CertificateChanged -> ConnectionProblem.CERTIFICATE
+        away -> ConnectionProblem.AWAY
+        else -> ConnectionProblem.OFFLINE
     }
-    return when {
-        status is ConnectionStatus.LoginRequired || localRefused -> ConnectionProblem.LOGIN to true
-        status is ConnectionStatus.CertificateChanged -> ConnectionProblem.CERTIFICATE to true
-        else -> (if (away) ConnectionProblem.AWAY else ConnectionProblem.OFFLINE) to lasts
-    }
+    return problem to (contact == Contact.LOST || localRefused)
 }
 
 @Composable
@@ -105,5 +98,3 @@ internal fun ConnectionHint(problem: ConnectionProblem, onRetry: () -> Unit, onN
         modifier = Modifier.testTag("connection-hint"),
     )
 }
-
-private const val OFFLINE_HINT_DELAY = 2_000L

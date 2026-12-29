@@ -48,6 +48,17 @@ test("what a script moves goes as the stylesheet has everything else go", async 
   assert.deepEqual({ ...page.window.move }, { duration: parseFloat(declared("--time-move")) * 1000, easing: declared("--ease-enter") });
 });
 
+test("what the cards of a view name is asked for as soon as they lie in the page, before the view opens", async (t) => {
+  const page = await board(t, [`<a href="#home" data-view-link="home">Home</a><a href="#cellar" data-view-link="cellar">Cellar</a>`,
+    `<section data-view="cellar"><p data-count="light.shelf sensor.power>5"></p><div class="chart" data-chart="sensor.flow"></div>
+      <button class="tile" data-entity="climate.cellar" data-action="climate.toggle" data-info="sensor.cellar binary_sensor.hatch">
+        <span data-show="climate.cellar state" data-rest="sensor.rest"></span></button></section>`]);
+  await page.tick(60);
+  assert.equal(page.window.document.documentElement.dataset.view, "home");
+  assert.deepEqual([...new Set(page.needed())].sort(), ["binary_sensor.hatch", "climate.cellar", "light.shelf", "sensor.cellar", "sensor.flow", "sensor.power", "sensor.rest"]);
+  assert.equal(page.$("section p").textContent, "", "though nothing of it is drawn yet");
+});
+
 test("a change from Home Assistant draws again what shows that entity, and what was never drawn", async (t) => {
   const page = await board(t,
     [`<div class="grid">

@@ -36,7 +36,6 @@ import io.github.hazymorning.malu.ha.httpClient
 import io.github.hazymorning.malu.ha.normalizeServerUrl
 import io.github.hazymorning.malu.ui.dashboard.StartPicture
 import io.github.hazymorning.malu.ui.theme.Appearance
-import io.github.hazymorning.malu.util.attempt
 import io.github.hazymorning.malu.web.Following
 import io.github.hazymorning.malu.web.pageClient
 import kotlinx.coroutines.CoroutineScope
@@ -131,8 +130,6 @@ class AppGraph(private val app: Application) {
         routing.watch(app)
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycle)
         if (signedIn.value) {
-            // Opening the login takes a while, so it starts beside the socket; a failure comes up again there.
-            scope.launch(Dispatchers.IO) { attempt { tokens.load() } }
             connection.start()
             stopLater()
         }

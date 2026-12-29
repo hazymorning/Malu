@@ -65,6 +65,10 @@ button {
   color: var(--ink-muted);
 }
 
+.status:empty {
+  display: none;
+}
+
 .hint {
   font: var(--type-hint);
   color: var(--ink-muted);
@@ -182,8 +186,11 @@ html::view-transition-new(root) {
   background: var(--face);
 }
 
-.round.main {
-  background: var(--media);
+/* Only a glyph: while it is on, pressed or open, or counts something, it has the active color, as the main key always has. */
+.round:is(.main, .on, [aria-pressed="true"], [aria-expanded="true"]), .menu-bar :is(a, button).on,
+:is(.round, .menu-bar a, .menu-bar button):has(> .badge:not(:empty)) {
+  --face: var(--media);
+  background: var(--face);
   color: var(--on-media);
 }
 
@@ -359,7 +366,7 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   margin-left: auto;
 }
 
-/* A 28px picture takes the place of the icons after it while it has one. */
+/* A picture takes the place of an icon: a cover that of the one behind it, and a 28px thumb that of those after it. */
 .thumb {
   display: none;
 }
@@ -381,7 +388,7 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   object-fit: cover;
 }
 
-.thumb:has(img[src]) ~ .icon {
+.thumb:has(img[src]) ~ .icon, .cover:has(> img[src]) > .icon {
   display: none;
 }
 
@@ -413,10 +420,18 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   font: var(--type-title);
 }
 
-.tile.key.main {
-  --rest: var(--media);
+.tile.key:where(.main, .on, [data-active]:not([data-match])) {
   --glyph: var(--on-media);
+  background: var(--media);
+  box-shadow: var(--shadow-off);
   color: var(--on-media);
+}
+
+/* In the header it is as round as the other keys there: a tile that asks before it switches a TV, for one. */
+.top > .tile.key {
+  width: 48px;
+  min-height: 48px;
+  border-radius: 50%;
 }
 
 /* A key is half as wide as a card: two of them share its place, and beside a level they stand on the lines of the cards. */
@@ -434,18 +449,22 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   grid-column: span 2;
 }
 
-/* The arrows of a remote around their main key: five keys, from the upper to the lower one. The pad is three keys wide, so
-   that they stand on the lines of the others. */
+/* The arrows of a remote around its OK, five keys from the upper to the lower one, on one round surface. The pad is three
+   keys wide, so that they stand on the lines of the others. What they do is over at once, so none is ever on. */
 .pad {
-  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr));
   gap: var(--gap);
   width: min(75% - var(--gap) / 4, 270px);
   aspect-ratio: 1;
-  margin: calc(var(--space-section) - var(--gap)) auto;
+  margin-inline: auto;
   border-radius: 50%;
   background: var(--key);
+}
+
+.grid > :is(.pad, .pad-corners) {
+  grid-column: 1 / -1;
+  margin-block: calc(var(--space-section) - var(--gap));
 }
 
 .pad > :is(:first-child, :last-child) {
@@ -456,8 +475,45 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   grid-column: 1;
 }
 
-.pad > .main {
+.pad > .tile.key {
+  --glyph: var(--ink);
+  min-height: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.pad > .tile.main {
   border-radius: 50%;
+  background: var(--page);
+}
+
+/* An arrow has no face to give way to a press, so it shrinks itself. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.malu-editing) .pad > .tile:not(.main) {
+    --press-scale: .88;
+  }
+}
+
+/* The corners that the pad leaves free hold a key before it and one after it, flush with its top. */
+.pad-corners {
+  position: relative;
+  width: min(100%, 364px);
+  margin-inline: auto;
+}
+
+.pad-corners > .tile {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: min(56px, 15.4%);
+  min-height: 0;
+  aspect-ratio: 1;
+  border-radius: var(--radius-inner);
+}
+
+.pad-corners > .pad + .tile {
+  right: 0;
+  left: auto;
 }
 
 .lamp {
@@ -579,23 +635,25 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
 }
 
 /* What does not fit at a glance folds away: <details class="more"> holds the other cards, and its word stands below them,
-   flush with them, whether open or not. The browser folds; the cards follow once there is room for them. */
+   flush with them, whether open or not. The page is laid out once: the cards fade, and a script has all around them glide,
+   as a height that grows would lay it out anew for every frame. */
 .more {
   display: flex;
   flex-direction: column-reverse;
-  interpolate-size: allow-keywords;
 }
 
 .more::details-content {
   height: 0;
   opacity: 0;
-  transition: content-visibility var(--time-move) allow-discrete, height var(--time-move) var(--ease-enter), opacity var(--time-press);
+  transition: content-visibility var(--time-press) allow-discrete, opacity var(--time-press);
 }
 
+/* Only while it closes do the cards have to stay until they have faded. While it opens, the same transition would hold back
+   their height for a frame. */
 .more[open]::details-content {
   height: auto;
   opacity: 1;
-  transition-delay: 0s, 0s, calc(var(--time-move) / 3);
+  transition: opacity var(--time-press);
 }
 
 .more > :last-child {
@@ -613,12 +671,14 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   line-height: 24px;
   color: var(--ink-muted);
   transform-origin: left;
+  touch-action: manipulation;
   cursor: pointer;
 }
 
 .more > summary > .icon {
   width: 18px;
   height: 18px;
+  transition: rotate var(--time-exit) var(--ease-enter);
 }
 
 .more[open] > summary > .icon {
@@ -635,13 +695,8 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   outline-offset: 2px;
 }
 
-/* A pressed or opened key is lit; the main key keeps its fill. */
-.round:not(.main):is([aria-pressed="true"], [aria-expanded="true"], .on) {
-  --face: var(--lit);
-  background: var(--face);
-  box-shadow: var(--shadow-on);
-}
-
+/* A finger pulls it down from anywhere, so it has no grip, and its first thing lies as far from its top as from its side: a
+   title by its capitals, not by the box of its line. */
 .sheet {
   position: fixed;
   inset: auto 0 0 0;
@@ -649,7 +704,7 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   max-width: none;
   max-height: 85vh;
   margin: 0;
-  padding: var(--space-inset) var(--edge) calc(var(--space-inset) + var(--malu-inset-bottom, 0px));
+  padding: var(--edge) var(--edge) calc(var(--space-inset) + var(--malu-inset-bottom, 0px));
   border: 0;
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background: var(--page);
@@ -697,23 +752,18 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   }
 }
 
-.sheet::before {
-  content: "";
-  display: block;
-  width: 32px;
-  height: 4px;
-  margin: calc(-1 * var(--space-reach)) auto var(--space-inset);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ink-muted) 40%, transparent);
-}
-
 /* A sheet with a search keeps its height while the results change. */
 .sheet:has(.search) {
   height: 85vh;
 }
 
+.sheet > .section-head {
+  margin-top: calc((1cap - 1lh) / 2);
+  font: var(--type-title);
+}
+
 .sheet > .section-head .round {
-  margin-right: calc(-1 * var(--space-reach));
+  margin: calc(-1 * var(--space-reach)) calc(-1 * var(--space-reach)) calc(-1 * var(--space-reach)) 0;
 }
 
 /* In saved libraries the close key may carry the classes "round key". */
@@ -835,10 +885,6 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   font: var(--type-hint);
 }
 
-.ask .what .status:empty {
-  display: none;
-}
-
 .ask .sign {
   --rest: var(--off);
   --hairline: transparent;
@@ -860,7 +906,7 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
 .ask .answer {
   height: 56px;
   padding: 0 var(--space-inset);
-  border-radius: 999px;
+  border-radius: var(--radius-inner);
   background: none;
   color: var(--ink-muted);
   font: var(--type-name);
@@ -888,7 +934,7 @@ html.keyboard:has(input:focus, textarea:focus) .menu-bar {
   inset: auto 0 0 0;
   display: flex;
   justify-content: space-between;
-  gap: var(--space-tight);
+  gap: var(--gap);
   padding: var(--space-row) var(--edge) calc(var(--edge) + var(--malu-inset-bottom, 0px));
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background: var(--menu);
@@ -913,14 +959,6 @@ html.malu-editing .menu-bar {
   height: 48px;
   border-radius: var(--radius-inner);
   color: var(--ink-muted);
-}
-
-/* In the menu bar a key with a count is on; elsewhere the badge alone shows the count. */
-.menu-bar a.on, .menu-bar button.on,
-.menu-bar a:has(> .badge:not(:empty)), .menu-bar button:has(> .badge:not(:empty)) {
-  --face: var(--on);
-  background: var(--face);
-  color: var(--glow);
 }
 
 /* What bears a badge has a hole for it, through which the page shows, whatever color it has there: --hole is its radius,
@@ -1013,7 +1051,6 @@ html::view-transition-new(malu-menu):only-child {
     flex-direction: column;
     justify-content: safe center;
     align-items: center;
-    gap: var(--gap);
     width: calc(var(--rail) + var(--malu-inset-left, 0px));
     padding: calc(var(--space-row) + var(--malu-inset-top, 0px)) 0 calc(var(--space-row) + var(--malu-inset-bottom, 0px)) var(--malu-inset-left, 0px);
     border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0;
