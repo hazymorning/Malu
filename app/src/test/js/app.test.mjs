@@ -273,6 +273,23 @@ test("the page the app opens with appears whole and at once: its board does not 
   assert.ok(finished.includes("main"), "the system's start screen uncovers the page, so its first frame is the whole of it");
 });
 
+test("a page the user comes back to goes out of focus only if the home takes a while to answer", async () => {
+  const page = await dashboard([`<p id="desk">{{ light.kitchen }}</p>`], { states: { "light.kitchen": light("on") } });
+  const waiting = () => page.document.documentElement.classList.contains("malu-waiting");
+  page.push({ waiting: true });
+  await wait(60);
+  page.push({ changed: { "light.kitchen": light("off") } });
+  await wait(120);
+  assert.equal(waiting(), false, "an answer that comes at once shows nothing else");
+
+  page.push({ waiting: true });
+  assert.equal(waiting(), false);
+  await wait(160);
+  assert.equal(waiting(), true);
+  page.push({ changed: { "light.kitchen": light("on") } });
+  assert.deepEqual([waiting(), page.$("#desk").textContent], [false, "on"], "it is back in focus with the new states");
+});
+
 const appeared = (page) => page.document.documentElement.classList.contains("malu-ready");
 
 function pictures(window) {

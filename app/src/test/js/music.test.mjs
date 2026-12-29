@@ -142,6 +142,9 @@ test("radio from Music Assistant has no shuffle, repeat or previous, and its twi
   assert.equal(key(page, "media_next_track").dataset.entity, twin, "the twin skips");
   assert.equal(page.$(".player .main").dataset.entity, twin);
   assert.equal(page.$(".player .level").dataset.entity, HALL, "the device keeps its volume");
+  page.window.location.hash = "#home";
+  await page.tick(60);
+  assert.deepEqual([...page.document.querySelectorAll(".mini-card button")].map((each) => each.dataset.action.split(".")[1]), ["media_play_pause", "media_next_track"]);
 });
 
 test("the line under the title names the speaker where nothing else fills it", async (t) => {
@@ -407,6 +410,8 @@ test("the mini player shows one card for each group that plays, names its rooms,
   assert.ok(cards()[0].classList.contains("active") && !cards()[1].classList.contains("active"), "a paused one rests");
   assert.equal(cards()[0].querySelector(".main").dataset.entity, HALL);
   assert.equal(cards()[0].querySelector(".bar").dataset.playback, HALL);
+  assert.deepEqual([...cards()[0].querySelectorAll("button")].map((key) => key.dataset.action.split(".")[1]),
+    ["media_previous_track", "media_play_pause", "media_next_track"], "back, the main key and on");
   assert.ok(!page.$(".mini-dots").hidden);
   assert.deepEqual([...page.document.querySelectorAll(".mini-dots span")].map((dot) => dot.className), ["on", ""]);
 

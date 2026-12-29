@@ -1,8 +1,8 @@
 // Malu script: charts. What a device did in the last 24 hours, as a line, a band or a list.
 (window.maluStyle ??= []).push((style) => {
   const {
-    exists, setText, esc, atEdge, HOUR, answers, clock, listed, capital, number, word, isDay, stamp, FORMATS, draw, live,
-    GONE, T, texts,
+    exists, setText, esc, atEdge, HOUR, answers, clock, capital, number, word, isDay, stamp, FORMATS, draw, live, GONE, T,
+    texts,
   } = style;
 
   texts({
@@ -11,7 +11,8 @@
       lastHours: (n) => `Letzte ${n} Std.`, noHistory: "Noch kein Verlauf", steady: (value) => `Gleichbleibend ${value}`,
       joined: (first, second) => `${first} ${second}`, changedSince: (word, stamp) => `${word} seit ${stamp}`,
       spanFrom: (day, start, end) => `${day ? `${day} ` : ""}von ${start} bis ${end}`, spanUntil: (end) => `bis ${end}`,
-      spanSince: (start, again) => `${again ? "wieder " : ""}seit ${start}`,
+      spanSince: (start) => `seit ${start}`,
+      times: (n, runs, when) => `${n === 2 ? "Zweimal" : `${n}-mal`}, ${runs ? "wieder" : "zuletzt"} ${when}`,
       unchanged: "In den letzten 24 Stunden unverändert", noPast: "Verlauf nicht verfügbar",
     },
     en: {
@@ -19,8 +20,9 @@
       lastHours: (n) => `Last ${n} h`, noHistory: "No history yet", steady: (value) => `Steady at ${value}`,
       joined: (first, second) => `${first} ${second}`, changedSince: (word, stamp) => `${word} since ${stamp}`,
       spanFrom: (day, start, end) => `from ${start} to ${end}${day ? ` ${day}` : ""}`, spanUntil: (end) => `until ${end}`,
-      spanSince: (start, again) => `${again ? "again " : ""}since ${start}`, unchanged: "Unchanged in the last 24 hours",
-      noPast: "History not available",
+      spanSince: (start) => `since ${start}`,
+      times: (n, runs, when) => `${n === 2 ? "Twice" : `${n} times`}, ${runs ? "again" : "last"} ${when}`,
+      unchanged: "Unchanged in the last 24 hours", noPast: "History not available",
     },
   });
 
@@ -135,8 +137,8 @@
     return T.lastHours(HOURS);
   }
 
-  // A band in words: its last three spans, one that runs on since it began, and then what the entity is since, where
-  // that came after the last span. Spans that meet are one.
+  // A band in words: its last span, one that runs on since it began, after how many there were, and then what the entity is
+  // since, where that came after it. Spans that meet are one.
   const dayWord = (at) => (isDay(at) ? "" : isDay(at, -1) ? T.yesterday : null);
   function spansSaid(chart, spans, points, from, to) {
     if (!points.length) return T.noHistory;
@@ -148,19 +150,20 @@
     const { state, at } = points[points.length - 1];
     const entity = ha.entity(chart.dataset.chart);
     const since = Math.min(at, (!chart.dataset.attribute && Date.parse(entity?.last_changed)) || Infinity);
-    const said = joined.slice(-3).map(([start, end], i) => {
-      if (end >= to) return T.spanSince(stamp(Math.min(start, since)), i > 0);
-      if (start <= from) return T.spanUntil(stamp(end));
+    const said = [];
+    const [start, end] = joined.at(-1) ?? [];
+    if (joined.length) {
       const day = dayWord(start);
-      return day !== null && day === dayWord(end) ? T.spanFrom(day, clock.format(start), clock.format(end))
-        : T.spanFrom("", stamp(start), stamp(end));
-    });
-    const sentences = said.length ? [`${capital(wordOf(chart))} ${listed.format(said)}.`] : [];
-    const ended = joined.length ? joined[joined.length - 1][1] : -Infinity;
-    if (ended < to && since > ended + 6e4) {
-      sentences.push(`${T.changedSince(spoken(chart.dataset.format || "state", state, entity?.attributes), stamp(since))}.`);
+      const when = end >= to ? T.spanSince(stamp(Math.min(start, since)))
+        : start <= from ? T.spanUntil(stamp(end))
+          : day !== null && day === dayWord(end) ? T.spanFrom(day, clock.format(start), clock.format(end))
+            : T.spanFrom("", stamp(start), stamp(end));
+      said.push(joined.length > 1 ? T.times(joined.length, end >= to, when) : `${capital(wordOf(chart))} ${when}`);
     }
-    return sentences.join(" ");
+    if (!joined.length || (end < to && since > end + 6e4)) {
+      said.push(T.changedSince(spoken(chart.dataset.format || "state", state, entity?.attributes), stamp(since)));
+    }
+    return said.map((each) => `${each}.`).join(" ");
   }
 
   // The drawing stretches to the chart, so the corners of a bar are scaled back.

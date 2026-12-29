@@ -18,6 +18,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.data.DashboardLook
+import io.github.hazymorning.malu.ha.Contact
 import io.github.hazymorning.malu.ha.EntitySnapshot
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.ha.asInt
@@ -32,6 +33,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,7 +96,6 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
     private var favorites: List<String>? = null
     private var editing = false
     private var selected: String? = null
-    private var postedMessages = 0
     private var view: PageView? = null
     private var stoppedAt: Long? = null
 
@@ -170,11 +173,6 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
         put("index", index)
     })
 
-    fun untouchedFor(time: Long): Boolean = input.untouchedFor(time)
-
-    /** Differs whenever what the page shows may differ: after a load, a message to the page or a touch. */
-    val contentVersion: String get() = "$name.$postedMessages.${input.inputs}"
-
     fun destroy() {
         scope.cancel()
         graph.following.pageUses(name, emptySet(), replace = true)
@@ -209,20 +207,21 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
     }
 
     private fun send(message: String) {
-        connectedPage.value?.let { post(it.proxy, message) }
+        connectedPage.value?.proxy?.postMessage(message)
     }
 
-    private fun post(proxy: JavaScriptReplyProxy, text: String) {
-        postedMessages++
-        proxy.postMessage(text)
-    }
-
-    /** The page appears with the first answer, so that one goes out even if the page lacks nothing. */
+    /**
+     * The page appears with the first answer, which waits until the app knows how the home is, or that it cannot tell. A
+     * page that shows already, as the app comes back to it, waits out of focus.
+     */
     private suspend fun sendStates(page: ConnectedPage) {
         var sent: EntitySnapshot? = null
-        graph.entities.snapshot.collect { snapshot ->
-            val update = withContext(Dispatchers.Default) { statesMessage(snapshot, sent ?: page.builtWith) }
-            if (update != null || sent == null) post(page.proxy, update ?: message("states"))
+        combine(graph.entities.snapshot, graph.connection.contact) { snapshot, contact ->
+            snapshot to (contact == Contact.SOUGHT && !snapshot.live)
+        }.filter { (_, waits) -> sent != null || !waits }.distinctUntilChangedBy { (snapshot, waits) ->
+            Triple(snapshot.entities, snapshot.missing, waits)
+        }.collect { (snapshot, waits) ->
+            page.proxy.postMessage(withContext(Dispatchers.Default) { statesMessage(snapshot, sent ?: page.builtWith, waits) })
             sent = snapshot
         }
     }
@@ -251,8 +250,8 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
         when (message.text("t")) {
             "hello" -> {
                 graph.following.pageUses(name, message.texts("ids").toSet(), replace = true)
-                if (insets != loaded.page.insets) post(proxy, insetsMessage(insets))
-                server.page?.takeIf { it.cards != loaded.page.cards }?.let { post(proxy, cardsMessage(it)) }
+                if (insets != loaded.page.insets) proxy.postMessage(insetsMessage(insets))
+                server.page?.takeIf { it.cards != loaded.page.cards }?.let { proxy.postMessage(cardsMessage(it)) }
                 connectedPage.value = ConnectedPage(proxy, loaded.page.snapshot)
             }
             "ready" -> {
@@ -264,7 +263,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
                 whenDrawn(loaded.number)
             }
             "need" -> graph.following.pageUses(name, message.texts("ids").toSet(), replace = false)
-            "call", "read" -> scope.launch { requests.answer(message, loaded.page.preview)?.let { post(proxy, it) } }
+            "call", "read" -> scope.launch { requests.answer(message, loaded.page.preview)?.let(proxy::postMessage) }
             "settings" -> when {
                 message.flag("open") -> if (opensSettings(input, dialogs)) listener.onSettings()
                 message["own"] is JsonPrimitive -> listener.onOwnSettings(message.flag("own"))

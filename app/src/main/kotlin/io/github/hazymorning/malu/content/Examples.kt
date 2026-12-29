@@ -277,6 +277,7 @@ object Examples {
         return listOf(head) + room.contents.parts(texts, headed = true).map { it.module(room.view, room.name, where = room.name) }
     }
 
+    /** First the day, with its weather, its events and what is to do, then the home, with its climate, its people and what lies in no room. */
     private fun more(plan: Plan, texts: Cards.Texts): List<Module> {
         if (!plan.hasMore) return emptyList()
         val title = texts(R.string.example_more)
@@ -288,21 +289,21 @@ object Examples {
         val modules = mutableListOf(Module("$title · $header", head(MORE, weather?.let { "<p>${show(it.entityId, "weather")}</p>" }.orEmpty(), title)))
         fun part(title: String, body: String, views: List<String> = listOf(MORE), where: String? = null, headIn: String? = null) =
             Module(title, section(views, body, h2(title), where, headIn))
-        if (plan.people.isNotEmpty()) {
-            val home = count(plan.people, texts(R.string.example_nobody_home))
-            modules += Module("$people · $header", head(PEOPLE, "<p>$home</p>", people))
-        }
-        modules += climate.map { it.module(MORE, title) }
         if (weather != null) {
             val tiles = Cards.grid(listOf(Cards.weather(weather)) + plan.weather.drop(1).map { Cards.tile(it, it.friendlyName) })
             val days = """<h3>${escape(texts(R.string.example_next_days))}</h3>""" + "\n" + """<div class="days"${attr("data-forecast", weather.entityId)}></div>"""
             modules += part(texts(R.string.example_weather), "$tiles\n$days")
         }
-        if (plan.people.isNotEmpty()) modules += part(people, Cards.grid(plan.people.map { Cards.tile(it, it.friendlyName) }), listOf(MORE, PEOPLE), headIn = MORE)
         if (plan.calendars.isNotEmpty()) {
             modules += part(texts(R.string.example_calendar), Cards.grid(plan.calendars.map { Cards.tile(it, it.friendlyName) }))
         }
         modules += plan.todos.map { part(it.friendlyName, Cards.todo(it), where = texts(R.string.example_todo_list)) }
+        modules += climate.map { it.module(MORE, title) }
+        if (plan.people.isNotEmpty()) {
+            val home = count(plan.people, texts(R.string.example_nobody_home))
+            modules += Module("$people · $header", head(PEOPLE, "<p>$home</p>", people))
+            modules += part(people, Cards.grid(plan.people.map { Cards.tile(it, it.friendlyName) }), listOf(MORE, PEOPLE), headIn = MORE)
+        }
         modules += others.map { it.module(MORE, title) }
         return modules
     }

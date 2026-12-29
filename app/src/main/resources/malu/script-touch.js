@@ -330,7 +330,7 @@
     const signClass = `sign ${tintOf(tile, id)}${on ? " on" : ""}`;
     if (sign.className !== signClass) sign.className = signClass;
     if (!sign.firstElementChild?.isEqualNode(icon)) sign.replaceChildren(icon.cloneNode(true));
-    setText(sheet.querySelector(".name"), tile.querySelector(".name")?.textContent.trim() || String(friendly(id)));
+    setText(sheet.querySelector(".name"), tile.querySelector(".name")?.textContent.trim() || tile.getAttribute("aria-label") || String(friendly(id)));
     setText(sheet.querySelector(".status"), tile.querySelector(".status")?.textContent.trim() || "");
     const yes = sheet.querySelector(".yes");
     yes.classList.toggle("on", on);

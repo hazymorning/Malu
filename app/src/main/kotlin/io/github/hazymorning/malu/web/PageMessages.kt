@@ -33,16 +33,14 @@ internal fun insetsMessage(insets: Insets): String = message("insets") {
     put("keyboard", insets.keyboard)
 }
 
-internal fun statesMessage(snapshot: EntitySnapshot, sent: EntitySnapshot): String? {
+/** What a page that knows [sent] has yet to learn; one that is [waiting] shows it out of focus. */
+internal fun statesMessage(snapshot: EntitySnapshot, sent: EntitySnapshot, waiting: Boolean = false): String = message("states") {
     val changed = snapshot.entities.filter { (id, entity) -> sent.entities[id] != entity }
     val removed = sent.entities.keys - snapshot.entities.keys
-    val missingChanged = snapshot.missing != sent.missing
-    if (changed.isEmpty() && removed.isEmpty() && !missingChanged) return null
-    return message("states") {
-        put("changed", JsonObject(changed.mapValues { HaJson.encodeToJsonElement(EntityState.serializer(), it.value) }))
-        put("removed", JsonArray(removed.map(::JsonPrimitive)))
-        if (missingChanged) put("missing", JsonArray(snapshot.missing.map(::JsonPrimitive)))
-    }
+    if (changed.isNotEmpty()) put("changed", JsonObject(changed.mapValues { HaJson.encodeToJsonElement(EntityState.serializer(), it.value) }))
+    if (removed.isNotEmpty()) put("removed", JsonArray(removed.map(::JsonPrimitive)))
+    if (snapshot.missing != sent.missing) put("missing", JsonArray(snapshot.missing.map(::JsonPrimitive)))
+    if (waiting) put("waiting", true)
 }
 
 private val OPAQUE = Regex("#([0-9a-fA-F]{6})(?:[fF]{2})?")

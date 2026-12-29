@@ -21,6 +21,16 @@ body {
   transition: opacity 180ms ease-out;
 }
 
+/* As soft as the picture the app starts with. Popups lie outside the page, in a layer of their own. */
+html {
+  transition: filter 160ms ease-out;
+}
+
+html.malu-waiting,
+html.malu-waiting :popover-open {
+  filter: blur(10px);
+}
+
 /* By its opacity alone, which no element in it inherits: as the page appears, none needs its style looked up again. */
 html:not(.malu-ready) [data-malu-root] {
   opacity: 0;

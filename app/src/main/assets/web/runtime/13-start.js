@@ -1,12 +1,23 @@
 const PICTURE_WAIT = 150;
+const FOCUS_WAIT = 120;
 const opening = loadMeta.dataset.opening !== undefined;
 
 let resolveStates;
 const firstStates = new Promise((resolve) => (resolveStates = resolve));
+let unfocusing = 0;
 
 const messageHandlers = {
+  // A page that is no longer sure of its states, as the user comes back to it, goes out of focus unless the app hears from
+  // the home at once, and is back in focus with everything as it is now.
   states(message) {
     applyStates(message);
+    clearTimeout(unfocusing);
+    if (message.waiting) {
+      unfocusing = setTimeout(() => html.classList.add("malu-waiting"), FOCUS_WAIT);
+    } else if (html.classList.contains("malu-waiting")) {
+      finishTransitions();
+      html.classList.remove("malu-waiting");
+    }
     resolveStates();
   },
   cards: ({ cards }) => applyCardOrder(cards),
@@ -78,7 +89,8 @@ function start() {
 // jumps in sight looks broken.
 function finishTransitions() {
   for (const animation of document.getAnimations()) {
-    if (animation instanceof CSSTransition && (opening || animation.effect?.target !== root)) animation.finish();
+    const target = animation.effect?.target;
+    if (animation instanceof CSSTransition && target !== html && (opening || target !== root)) animation.finish();
   }
 }
 

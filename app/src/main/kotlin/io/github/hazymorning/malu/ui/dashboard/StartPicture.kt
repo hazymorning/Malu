@@ -12,25 +12,21 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.graphics.createBitmap
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.eventFlow
+import androidx.core.graphics.scale
 import io.github.hazymorning.malu.web.PageHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.CompletableFuture
 
 /**
- * The dashboard's start view, for a cold start to show at once, also the first one after an update of the app, which takes
- * the longest. A picture holds only for the window, configuration and page it was taken with, and each night mode keeps one.
+ * The dashboard's start view out of focus, for a cold start to show at once: it looks like the dashboard about to come and
+ * says nothing of how the home was. A picture holds only for the window, configuration and page it was taken with, and each
+ * night mode keeps one.
  */
 class StartPicture(private val folder: File, private val scope: CoroutineScope) {
     private val lock = Mutex()
@@ -38,30 +34,28 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
     @Volatile private var page: String? = null
     // Counts the times the pictures were forgotten, so that one taken before cannot be saved after.
     @Volatile private var forgotten = 0
-    @Volatile private var saved: Pair<String, String>? = null
+    @Volatile private var saved: String? = null
 
-    fun load(activity: Activity): CompletableFuture<Bitmap?>? {
+    fun load(activity: Activity): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val key = keyOf(activity)
-        return CompletableFuture.supplyAsync({ read(key) }, Dispatchers.IO.asExecutor()).exceptionally { null }
+        val name = matching(names(), keyOf(activity)) ?: return null
+        return BitmapFactory.decodeFile(File(folder, name).path)?.let(::smoothed)
     }
 
-    fun take(activity: Activity, page: String, version: String) {
+    /** Once in each run, as out of focus a page hardly ever looks different. */
+    fun take(activity: Activity, page: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || page != this.page) return
         val key = keyOf(activity)
-        val name = key.name(page)
-        if (saved == name to version) return
+        if (saved == key.name(page)) return
         val window = activity.window
         if (window.decorView.width != key.width || window.decorView.height != key.height) return
-        val bitmap = createBitmap(key.width, key.height)
+        val spots = key.width * DP_PER_INCH / key.density / SPOT
+        val copy = createBitmap(spots shl HALVINGS, (spots * key.height / key.width) shl HALVINGS)
         val forgotten = forgotten
         try {
-            PixelCopy.request(window, bitmap, { result ->
-                if (result == PixelCopy.SUCCESS) save(bitmap, name, page, version, forgotten) else bitmap.recycle()
-            }, main)
+            PixelCopy.request(window, copy, { result -> if (result == PixelCopy.SUCCESS) save(copy, key, page, forgotten) }, main)
         } catch (e: IllegalArgumentException) {
             // The window has no surface to copy: it is not shown yet, or no longer.
-            bitmap.recycle()
         }
     }
 
@@ -80,36 +74,27 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
         names().forEach { File(folder, it).delete() }
     }
 
-    private fun save(bitmap: Bitmap, name: String, page: String, version: String, forgotten: Int) {
+    private fun save(copy: Bitmap, key: PictureKey, page: String, forgotten: Int) {
         scope.launch(Dispatchers.IO) {
-            try {
-                lock.withLock {
-                    if (forgotten != this@StartPicture.forgotten || page != this@StartPicture.page) return@withLock
-                    val part = File(folder, name + PART)
-                    val kept = try {
-                        folder.mkdirs()
-                        part.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) } &&
-                            part.renameTo(File(folder, name))
-                    } catch (e: IOException) {
-                        false
-                    }
-                    if (kept) {
-                        saved = name to version
-                        superseded(names(), name).forEach { File(folder, it).delete() }
-                    } else {
-                        part.delete()
-                    }
+            val picture = blurred(copy)
+            val name = key.name(page)
+            lock.withLock {
+                if (forgotten != this@StartPicture.forgotten || page != this@StartPicture.page) return@withLock
+                val part = File(folder, name + PART)
+                val kept = try {
+                    folder.mkdirs()
+                    part.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } && part.renameTo(File(folder, name))
+                } catch (e: IOException) {
+                    false
                 }
-            } finally {
-                bitmap.recycle()
+                if (kept) {
+                    saved = name
+                    superseded(names(), name).forEach { File(folder, it).delete() }
+                } else {
+                    part.delete()
+                }
             }
         }
-    }
-
-    private fun read(key: PictureKey): Bitmap? {
-        val name = matching(names(), key) ?: return null
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE }
-        return BitmapFactory.decodeFile(File(folder, name).path, options)?.takeIf { it.width == key.width && it.height == key.height }
     }
 
     private fun names(): List<String> = folder.list()?.toList().orEmpty()
@@ -130,10 +115,17 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
 
     private companion object {
         const val PART = ".part"
-        // The picture shows for moments only, and under a fade.
-        const val QUALITY = 80
+        const val DP_PER_INCH = 160
     }
 }
+
+/** The means of spots so large that no word or number can be read in them; halving takes in every pixel. */
+internal fun blurred(copy: Bitmap): Bitmap =
+    (1..HALVINGS).fold(copy) { picture, _ -> picture.scale(picture.width / 2, picture.height / 2) }
+
+/** Spots stretched over a window at once would show as a grid. */
+internal fun smoothed(spots: Bitmap): Bitmap =
+    (1..HALVINGS).fold(spots) { picture, _ -> picture.scale(picture.width * 2, picture.height * 2) }
 
 internal data class PictureKey(
     val night: Boolean,
@@ -155,26 +147,18 @@ internal fun otherPages(names: List<String>, page: String): List<String> = names
 internal fun superseded(names: List<String>, kept: String): List<String> =
     names.filter { it != kept && (!it.endsWith(PICTURE) || it.substringBefore('_') == kept.substringBefore('_')) }
 
-/**
- * Keeps the start view as the picture for the next start once [atStart] has held a while with the page untouched, and
- * again as the app goes while it still shows.
- */
+/** Keeps the start view as the picture for the next start once [atStart] has held a while. */
 @Composable
 internal fun KeepStartPicture(pictures: StartPicture, host: PageHost, page: String?, atStart: Boolean) {
     val activity = LocalActivity.current ?: return
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(host, page, atStart) {
         if (!atStart || page == null) return@LaunchedEffect
-        fun keep() {
-            if (host.webView?.scrollY == 0) pictures.take(activity, page, host.contentVersion)
-        }
         delay(START_SETTLE)
-        if (host.untouchedFor(START_UNTOUCHED)) keep()
-        // The swipe that leaves the app is a touch as well, so on leaving only what shows counts.
-        lifecycle.eventFlow.filter { it == Lifecycle.Event.ON_PAUSE }.collect { keep() }
+        if (host.webView?.scrollY == 0) pictures.take(activity, page)
     }
 }
 
-private const val PICTURE = ".jpg"
+private const val PICTURE = ".png"
 private const val START_SETTLE = 1_500L
-private const val START_UNTOUCHED = 1_000L
+private const val SPOT = 16
+private const val HALVINGS = 3

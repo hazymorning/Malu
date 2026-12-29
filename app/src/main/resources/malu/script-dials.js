@@ -1,8 +1,8 @@
 // Malu script: dials. The ring of a heater and of a robot, and the scales of a lamp.
 (window.maluStyle ??= []).push((style) => {
   const {
-    all, refuse, valid, exists, domainOf, listOf, setText, esc, svg, atEdge, decimal, whole, number, temp, percent, word,
-    named, besides, pausedBy, FORMATS, draw, supports, attributes, live, chips, nameOf, chip, chart, GONE, OPENINGS, SETTLE,
+    html, all, refuse, valid, exists, domainOf, listOf, setText, esc, svg, atEdge, decimal, whole, number, temp, percent, word,
+    named, besides, pausedBy, FORMATS, draw, showChosen, supports, attributes, live, chips, nameOf, chip, chart, GONE, OPENINGS, SETTLE,
     nextStep, block, head, lampTiles, BUILDERS, T, texts, share,
   } = style;
 
@@ -71,7 +71,7 @@
     requestAnimationFrame(() => requestAnimationFrame(() => dial.classList.add("placed")));
   };
   const painted = new WeakMap();
-  const dialFace = (unit) => `<div class="dial-face"><p class="dial-label"><span class="doing"></span><span class="where"></span></p>`
+  const dialFace = (unit, ...label) => `<div class="dial-face"><p class="dial-label">${label.map((part) => `<span class="${part}"></span>`).join("")}</p>`
     + `<p class="dial-value"><span class="number"></span><span class="unit">${unit}</span></p><p class="dial-note"></p></div>`;
   const showValue = (holder, text, measured) => {
     setText(holder.querySelector(".dial-value .number"), text);
@@ -82,8 +82,8 @@
 
   // The heater's ring: a tick every half degree, longer every degree and every five. Around the knob the ticks swell
   // evenly and leave it a gap; up to it they take the tint, and where the room has yet to warm while it heats they pulse.
-  // A dot marks the room's temperature: the dial's data-room sensor, else the heater's own reading. While the heater rests
-  // for a window of data-openings, the ring says that and loses its color.
+  // A dot marks the room's temperature: the dial's data-room sensor, else the heater's own reading. While one that says what
+  // it does rests for a window of data-openings, the ring is that of a heater that is off, and says what stands open.
   const TICK = { half: 9, whole: 13, five: 19, peak: 27, calm: 12, reach: 30, gap: 8.5, room: 116 };
   const RANGE = ["target_temp_low", "target_temp_high"];
   function heatReading(id, sensor, openings = []) {
@@ -98,8 +98,10 @@
     const room = number(exists(sensor) ? ha.state(sensor) : a.current_temperature);
     // A device that heats and cools may keep the room between two temperatures, in place of one.
     const range = !off && value === null && RANGE.every((end) => number(a[end]) !== null) ? RANGE.map((end) => number(a[end])) : null;
-    return { state: entity?.state, action: a.hvac_action, paused: entity ? pausedBy(entity, openings) : "", low, high, stride,
-      near: stride / 2, room, value, range, gone, off, resting: off || value === null };
+    const open = entity ? pausedBy(entity, openings) : "";
+    const paused = open !== "" && !off && a.hvac_action !== undefined;
+    return { state: entity?.state, action: a.hvac_action, open, paused, low, high, stride, near: stride / 2, room, value, range, gone, off,
+      resting: off || paused || value === null };
   }
   function heatDial(id, name, room, openings) {
     const r = heatReading(id, room);
@@ -112,7 +114,7 @@
     return `<div class="dial heat"${attributes({ "data-dial": id, "data-kind": "heat", "data-room": room, "data-openings": openings.join(" ") })}>`
       + `<svg class="dial-scale" viewBox="0 0 ${RING.size} ${RING.size}" aria-hidden="true"><g class="dial-ticks">${lines.join("")}</g>`
       + `<circle class="dial-room" r="2.5" hidden/></svg>`
-      + dialFace("°")
+      + dialFace("°", "where", "doing")
       + `<div class="dial-knob"><div class="dial-grip" role="slider" tabindex="0" aria-label="${esc(T.targetOf(name))}"></div></div>`
       + `<div class="dial-keys">${dialKey(-1, T.cooler, "minus")}${dialKey(1, T.warmer, "plus")}</div></div>`;
   }
@@ -121,16 +123,16 @@
     holder.classList.toggle("resting", r.resting);
     holder.classList.toggle("cool", r.state === "cool" || r.action === "cooling");
     holder.classList.toggle("warming", !r.resting && r.action === "heating");
-    holder.classList.toggle("paused", !large && r.paused !== "");
-    const doing = r.gone ? word(r.state ?? "unavailable")
+    holder.classList.toggle("paused", !large && r.open !== "");
+    const doing = r.gone ? word(r.state ?? "unavailable") : r.paused ? word("off")
       : ["heating", "cooling"].includes(r.action) ? word(r.action) : ["off", "auto"].includes(r.state) ? word(r.state) : "";
-    setText(holder.querySelector(".doing"), large ? T.goal : r.paused || doing);
-    setText(holder.querySelector(".where"), large || r.paused ? "" : T.inside);
+    setText(holder.querySelector(".doing"), large ? T.goal : doing);
+    setText(holder.querySelector(".where"), large ? "" : T.inside);
     const big = large ? target : r.room;
     showValue(holder, big === null ? "–" : decimal.format(big), big !== null);
-    const goal = r.range ? T.target(T.range(...r.range.map(temp))) : r.resting ? "" : T.target(temp(target));
+    const goal = r.paused ? "" : r.range ? T.target(T.range(...r.range.map(temp))) : r.resting ? "" : T.target(temp(target));
     setText(holder.querySelector(".dial-note"), large ? (r.room === null ? "" : `${T.inside} ${temp(r.room)}`)
-      : [r.paused && (r.off || r.action) && word("paused"), goal].filter(Boolean).join(" · "));
+      : [r.open, goal].filter(Boolean).join(" · "));
     const knobAt = r.resting || target === null ? null : shareOf(target, r);
     const roomAt = r.room === null || r.room < r.low || r.room > r.high ? null : shareOf(r.room, r);
     for (const line of holder.querySelectorAll(".dial-ticks line")) {
@@ -192,7 +194,7 @@
     return `<div class="dimmer${dims ? "" : " plain"}" data-dial="${esc(id)}" data-kind="light">`
       + `<div class="dimmer-face"><p class="dial-label"></p><p class="dial-value"><span class="number"></span><span class="unit">%</span></p>`
       + `<p class="dial-note"></p></div>${dims ? scaleOf(T.brightnessOf(name)) : ""}<div class="dimmer-keys">${dims ? dialKey(-1, T.darker, "minus") : ""}`
-      + `<button class="round main"${attributes({ "data-entity": id, "data-action": action || "light.toggle", "data-params": params, "aria-label": T.power })}>${svg("power")}</button>`
+      + `<button class="round key power"${attributes({ "data-entity": id, "data-action": action || "light.toggle", "data-params": params, "aria-label": T.power })}>${svg("power")}</button>`
       + `${dims ? dialKey(1, T.brighter, "plus") : ""}</div></div>`;
   }
   // Around the knob the ticks swell evenly and leave it a gap; further out the scale's rhythm returns.
@@ -233,6 +235,8 @@
     setText(holder.querySelector(".dial-label"), shown ? T.brightness : "");
     showValue(holder, r.gone ? "–" : shown ? whole.format(level) : word(r.on ? "on" : "off"), shown);
     setText(holder.querySelector(".dial-note"), r.gone ? word(r.state ?? "unavailable") : "");
+    const power = holder.querySelector(".power");
+    if (power.getAttribute("aria-pressed") !== String(r.on)) power.setAttribute("aria-pressed", String(r.on));
     const at = shown ? level / 100 : null;
     placeKnob(holder, at);
     paintTicks(holder, at, true);
@@ -554,7 +558,7 @@
     }).join("");
     return `<div class="dial vacuum"${attributes({ "data-vacuum": id, "data-sensors": sensors.join(" ") })}>`
       + `<svg class="dial-scale" viewBox="0 0 ${RING.size} ${RING.size}" aria-hidden="true"><path class="dial-track" d="${arc}"/>`
-      + `<path class="dial-fill" d="${arc}" pathLength="100"/><g class="dial-marks">${marks}</g></svg>${dialFace("%")}</div>`;
+      + `<path class="dial-fill" d="${arc}" pathLength="100"/><g class="dial-marks">${marks}</g></svg>${dialFace("%", "doing", "where")}</div>`;
   }
   draw("[data-vacuum]", (holder) => {
     const { state, battery, progress, place } = vacuumReading(holder.dataset.vacuum, listOf(holder.dataset.sensors));
@@ -566,6 +570,17 @@
     holder.querySelector(".dial-fill").style.strokeDashoffset = `${(100 - Math.min(100, Math.max(0, progress ?? 0))).toFixed(2)}px`;
     placeSoon(holder);
   });
+
+  // Its map has the shape of the last picture until the next has come, so that what lies below keeps its place.
+  const SHAPE = "malu.map";
+  const shape = (ratio) => html.style.setProperty("--map", ratio);
+  shape(localStorage.getItem(SHAPE) ?? "");
+  document.addEventListener("load", ({ target }) => {
+    if (!target.matches?.(".map > img")) return;
+    const ratio = `${target.naturalWidth} / ${target.naturalHeight}`;
+    localStorage.setItem(SHAPE, ratio);
+    shape(ratio);
+  }, true);
 
   const TONE_VALUE = '<span class="tone-value"></span>';
   function lightBlocks(state, entity) {
@@ -584,6 +599,17 @@
     return parts;
   }
 
+  // The mode a heater is in lies at rest too while a window is open, and says that it waits.
+  const modeChip = (id, mode, openings) => `<button class="chip"${attributes({ "data-entity": id, "data-action": "climate.set_hvac_mode",
+    "data-params": { hvac_mode: mode }, "data-hvac": mode, "data-openings": openings.join(" ") })}>`
+    + `<span class="label">${esc(word(mode))}<span class="status"></span></span></button>`;
+  draw("[data-hvac]", (key) => {
+    const { state, paused } = heatReading(key.dataset.entity, null, listOf(key.dataset.openings));
+    const chosen = key.dataset.hvac === state;
+    showChosen(key, chosen && !paused);
+    setText(key.querySelector(".status"), chosen && paused ? word("paused") : "");
+  });
+
   const HEATING_MODES = new Set(["heat", "heat_cool", "auto"]);
   function climateBlocks(state, entity) {
     const [id, ...sensors] = state.ids;
@@ -600,7 +626,7 @@
     }
     const modes = Array.isArray(a.hvac_modes) ? a.hvac_modes : [];
     if (modes.length > 1) {
-      parts.push(block(T.operation, chips(modes.map((mode) => chip({ id, action: "climate.set_hvac_mode", params: { hvac_mode: mode }, label: word(mode), match: { state: mode } }))), "operation"));
+      parts.push(block(T.operation, chips(modes.map((mode) => modeChip(id, mode, openings))), "operation"));
     }
     const presets = Array.isArray(a.preset_modes) ? a.preset_modes : [];
     if (presets.length) {

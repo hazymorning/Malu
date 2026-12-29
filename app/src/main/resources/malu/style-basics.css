@@ -34,8 +34,9 @@
   --float: #FFFFFF;
   --stand-in: var(--off);
   --ink-muted-float: var(--ink-muted);
-  /* Check circles; in dark mode a step above --on, also for lit keys */
+  /* In dark mode a step above --on */
   --raised: #FFFFFF;
+  /* What is active: a key that is only a glyph while it is on, the main key of a view, and a count */
   --media: #47433D;
   /* Text and glyphs on a --media or tint fill */
   --on-media: #FFFFFF;
@@ -47,7 +48,7 @@
   --avatar-figure: #9C8C72;
   --track: rgb(31 29 26 / .1);
   --scrim: rgb(31 29 26 / .32);
-  /* A key's face: --key, --lit while pressed or open */
+  /* A key's face: --key, and --lit for one with a word while its menu is open */
   --key: var(--off);
   --lit: var(--on);
   /* A paused mini player */
@@ -71,13 +72,14 @@
   --shadow-dot: 0 1px 3px rgb(74 56 32 / .16);
   /* How far the cover's color reaches into the media view's background */
   --tint-share: 24%;
-  /* A room's photo, the shade it runs out into at its foot, and the name on that. The shade is as light as a card, so that
-     the words have the colors of any other card. A room with nothing on is paler, under a haze of its own. */
-  --picture-filter: brightness(1.06) saturate(.7);
-  --photo-shade: rgb(255 254 252 / .86);
-  --rest-filter: brightness(1.08) saturate(.2);
-  --rest-shade: rgb(241 237 230 / .86);
-  --rest-haze: rgb(241 237 230 / .13);
+  /* A room's photo steps back behind its name: it is pale, under a haze, and runs out into a shade as light as a card, so
+     that the words have the colors of any other card. A room with nothing on is paler still. */
+  --picture-filter: contrast(.88) brightness(1.12) saturate(.66);
+  --photo-shade: rgb(255 254 252 / .94);
+  --photo-haze: rgb(255 254 252 / .16);
+  --rest-filter: contrast(.84) brightness(1.12) saturate(.18);
+  --rest-shade: rgb(241 237 230 / .94);
+  --rest-haze: rgb(241 237 230 / .28);
   --tone-shade: transparent;
   --on-photo: var(--ink);
   /* How much tint the area under a chart's line takes at its top */
@@ -200,11 +202,12 @@
     --shadow-rail: 14px 0 32px -8px rgb(0 0 0 / .5);
     --shadow-dot: none;
     --tint-share: 18%;
-    --picture-filter: brightness(.6) saturate(.7);
-    --photo-shade: rgb(26 24 22 / .86);
-    --rest-filter: brightness(.42) saturate(.2);
-    --rest-shade: rgb(35 34 32 / .86);
-    --rest-haze: rgb(35 34 32 / .13);
+    --picture-filter: brightness(.56) saturate(.62);
+    --photo-shade: rgb(26 24 22 / .92);
+    --photo-haze: rgb(26 24 22 / .12);
+    --rest-filter: brightness(.38) saturate(.18);
+    --rest-shade: rgb(35 34 32 / .92);
+    --rest-haze: rgb(35 34 32 / .24);
     --tone-shade: var(--photo-shade);
     --chart-fill: 24%;
     --press-tone: brightness(1.12);

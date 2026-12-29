@@ -126,6 +126,27 @@ test("the first frame that shows the page has the states the app answered with, 
   assert.ok(gliding > 0.5 && gliding < 1, `the card jumped to ${gliding}`);
 });
 
+test("a page comes back into focus with the new states in place, and what lies fixed over it never moves", async () => {
+  const board = await dashboard([`<div id="card" data-entity="light.desk">Desk</div><nav id="bar">Bar</nav><p id="menu" popover="manual">Menu</p>`], {
+    states: desk("off"), styles: `${lit} #bar { position: fixed; bottom: 0; }`,
+  });
+  await board.page.evaluate(() => document.getElementById("menu").showPopover());
+  const look = () => board.page.evaluate(() => [
+    ...[document.documentElement, document.getElementById("menu")].map((element) => getComputedStyle(element).filter),
+    document.getElementById("bar").getBoundingClientRect().bottom,
+  ]);
+  const focused = await look();
+  assert.deepEqual(focused.slice(0, 2), ["none", "none"]);
+  await board.native({ t: "states", waiting: true });
+  await board.page.waitForFunction(() => getComputedStyle(document.documentElement).filter === "blur(10px)");
+  assert.deepEqual(await look(), ["blur(10px)", "blur(10px)", focused[2]]);
+
+  await board.native({ t: "states", changed: desk("on") });
+  assert.equal(await board.page.evaluate(() => getComputedStyle(document.getElementById("card")).opacity), "1", "nothing glides out of the old states");
+  await board.page.waitForFunction(() => getComputedStyle(document.documentElement).filter === "none");
+  assert.deepEqual(await look(), focused);
+});
+
 test("a page that is loaded anew shows where it was scrolled to from its first frame on", async () => {
   const board = await dashboard([`<div id="card">Desk</div>`], { styles: lit, script: watchFrames });
   await board.page.evaluate(() => scrollTo({ top: 420, behavior: "instant" }));

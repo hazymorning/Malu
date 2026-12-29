@@ -92,7 +92,7 @@ test("a card that goes on starts each of its transitions once, a room with a pho
     <button class="tile"><svg class="icon"></svg><span class="text"><span class="name">Lamp</span><span class="status">On</span></span></button>
     <button class="chip"><svg class="icon"></svg><span class="label">Dock</span></button>
     <button class="scene"><span class="dot"></span><span class="label">Evening</span></button>`],
-  { styles: `${[parts, malu("style-views.css")].join("\n")} :root { --rest-shade: #FFFFFF; --rest-haze: #EEEEEE; --rest-filter: brightness(.5); --ink-lit: #000000; }` });
+  { styles: `${[parts, malu("style-views.css")].join("\n")} :root { --rest-shade: #FFFFFF; --rest-haze: #EEEEEE; --rest-filter: contrast(.5); --ink-lit: #000000; }` });
   const started = await board.page.evaluate(async () => {
     const seen = {};
     for (const type of ["transitionrun", "transitioncancel"]) {
@@ -216,6 +216,65 @@ test("keys stand on the lines of the cards, and a remote's pad has its arrows ar
   assert.deepEqual([box.up.middle, box.down.middle], [box.ok.middle, box.ok.middle]);
   assert.deepEqual([box.left.top, box.right.top], [box.ok.top, box.ok.top]);
   assert.ok(box.up.top < box.ok.top && box.ok.top < box.down.top && box.left.right < box.ok.left && box.ok.right < box.right.left);
+});
+
+test("a pad leaves its upper corners to the key before it and the one after it, flush with its top and with the cards", async () => {
+  const key = `<button class="tile key"></button>`;
+  const board = await dashboard([`<div class="grid"><div class="tile wide"></div><div class="pad-corners">${key}<div class="pad">${key.repeat(5)}</div>${key}</div></div>`],
+    { styles: parts });
+  for (const width of [320, 360, 412]) {
+    await board.page.setViewportSize({ width, height: 800 });
+    const [card, back, pad, home] = await board.page.evaluate(() => [".wide", ".pad-corners > :first-child", ".pad", ".pad-corners > :last-child"]
+      .map((part) => document.querySelector(part).getBoundingClientRect().toJSON()));
+    assert.deepEqual([back.top, home.top, back.left, home.right].map(Math.round), [pad.top, pad.top, card.left, card.right].map(Math.round), `${width}`);
+    const radius = pad.width / 2;
+    assert.ok(Math.hypot(pad.left + radius - back.right, pad.top + radius - back.bottom) > radius + 8, `${width}: clear of the pad`);
+  }
+});
+
+test("a key that is only a glyph has the active color while it is on, pressed, open or counts something and the main key always, but none of a pad", async () => {
+  const key = (id, look, more = "") => `<button class="${look}" id="${id}" ${more}></button>`;
+  const board = await dashboard([
+    key("back", "round key") + key("play", "round main") + key("group", "round key on") + key("shuffle", "round", `aria-pressed="true"`)
+      + key("order", "round", `aria-pressed="false"`) + key("open", "round key", `aria-expanded="true"`) + key("mute", "tile key") + key("dock", "tile key main")
+      + key("tv", "tile key", "data-active") + key("box", "tile key", `data-active data-match="{}"`) + key("lamp", "tile", "data-active"),
+    `<div class="grid"><div class="pad">${key("up", "tile key on")}${key("left", "tile key", "data-active")}${key("ok", "tile key main")}</div></div>`,
+    `<nav class="menu-bar"><a id="counts"><span class="badge">2</span></a><a id="empty"><span class="badge"></span></a></nav>`,
+    `<div class="top"><a class="round key" id="warns"><span class="badge">1</span></a><a class="round key" id="calm"><span class="badge"></span></a></div>`,
+  ], { styles: `${[parts, malu("style-views.css"), malu("style-music.css")].join("\n")} :root { --media: #0000C0; } * { transition: none !important; }` });
+  const active = await board.page.evaluate(() => Array.from(document.querySelectorAll(".board [id]")).filter((each) => getComputedStyle(each).background.includes("rgb(0, 0, 192)")).map(({ id }) => id));
+  assert.deepEqual(active, ["play", "group", "shuffle", "open", "dock", "tv", "counts", "warns"]);
+});
+
+test("a sheet has as much room above its first line as beside it and no grip, and a cover's glyph gives way to its picture", async () => {
+  const pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=";
+  const cover = (src) => `<span class="cover"><svg class="icon"></svg><img${src} alt=""></span>`;
+  const board = await dashboard([`<div class="sheet" id="sheet" popover="manual"><h3>Sheet</h3></div>${cover("")}${cover(` src="${pixel}"`)}`], { styles: parts });
+  const seen = await board.page.evaluate(() => {
+    const sheet = document.getElementById("sheet");
+    sheet.showPopover();
+    const { paddingTop, paddingLeft } = getComputedStyle(sheet);
+    return [paddingTop === paddingLeft, getComputedStyle(sheet, "::before").content, ...Array.from(document.querySelectorAll(".cover .icon"), (icon) => icon.checkVisibility({ visibilityProperty: true }))];
+  });
+  assert.deepEqual(seen, [true, "none", true, false]);
+});
+
+test("a fold opens and closes at the tap: its cards take their place at once, and what lies below glides there from where it was", async () => {
+  const board = await dashboard([`<details class="more"><summary data-press><span>More</span><span>Less</span><svg class="icon"></svg></summary>
+      <div class="grid">${'<button class="tile"></button>'.repeat(4)}</div></details>`, `<p id="below">Below</p>`], { styles: parts, parts: SCRIPTS.map(malu) });
+  const tap = () => board.page.evaluate(async () => {
+    await Promise.all(document.getAnimations().map((animation) => animation.finished));
+    const fold = document.querySelector("details");
+    const top = () => document.getElementById("below").getBoundingClientRect().top;
+    const [height, at] = [fold.offsetHeight, top()];
+    document.querySelector("summary").click();
+    const moved = document.getAnimations().filter((animation) => !animation.transitionProperty).flatMap(({ effect }) => effect.getKeyframes())
+      .flatMap(({ offset, computedOffset, easing, composite, ...changed }) => Object.keys(changed));
+    return { open: fold.open, by: fold.offsetHeight - height, stays: Math.abs(top() - at) < 1, moved: [...new Set(moved)].sort() };
+  });
+  const [opened, closed] = [await tap(), await tap()];
+  assert.ok(opened.open && opened.by > 150 && !closed.open && closed.by === -opened.by, JSON.stringify([opened, closed]));
+  for (const each of [opened, closed]) assert.deepEqual([each.stays, each.moved], [true, ["clipPath", "translate"]], "no height moves, which would lay out the page for every frame");
 });
 
 test("chips stand in twos or threes by their number, or as a card says, and their words are whole beside a glyph", async () => {
