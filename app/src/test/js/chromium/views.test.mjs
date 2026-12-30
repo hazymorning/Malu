@@ -76,6 +76,28 @@ test("with reduced motion, or while the dashboard is edited, a view opens withou
   }
 });
 
+test("the app hears whether a row in sight is scrolled from its start, which a new load would not show", async () => {
+  const row = `<section data-view="home"><div id="row" style="display: flex; width: 200px; overflow-x: auto">
+    ${'<span style="flex: none; width: 150px">Room</span>'.repeat(4)}</div></section>`;
+  const board = await dashboard([modules[0], row, modules[2]], { states: kitchen });
+  const told = async (count) => {
+    await board.page.waitForFunction((least) => window.maluNative.sent.filter((message) => message.t === "scrolled").length >= least, count);
+    return (await board.told("scrolled")).map((message) => message.on);
+  };
+  const scroll = (left) => board.page.evaluate((to) => (document.getElementById("row").scrollLeft = to), left);
+  assert.deepEqual(await board.told("scrolled"), [], "nothing is scrolled as the page appears");
+  await scroll(120);
+  assert.deepEqual(await told(1), [true]);
+  await scroll(0);
+  assert.deepEqual(await told(2), [true, false], "back at its start");
+  await scroll(120);
+  await board.page.evaluate(() => (location.hash = "#lights"));
+  assert.deepEqual(await told(4), [true, false, true, false], "a row out of sight counts for nothing");
+  await board.page.evaluate(() => (location.hash = "#home"));
+  assert.deepEqual(await told(5), [true, false, true, false, true], "and counts again where it was as its view shows");
+  assert.equal(await board.page.evaluate(() => document.getElementById("row").scrollLeft), 120);
+});
+
 function watchFrames() {
   window.shown = [];
   const look = () => {

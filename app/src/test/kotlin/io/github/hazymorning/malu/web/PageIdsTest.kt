@@ -4,6 +4,7 @@ import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.ha.EntitySnapshot
+import io.github.hazymorning.malu.ha.EntityState
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.util.sha256
 import kotlinx.serialization.json.JsonObject
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -95,6 +97,15 @@ class PageIdsTest {
     fun aPageBuiltWhileTheKeyboardIsUpKnowsIt() {
         assertTrue("<html lang=\"en\" class=\"keyboard\">" in page(lights, insets = Insets(keyboard = true)).text())
         assertTrue("<html lang=\"en\">" in page(lights).text())
+    }
+
+    @Test
+    fun aPageKeepsItsKeyWhileWhatItShowsStays() {
+        val shown = page(lights, heating)
+        val live = EntitySnapshot(entities = mapOf("light.hall" to EntityState("light.hall", "on")))
+        assertEquals(shown.key, page(lights, heating, snapshot = live, insets = Insets(top = 24)).key)
+        assertNotEquals(shown.key, page(lights, heating, language = "de").key)
+        assertNotEquals(shown.key, page(heating, lights).key)
     }
 
     private fun boot(page: Page): JsonObject =

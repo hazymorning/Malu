@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
@@ -36,6 +37,7 @@ class MaluAppTest {
         try {
             NoWebView.asked = CountDownLatch(1)
             app.onCreate()
+            Robolectric.buildActivity(MainActivity::class.java).setup()
             assertTrue(NoWebView.asked.await(20, TimeUnit.SECONDS))
             assertNull(crashes.poll(1, TimeUnit.SECONDS))
         } finally {

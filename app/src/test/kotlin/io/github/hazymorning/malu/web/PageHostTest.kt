@@ -10,9 +10,7 @@ import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Library
-import io.github.hazymorning.malu.data.Server
 import io.github.hazymorning.malu.end
-import io.github.hazymorning.malu.ha.ConnectionStatus
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.waitUntil
 import kotlinx.serialization.json.jsonObject
@@ -32,8 +30,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
-import java.net.ServerSocket
-import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -43,7 +39,6 @@ import java.util.concurrent.TimeoutException
 class PageHostTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val graph = AppGraph(activity.application)
-    private val home = ServerSocket(0)
     private val orders = mutableListOf<List<String>>()
     private val host = PageHost(activity, graph)
     private val view get() = Shadow.extract<WebViewStandIn>(host.webView)
@@ -74,13 +69,6 @@ class PageHostTest {
     fun end() {
         host.destroy()
         graph.end()
-        home.close()
-    }
-
-    /** The app is on its way to its home, which stays silent. */
-    private fun callHome() {
-        graph.servers.update { Server("https://localhost:${home.localPort}/") }
-        graph.connection.start()
     }
 
     private fun showFrame() = host.fill(FrameLayout(activity).also(activity::setContentView))
@@ -120,45 +108,21 @@ class PageHostTest {
     }
 
     @Test
-    fun aPageThatOpensWithTheAppAppearsOnceTheStatesAreThoseOfTheHome() {
+    fun aPageWaitsForNothingAsItOpensAndHearsOfTheHomeOnceThatAnswers() {
         desk("off")
         graph.entities.offline()
         host.show(page(lights))
         view.load()
-        callHome()
         view.say("hello")
-        idle()
-        assertEquals("the app only remembers how the home was", emptyList<Any>(), view.heard)
+        assertEquals("the page shows at once what the app remembers", listOf("""{"t":"states"}"""), heard(1))
         desk("on")
-        assertEquals(listOf(states("on")), heard(1))
-    }
-
-    @Test
-    fun aPageOfAHomeThatStaysSilentAppearsWithWhatTheAppRemembers() {
-        host.show(page(lights))
-        view.load()
-        callHome()
-        view.say("hello")
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
-        assertEquals(emptyList<Any>(), view.heard)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
-        assertEquals(listOf("""{"t":"states"}"""), heard(1))
-    }
-
-    @Test
-    fun aPageThatOpensWithoutAWayToTheHomeAppearsAtOnce() {
-        host.show(page(lights))
-        view.load()
-        assertEquals(ConnectionStatus.Idle, graph.connection.status.value)
-        view.say("hello")
-        idle()
-        assertEquals(listOf("""{"t":"states"}"""), heard(1))
+        assertEquals(states("on"), heard(2).last())
     }
 
     @Test
     fun aWebViewThatOpensAheadOfItsPageGetsThatAsSoonAsItIsMadeAndTheListenerAllItSaid() {
         val ahead = PageHost(activity, graph, opening = true)
-        ahead.open(1080, 2400, Insets(top = 48))
+        ahead.open(1080, 2400)
         val page = Shadow.extract<WebViewStandIn>(ahead.webView)
         assertEquals("https://malu.localhost/", page.lastLoadedUrl)
         val html = CompletableFuture.supplyAsync { page.load() }
@@ -190,7 +154,7 @@ class PageHostTest {
     @Test
     fun aWebViewThatStillWaitsForItsPageIsLetGoWithTheHost() {
         val ahead = PageHost(activity, graph, opening = true)
-        ahead.open(1080, 2400, Insets())
+        ahead.open(1080, 2400)
         val page = Shadow.extract<WebViewStandIn>(ahead.webView)
         val answer = CompletableFuture.supplyAsync { page.request("https://malu.localhost/", mainFrame = true)!!.statusCode }
         assertThrows(TimeoutException::class.java) { answer.get(200, TimeUnit.MILLISECONDS) }

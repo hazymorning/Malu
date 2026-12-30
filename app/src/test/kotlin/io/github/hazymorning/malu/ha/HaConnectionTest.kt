@@ -8,9 +8,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
+import mockwebserver3.MockResponse
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 class HaConnectionTest {
     private val home = FakeHomeAssistant()
@@ -93,6 +96,20 @@ class HaConnectionTest {
                 home.logins.first { it == login }
             }
         }
+        connection.stop()
+    }
+
+    @Test
+    fun aFirstFailureIsMadeUpForAtOnceAndToldToNobody(): Unit = runBlocking {
+        // As Android does with the first connection of an app that starts.
+        val refusals = AtomicInteger(2)
+        home.at["/api/websocket"] = { if (refusals.getAndDecrement() > 0) MockResponse.Builder().code(503).build() else null }
+        val connection = home.connection(scope)
+        val told = CopyOnWriteArrayList<ConnectionStatus>()
+        scope.launch(Dispatchers.Unconfined) { connection.status.collect(told::add) }
+        connection.start()
+        connection.connected()
+        assertEquals(listOf(ConnectionStatus.Idle, ConnectionStatus.Connecting, ConnectionStatus.Connected(base)), told)
         connection.stop()
     }
 

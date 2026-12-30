@@ -32,7 +32,13 @@ emulator=$!
 trap 'kill "$emulator"' EXIT
 timeout 600 "$adb" wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done'
 "$adb" shell cmd wifi connect-network AndroidWifi open || true
-if [ "$MODE" != full ]; then "$adb" shell wm size 540x1200; "$adb" shell wm density 210; fi
+if [ "$MODE" != full ]; then
+  "$adb" shell wm size 540x1200
+  "$adb" shell wm density 210
+  # On a phone the graphics hardware moves the windows; here the processor would, and take it from the app.
+  "$adb" shell settings put global window_animation_scale 0
+  "$adb" shell settings put global transition_animation_scale 0
+fi
 sleep 20
 "$adb" shell dumpsys connectivity | grep -E "Active default network|NetworkAgentInfo" | cut -c1-300 | head -5
 
@@ -64,7 +70,7 @@ times() {
 }
 # What the phone reports of a start that nothing watches.
 plain() {
-  local name=$1 count=$2
+  local name=$1 count=$2 turn
   for turn in $(seq 1 "$count"); do
     launch
     open > /dev/null
@@ -78,13 +84,16 @@ plain() {
 }
 # What the user sees of it.
 filmed() {
-  local name=$1 count=$2
+  local name=$1 count=$2 turn
   for turn in $(seq 1 "$count"); do
     launch
-    "$adb" shell "screenrecord --size 270x600 --bit-rate 3000000 --time-limit 6 /sdcard/film.mp4" &
+    "$adb" shell "screenrecord --size 270x600 --bit-rate 3000000 --time-limit 7 /sdcard/film.mp4" &
     local film=$!
     sleep 1.5
     open > /dev/null
+    sleep 3
+    # The encoder keeps the last frames until others follow.
+    "$adb" shell input keyevent HOME
     wait "$film"
     "$adb" pull /sdcard/film.mp4 "screens/$name-$turn.mp4" > /dev/null
     times "$name-filmed" "$turn"
@@ -120,12 +129,12 @@ if [ "$MODE" != variants ]; then
   shot new
 else
   for turn in 1 2 3 4 5 6; do
-    for each in plain uitasks atonce later; do
+    for each in plain early commit; do
       variant "$each"
       filmed "$each-$turn" 1
     done
   done
-  for each in plain uitasks atonce later; do variant "$each"; traced "$each"; done
+  for each in plain early commit; do variant "$each"; traced "$each"; done
 fi
 "$adb" logcat -d -b crash | tail -50
 python3 "$here/times.py" screens

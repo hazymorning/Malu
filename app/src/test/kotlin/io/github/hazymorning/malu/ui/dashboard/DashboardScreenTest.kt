@@ -40,7 +40,7 @@ class DashboardScreenTest {
     fun open() {
         graph = signedIn(rule.activity.application)
         graph.library.add(BlockKind.MODULE, "Lights", "<p>Lights</p>")
-        dashboard = DashboardPage(rule.activity, graph, opening = true)
+        dashboard = DashboardPage(rule.activity, graph, opening = true).also { it.open() }
     }
 
     @After

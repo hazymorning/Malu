@@ -98,10 +98,9 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
         }
     }
 
-    private fun read(name: String, key: PictureKey): Bitmap? {
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE }
-        return BitmapFactory.decodeFile(File(folder, name).path, options)?.takeIf { it.width == key.width && it.height == key.height }
-    }
+    // Not into graphics memory: as the app starts, that takes far longer to get ready than the picture takes to be read.
+    private fun read(name: String, key: PictureKey): Bitmap? =
+        BitmapFactory.decodeFile(File(folder, name).path)?.takeIf { it.width == key.width && it.height == key.height }
 
     private fun names(): List<String> = folder.list()?.toList().orEmpty()
 

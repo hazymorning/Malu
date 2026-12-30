@@ -17,6 +17,10 @@ import androidx.core.net.toUri
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewOutcomeReceiver
+import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
 import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.data.DashboardLook
 import io.github.hazymorning.malu.ha.EntitySnapshot
@@ -109,9 +113,25 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
     val webView: WebView? get() = view
 
     init {
-        if (opening) scope.launch(Dispatchers.IO) { server.prepare() }
+        if (opening) {
+            scope.launch(Dispatchers.IO) { server.prepare() }
+            startWebView()
+        }
         scope.launch { connectedPage.collectLatest { page -> if (page != null) sendStates(page) } }
     }
+
+    /** Does ahead what the first WebView takes to start, as far as that works off the main thread. */
+    private fun startWebView() = WebViewCompat.startUpWebView(
+        context.applicationContext,
+        // Without a WebView, or while it updates, this fails; the dashboard then finds it missing and says so.
+        WebViewStartUpConfig.Builder { work -> scope.launch(Dispatchers.IO) { io.github.hazymorning.malu.StartLog.mark("webview start begins"); attempt(work::run); io.github.hazymorning.malu.StartLog.mark("webview background part done") } }
+            .setShouldRunUiThreadStartUpTasks(false).build(),
+        object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+            override fun onResult(result: WebViewStartUpResult) = io.github.hazymorning.malu.StartLog.mark("webview started")
+
+            override fun onError(error: WebViewStartupException) = Unit
+        },
+    )
 
     /** What the page said before anyone listened, as it may while the app opens, [next] hears first. */
     fun listen(next: Listener) {
