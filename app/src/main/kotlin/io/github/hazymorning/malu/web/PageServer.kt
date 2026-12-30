@@ -1,11 +1,14 @@
 package io.github.hazymorning.malu.web
 
+import io.github.hazymorning.malu.StartLog
 import android.content.Context
 import android.content.res.AssetManager
 import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import io.github.hazymorning.malu.AppGraph
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
 import okhttp3.Cache
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -22,24 +25,42 @@ internal class Loaded(val page: Page, val number: Int)
  * and the pictures of other servers that Home Assistant names, all fetched without credentials. Everything else there
  * is refused.
  */
-internal class PageServer(private val context: Context, private val graph: AppGraph, private val opening: () -> Boolean) {
+internal class PageServer(private val context: Context, private val graph: AppGraph, private val opening: Boolean) {
     @Volatile var page: Page? = null
+        private set
 
     @Volatile var loaded: Loaded? = null
         private set
 
+    private val first = Job()
     private var loads = 0
     private val forwardHttp by lazy { graph.pageHttp.newBuilder().followRedirects(false).followSslRedirects(false).build() }
     private val pictures = PictureProxy(lazy { offDeviceClient(graph.pageHttp) }) { graph.entities.snapshot.value.addresses }
+
+    /** Answers with [next] from now on, and tells whether another page went out already. */
+    fun show(next: Page): Boolean = synchronized(this) {
+        page = next
+        first.complete()
+        loaded != null
+    }
+
+    /** Reads what every page needs, before one asks for it. */
+    fun prepare() {
+        appFiles(context.assets)
+        graph.pageHttp.cache?.initialize()
+    }
+
+    fun close() = first.cancel()
 
     fun respond(request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
         val reads = request.method == "GET"
         // Only the page is ever shown, whatever address a script gave it. A form that a script sends leaves it as it is.
-        if (request.isForMainFrame) return page?.takeIf { url.isPage() && reads }?.let(::serve) ?: status(204, "No Content")
+        if (request.isForMainFrame) return (if (url.isPage() && reads) load() else null)?.let(::serve) ?: status(204, "No Content")
         if (!url.isPage()) return null
         if (!reads) return status(405, "Method Not Allowed")
         val path = url.path.orEmpty()
+        io.github.hazymorning.malu.StartLog.mark("asked $path")
         val files = appFiles(context.assets)
         val current = loaded?.page
         return when {
@@ -59,11 +80,18 @@ internal class PageServer(private val context: Context, private val graph: AppGr
         }
     }
 
-    private fun serve(page: Page): WebResourceResponse {
+    /** As the app opens, the WebView asks for the page while that is still made, and waits for it here, on a thread of its own. */
+    private fun load(): Loaded? {
+        io.github.hazymorning.malu.StartLog.mark("page requested")
+        if (page == null) runBlocking { first.join() }
+        return synchronized(this) { page?.let { Loaded(it, ++loads) }?.also { loaded = it } }
+    }
+
+    private fun serve(load: Loaded): WebResourceResponse {
         val files = appFiles(context.assets)
-        val number = synchronized(this) { (++loads).also { loaded = Loaded(page, it) } }
-        val html = page.html(number, opening(), files.runtime.path, files.base.path)
-        return bytes("text/html", html.encodeToByteArray(), if (page.preview) PREVIEW_HEADERS else NO_STORE)
+        io.github.hazymorning.malu.StartLog.mark("page served")
+        val html = load.page.html(load.number, opening && load.number == 1, files.runtime.path, files.base.path)
+        return bytes("text/html", html.encodeToByteArray(), if (load.page.preview) PREVIEW_HEADERS else NO_STORE)
     }
 
     private fun font(path: String): WebResourceResponse {

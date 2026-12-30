@@ -5,9 +5,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.view.View
-import android.view.ViewGroup
-import android.window.SplashScreenView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -21,16 +18,17 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
+import io.github.hazymorning.malu.ui.dashboard.DashboardPage
 import io.github.hazymorning.malu.ui.navigation.MaluUi
 import io.github.hazymorning.malu.ui.theme.Appearance
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
-    private var opening by mutableStateOf(true)
     private var dashboardVisible by mutableStateOf(false)
-    private var cover: View? = null
     private var lightBars = true
+    // Opened with the activity, for its first dashboard screen.
+    private var dashboard: DashboardPage? = null
     // Settings asked for by the launcher's shortcut while signed in, until the screens open them: a way there that no page
     // can hide.
     private val settingsAsked = MutableStateFlow(false)
@@ -51,6 +49,9 @@ class MainActivity : ComponentActivity() {
         if (graph.signedIn.value && savedBackground != null) window.setBackgroundDrawable(savedBackground.toDrawable())
         val openSettings = savedInstanceState == null && asksForSettings(intent)
         settingsAsked.value = openSettings && graph.signedIn.value
+        StartLog.mark("activity")
+        if (graph.signedIn.value) dashboard = DashboardPage(this, graph, opening = true)
+        StartLog.mark("page asked for")
         setContent {
             MaluTheme {
                 val palette = MaluTheme.palette
@@ -66,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 MaluUi(
                     graph = graph,
                     settingsAsked = settingsAsked,
-                    opening = { opening },
+                    dashboard = { dashboard?.also { dashboard = null } ?: DashboardPage(this, graph, opening = false) },
                     onShown = ::shown,
                     onDashboardBackground = { color ->
                         pageBackground = color
@@ -77,7 +78,20 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        cover()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { splash ->
+            splash.remove()
+            // Android 12 then puts the bars back as the splash found them.
+            applyBars()
+        }
+        window.decorView.postDelayed(::started, START_LIMIT)
+        StartLog.mark("screens set")
+        window.decorView.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                window.decorView.viewTreeObserver.removeOnPreDrawListener(this)
+                StartLog.mark("first frame")
+                return true
+            }
+        })
     }
 
     private fun applyBars() {
@@ -106,50 +120,23 @@ class MainActivity : ComponentActivity() {
         graph.save()
     }
 
-    /** Hides what is not finished yet: a view in the splash's color, and in its place the splash itself where there is one. */
-    private fun cover() {
-        val cover = View(this).apply {
-            // Before Android 12 the splash follows the system's night mode rather than the app's.
-            background = applicationContext.getColor(R.color.page).toDrawable()
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        (window.decorView as ViewGroup).addView(cover, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        this.cover = cover
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { splash ->
-            val plain = this.cover
-            if (plain != null) this.cover = splash
-            drop(plain ?: splash)
-        }
-        window.decorView.postDelayed(::uncover, FIRST_FRAME_LIMIT)
-    }
-
-    private fun drop(cover: View) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cover is SplashScreenView) {
-            cover.remove()
-            // Android 12 then puts the bars back as the splash found them.
-            applyBars()
-        } else {
-            (window.decorView as ViewGroup).removeView(cover)
-        }
+    override fun onDestroy() {
+        super.onDestroy()
+        dashboard?.host?.destroy()
     }
 
     private fun shown() {
-        uncover()
+        StartLog.mark("drawn")
         reportFullyDrawn()
+        started()
     }
 
-    private fun uncover() {
-        val cover = cover ?: return
-        this.cover = null
-        opening = false
-        cover.animate().alpha(0f).setDuration(UNCOVER).withEndAction { drop(cover) }.start()
-        graph.updates.checkAtStart(graph.settings.settings.value.lookForUpdates)
-    }
+    /** Also without a page, as an update may be what mends it. */
+    private fun started() = graph.updates.checkAtStart(graph.settings.settings.value.lookForUpdates)
 
     companion object {
         const val EXTRA_OPEN_SETTINGS = "io.github.hazymorning.malu.extra.OPEN_SETTINGS"
 
-        private const val FIRST_FRAME_LIMIT = 3_000L
-        private const val UNCOVER = 150L
+        private const val START_LIMIT = 3_000L
     }
 }

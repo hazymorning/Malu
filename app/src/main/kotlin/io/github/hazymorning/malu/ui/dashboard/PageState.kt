@@ -26,8 +26,6 @@ internal class PageState(private val view: View) : PageHost.Listener {
     var overBin by mutableStateOf(false)
         private set
 
-    var cards = false
-
     override fun onReady() {
         popups = false
     }

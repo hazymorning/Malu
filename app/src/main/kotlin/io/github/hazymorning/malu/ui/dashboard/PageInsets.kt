@@ -49,9 +49,10 @@ internal fun rememberPageInsets(): State<Insets> {
     }
 }
 
-private fun viewInsets(view: View): Insets? {
-    val window = ViewCompat.getRootWindowInsets(view) ?: return null
-    val scale = view.resources.displayMetrics.density
+private fun viewInsets(view: View): Insets? =
+    ViewCompat.getRootWindowInsets(view)?.let { pageInsets(it, view.resources.displayMetrics.density) }
+
+internal fun pageInsets(window: WindowInsetsCompat, scale: Float): Insets {
     val safe = window.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
     val keyboard = window.getInsets(WindowInsetsCompat.Type.ime())
     val gestures = window.getInsets(WindowInsetsCompat.Type.systemGestures())

@@ -20,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -33,6 +34,9 @@ import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.net.ServerSocket
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -41,11 +45,7 @@ class PageHostTest {
     private val graph = AppGraph(activity.application)
     private val home = ServerSocket(0)
     private val orders = mutableListOf<List<String>>()
-    private val host = PageHost(activity, graph, object : PageHost.Listener {
-        override fun onOrder(ids: List<String>) {
-            orders += ids
-        }
-    })
+    private val host = PageHost(activity, graph)
     private val view get() = Shadow.extract<WebViewStandIn>(host.webView)
     private val lights = Block(id = "lights", kind = BlockKind.MODULE, name = "Lights", content = "<p>Lights</p>")
     private val heating = Block(id = "heating", kind = BlockKind.MODULE, name = "Heating", content = "<p>Heating</p>")
@@ -61,6 +61,11 @@ class PageHostTest {
 
     @Before
     fun open() {
+        host.listen(object : PageHost.Listener {
+            override fun onOrder(ids: List<String>) {
+                orders += ids
+            }
+        })
         showFrame()
         comeToTheFront(true)
     }
@@ -134,9 +139,9 @@ class PageHostTest {
         view.load()
         callHome()
         view.say("hello")
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
         assertEquals(emptyList<Any>(), view.heard)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
         assertEquals(listOf("""{"t":"states"}"""), heard(1))
     }
 
@@ -148,6 +153,49 @@ class PageHostTest {
         view.say("hello")
         idle()
         assertEquals(listOf("""{"t":"states"}"""), heard(1))
+    }
+
+    @Test
+    fun aWebViewThatOpensAheadOfItsPageGetsThatAsSoonAsItIsMadeAndTheListenerAllItSaid() {
+        val ahead = PageHost(activity, graph, opening = true)
+        ahead.open(1080, 2400, Insets(top = 48))
+        val page = Shadow.extract<WebViewStandIn>(ahead.webView)
+        assertEquals("https://malu.localhost/", page.lastLoadedUrl)
+        val html = CompletableFuture.supplyAsync { page.load() }
+        assertThrows(TimeoutException::class.java) { html.get(200, TimeUnit.MILLISECONDS) }
+        // As the app starts, the main thread is busy with its screens, and the page does not wait for it.
+        CompletableFuture.runAsync { ahead.show(page(lights)) }
+        assertTrue("data-opening" in html.get(20, TimeUnit.SECONDS))
+        idle()
+        assertEquals("the page is not loaded twice", 0, page.reloadInvocations)
+        page.say("ready", """"away":false,"settings":true""")
+        page.drawn!!()
+        val told = mutableListOf<String>()
+        ahead.listen(object : PageHost.Listener {
+            override fun onOwnSettings(own: Boolean) {
+                told += "settings $own"
+            }
+
+            override fun onDrawn() {
+                told += "drawn"
+            }
+        })
+        assertEquals(listOf("settings true", "drawn"), told)
+        ahead.show(page(heating))
+        assertEquals(1, page.reloadInvocations)
+        assertFalse("only the start opens the app", "data-opening" in page.load())
+        ahead.destroy()
+    }
+
+    @Test
+    fun aWebViewThatStillWaitsForItsPageIsLetGoWithTheHost() {
+        val ahead = PageHost(activity, graph, opening = true)
+        ahead.open(1080, 2400, Insets())
+        val page = Shadow.extract<WebViewStandIn>(ahead.webView)
+        val answer = CompletableFuture.supplyAsync { page.request("https://malu.localhost/", mainFrame = true)!!.statusCode }
+        assertThrows(TimeoutException::class.java) { answer.get(200, TimeUnit.MILLISECONDS) }
+        ahead.destroy()
+        assertEquals(204, answer.get(20, TimeUnit.SECONDS))
     }
 
     @Test

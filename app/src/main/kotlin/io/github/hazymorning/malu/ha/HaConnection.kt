@@ -1,5 +1,6 @@
 package io.github.hazymorning.malu.ha
 
+import io.github.hazymorning.malu.StartLog
 import io.github.hazymorning.malu.util.attempt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -170,6 +171,7 @@ class HaConnection(
         var refreshToken = false
         while (true) {
             report(ConnectionStatus.Connecting)
+            io.github.hazymorning.malu.StartLog.mark("attempt")
             val end = attempt { connect(refreshToken) }.getOrElse { e ->
                 when (e) {
                     is AuthRejectedException -> return report(ConnectionStatus.LoginRequired)
@@ -177,11 +179,14 @@ class HaConnection(
                     else -> End.FAILED
                 }
             }
+            io.github.hazymorning.malu.StartLog.mark("attempt ends: $end")
             refreshToken = end == End.TOKEN_REFUSED
             if (refreshToken) continue
             failures = if (end == End.CLOSED) 0 else failures + 1
-            report(ConnectionStatus.Offline)
-            delay(if (failures == 0) RECONNECT_PAUSE else backoff(failures))
+            // The next attempt follows at once as long as one failure may be all there is: a session that ends while the
+            // phone is put away, or Android keeping an app out of the network for a moment as it starts.
+            if (failures > SHORT_PAUSES) report(ConnectionStatus.Offline)
+            delay(PAUSES[failures.coerceAtMost(PAUSES.lastIndex)])
         }
     }
 
@@ -192,6 +197,7 @@ class HaConnection(
         val answered = CompletableDeferred<Unit>()
         val early = async { attempt { credentials.accessToken(first, refreshToken, answered::await) } }
         val opened = open(addresses)
+        io.github.hazymorning.malu.StartLog.mark("socket open")
         val live = Session(opened.socket, entities)
         try {
             if (opened.answer() != "auth_required") return@coroutineScope End.FAILED
@@ -204,12 +210,14 @@ class HaConnection(
                 early.cancel()
                 credentials.accessToken(opened.base, refreshToken)
             }
+            io.github.hazymorning.malu.StartLog.mark("token there, follows ${followed.value?.size}")
             opened.socket.send(command("auth") { put("access_token", token) }.toString())
             // Home Assistant takes what comes right behind a login once it has let the app in, which spares a round trip.
             live.send(command("supported_features") { putJsonObject("features") { put("coalesce_messages", 1) } })
             followed.value?.ifEmpty { null }?.let(live::follow)
             refusal(opened, refreshToken)?.let { return@coroutineScope it }
             session.value = live
+            io.github.hazymorning.malu.StartLog.mark("let in")
             report(ConnectionStatus.Connected(opened.base))
             val since = TimeSource.Monotonic.markNow()
             launch {
@@ -419,16 +427,15 @@ class HaConnection(
     }
 
     private companion object {
-        const val HEAD_START = 400L
-        const val RECONNECT_PAUSE = 250L
+        const val HEAD_START = 150L
         const val HANDSHAKE_TIMEOUT = 10_000L
         const val REQUEST_TIMEOUT = 15_000L
         const val CONNECT_WAIT = 5_000L
         const val STARTUP_CHECK = 2_000L
         val STEADY = 30.seconds
-        val BACKOFF = longArrayOf(500, 1_000, 2_000, 4_000, 7_000, 10_000)
-
-        fun backoff(failures: Int): Long = BACKOFF[(failures - 1).coerceIn(0, BACKOFF.lastIndex)]
+        /** By the failures in a row. */
+        val PAUSES = longArrayOf(0, 50, 150, 400, 1_000, 2_000, 4_000, 7_000, 10_000)
+        const val SHORT_PAUSES = 2
     }
 }
 

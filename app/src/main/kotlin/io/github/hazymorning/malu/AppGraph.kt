@@ -113,15 +113,21 @@ class AppGraph(private val app: Application) {
         settings.load()
         signedIn.value = servers.server.value != null && tokens.exists()
         scope.launch(Dispatchers.IO) {
-            launch { catalog.load() }
+            // The home is asked for the states as soon as it is known which, whatever else still loads.
+            val states = launch {
+                stateCache.load()
+                StartLog.mark("states read")
+                following.resume(entities.snapshot.value.let { it.entities.keys + it.missing })
+            }
             val blocks = launch {
                 library.load()
                 renewStyle()
             }
-            joinAll(blocks, launch { fonts.load() }, launch { stateCache.load() }, launch { drafts.load() })
-            following.resume(entities.snapshot.value.let { it.entities.keys + it.missing })
+            joinAll(states, blocks, launch { fonts.load() }, launch { drafts.load() })
             if (signedIn.value) onboarding.ask()
             ready.value = true
+            StartLog.mark("all read")
+            catalog.load()
             Transfer.forgetShared(app.cacheDir)
         }
         scope.launch { connection.status.collect(::onStatus) }

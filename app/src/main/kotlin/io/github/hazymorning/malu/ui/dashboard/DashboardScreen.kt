@@ -16,16 +16,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -44,6 +43,7 @@ import io.github.hazymorning.malu.data.DashboardLook
 import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ui.PageFrame
+import io.github.hazymorning.malu.ui.PageHostEffect
 import io.github.hazymorning.malu.ui.PageTrouble
 import io.github.hazymorning.malu.ui.RenameQuestion
 import io.github.hazymorning.malu.ui.Route
@@ -51,7 +51,6 @@ import io.github.hazymorning.malu.ui.StartNotices
 import io.github.hazymorning.malu.ui.StateMessage
 import io.github.hazymorning.malu.ui.Toaster
 import io.github.hazymorning.malu.ui.Toasts
-import io.github.hazymorning.malu.ui.rememberPageHost
 import io.github.hazymorning.malu.ui.rememberProblemText
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.theme.Appearing
@@ -60,16 +59,10 @@ import io.github.hazymorning.malu.ui.theme.MaluTheme
 import io.github.hazymorning.malu.ui.theme.Motion
 import io.github.hazymorning.malu.ui.theme.SettingsTheme
 import io.github.hazymorning.malu.web.EntityRefs
-import io.github.hazymorning.malu.web.Insets
-import io.github.hazymorning.malu.web.PageBuilder
-import io.github.hazymorning.malu.web.PageFonts
 import io.github.hazymorning.malu.web.PageHost
 import io.github.hazymorning.malu.web.PageProblem
 import io.github.hazymorning.malu.web.openLink
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -78,8 +71,9 @@ import kotlin.math.roundToInt
  * not paused, as it would let go of what it has drawn and come back blank for a moment.
  */
 @Composable
-fun DashboardScreen(
+internal fun DashboardScreen(
     graph: AppGraph,
+    dashboard: () -> DashboardPage,
     covered: Boolean,
     hidden: Boolean,
     editing: Boolean,
@@ -87,7 +81,6 @@ fun DashboardScreen(
     focus: String?,
     onFocused: () -> Unit,
     onNavigate: (Route) -> Unit,
-    opening: () -> Boolean,
     onShown: () -> Unit,
     onBackground: (Int?) -> Unit,
 ) {
@@ -104,7 +97,7 @@ fun DashboardScreen(
     val page = remember { PageState(view) }
     val cards = rememberCardEditState(graph.library, toaster)
     val host = rememberDashboardHost(
-        graph, page, cards, toaster, covered, opening, onShown,
+        graph, dashboard, page, cards, toaster, covered, onShown,
         onSettings = { if (!editing && !covered) onNavigate(Route.Settings) },
     )
     val trouble = host.trouble.collectAsStateWithLifecycle().value
@@ -126,7 +119,13 @@ fun DashboardScreen(
         !ownSettings -> insets.copy(bottom = insets.bottom + settingsRoom, room = settingsRoom)
         else -> insets
     }
-    ShowLibrary(graph, host, page, library, settings.dashboardFont, pageInsets, covered)
+    LaunchedEffect(pageInsets, loaded) { if (loaded) host.setInsets(pageInsets) }
+    // The app's button for the settings comes with the page, and without one that does not get ready.
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(PAGE_LIMIT)
+        waited = true
+    }
 
     val card = cards.chosen?.let { library[it] }
     LaunchedEffect(editing) { if (!editing) cards.end() }
@@ -158,7 +157,8 @@ fun DashboardScreen(
         // What the app puts over the page takes on the page's look.
         SettingsTheme(look) {
             Appearing(
-                visible = trouble == null && !hidden && !editing && !page.popups && if (empty) !unreadable else !ownSettings,
+                visible = trouble == null && !hidden && !editing && !page.popups &&
+                    if (empty) !unreadable else !ownSettings && (page.ownSettings != null || waited),
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Spacing.float),
             ) {
                 SettingsButton(onClick = { onNavigate(Route.Settings) })
@@ -245,24 +245,22 @@ private fun PageReplacement(
 @Composable
 private fun rememberDashboardHost(
     graph: AppGraph,
+    dashboard: () -> DashboardPage,
     page: PageState,
     cards: CardEditState,
     toaster: Toaster,
     covered: Boolean,
-    opening: () -> Boolean,
     onShown: () -> Unit,
     onSettings: () -> Unit,
 ): PageHost {
     val describe = rememberProblemText()
-    val currentlyCovered by rememberUpdatedState(covered)
-    val currentOpening by rememberUpdatedState(opening)
     val shown by rememberUpdatedState(onShown)
     val settings by rememberUpdatedState(onSettings)
+    val current = remember { dashboard() }
+    SideEffect { current.covered.value = covered }
     val listener = remember {
         object : PageHost.Listener by page {
-            override fun opening(): Boolean = currentOpening()
-
-            override fun covered(): Boolean = currentlyCovered
+            override fun covered(): Boolean = current.covered.value
 
             override fun onDrawn() = shown()
 
@@ -281,7 +279,8 @@ private fun rememberDashboardHost(
             override fun onLook(look: DashboardLook?, dark: Boolean) = graph.settings.update { it.withDashboardLook(look, dark) }
         }
     }
-    val host = rememberPageHost(graph, listener)
+    val host = current.host
+    PageHostEffect(host, listener)
     // Pausing the timers of one WebView pauses those of all, so a host that goes leaves them running.
     DisposableEffect(host) {
         onDispose { host.webView?.resumeTimers() }
@@ -291,39 +290,10 @@ private fun rememberDashboardHost(
     return host
 }
 
-@Composable
-private fun ShowLibrary(
-    graph: AppGraph,
-    host: PageHost,
-    page: PageState,
-    library: Library,
-    font: String?,
-    insets: Insets,
-    covered: Boolean,
-) {
-    val loaded by graph.ready.collectAsStateWithLifecycle()
-    val fonts by graph.fonts.fonts.collectAsStateWithLifecycle()
-    val language = LocalConfiguration.current.locales[0].toLanguageTag()
-    val currentlyCovered by rememberUpdatedState(covered)
-    val currentInsets by rememberUpdatedState(insets)
-    LaunchedEffect(library, language, loaded, fonts, font) {
-        if (!loaded) return@LaunchedEffect
-        // While another screen covers a dashboard with cards, as the editor does, a rebuild waits for the changes to
-        // pause, so that a run of them loads the page once; the dashboard showing again ends the wait.
-        if (page.cards) withTimeoutOrNull(COVERED_REBUILD_WAIT) { snapshotFlow { currentlyCovered }.first { !it } }
-        val snapshot = graph.entities.snapshot.value
-        val room = currentInsets
-        val next = withContext(Dispatchers.Default) { PageBuilder.dashboard(library, snapshot, room, language, PageFonts(fonts, font)) }
-        host.show(next)
-        page.cards = library.cards().isNotEmpty()
-    }
-    LaunchedEffect(insets) { host.setInsets(insets) }
-}
-
 private fun Library.namesSettings(): Boolean =
     listOf(BlockKind.MODULE, BlockKind.SCRIPT).any { kind -> enabled(kind).any { SETTINGS_MARK in it.content } }
 
 private const val SETTINGS_MARK = "malu-settings"
+private const val PAGE_LIMIT = 3_000L
 private const val WEBVIEW_IN_STORE = "market://details?id=com.google.android.webview"
 private const val WEBVIEW_ON_WEB = "https://play.google.com/store/apps/details?id=com.google.android.webview"
-private const val COVERED_REBUILD_WAIT = 750L

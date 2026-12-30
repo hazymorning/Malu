@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.hazymorning.malu.signedIn
+import io.github.hazymorning.malu.ui.dashboard.DashboardPage
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
@@ -46,7 +47,7 @@ class TurningTest {
                     MaluUi(
                         graph,
                         settingsAsked = MutableStateFlow(true),
-                        opening = { false },
+                        dashboard = { DashboardPage(rule.activity, graph, opening = false) },
                         onShown = {},
                         onDashboardBackground = {},
                         onDashboardVisible = {},

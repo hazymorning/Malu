@@ -28,7 +28,7 @@ class PageServerTest {
     private val home = MockWebServer()
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val graph = AppGraph(activity.application)
-    private val host = PageHost(activity, graph, object : PageHost.Listener {})
+    private val host = PageHost(activity, graph)
     private val view get() = Shadow.extract<WebViewStandIn>(host.webView)
 
     @Before

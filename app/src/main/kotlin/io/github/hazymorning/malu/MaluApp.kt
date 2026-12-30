@@ -16,14 +16,16 @@ class MaluApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        StartLog.mark("app")
         Migration.run(this)
         graph = AppGraph(this).also { it.load() }
+        StartLog.mark("graph")
         if (graph.signedIn.value) {
             WebViewCompat.startUpWebView(
                 this,
                 WebViewStartUpConfig.Builder(::inBackground).build(),
                 object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
-                    override fun onResult(result: WebViewStartUpResult) = Unit
+                    override fun onResult(result: WebViewStartUpResult) = StartLog.mark("webview started")
 
                     override fun onError(error: WebViewStartupException) = Unit
                 },
@@ -34,7 +36,9 @@ class MaluApp : Application() {
     private fun inBackground(work: Runnable) {
         graph.scope.launch(Dispatchers.IO) {
             try {
+                StartLog.mark("webview start begins")
                 work.run()
+                StartLog.mark("webview background part done")
             } catch (e: RuntimeException) {
                 // Without a WebView, or while it updates, this fails; the dashboard then finds it missing and says so.
             }
