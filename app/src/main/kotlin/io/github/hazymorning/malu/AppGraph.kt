@@ -34,6 +34,7 @@ import io.github.hazymorning.malu.ha.ServerTrust
 import io.github.hazymorning.malu.ha.TrustedCertificate
 import io.github.hazymorning.malu.ha.httpClient
 import io.github.hazymorning.malu.ha.normalizeServerUrl
+import io.github.hazymorning.malu.ui.dashboard.StartPicture
 import io.github.hazymorning.malu.ui.theme.Appearance
 import io.github.hazymorning.malu.web.Following
 import io.github.hazymorning.malu.web.pageClient
@@ -89,6 +90,7 @@ class AppGraph(private val app: Application) {
     private val apkInstaller = ApkInstaller(app)
 
     val version: String = BuildConfig.VERSION_NAME
+    val startPicture = StartPicture(File(local, "start"), scope)
 
     val updates = UpdateController(
         lazy { http.newBuilder().followSslRedirects(false).build() },
@@ -198,6 +200,7 @@ class AppGraph(private val app: Application) {
         entities.clear()
         withContext(Dispatchers.IO) {
             stateCache.clear()
+            startPicture.forget()
             catalog.clear()
             // Leaving goes on: a file the system does not let go of now goes when the cache is full.
             runCatching { pageHttp.cache?.evictAll() }

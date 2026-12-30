@@ -21,6 +21,11 @@ internal class InputGate(private val clock: () -> Long) {
         return clock() - at <= WINDOW
     }
 
+    fun untouchedFor(time: Long): Boolean {
+        val at = last ?: return true
+        return clock() - at >= time
+    }
+
     companion object {
         const val WINDOW = 5_000L
     }

@@ -114,7 +114,6 @@ async function reveal() {
   send({ t: "ready", away: isAway(), settings: ownSettings });
   pageMark("ready");
   send({ t: "marks", marks: pageMarks, resources: performance.getEntriesByType("resource").map((r) => [r.name.slice(-24), Math.round(r.startTime), Math.round(r.responseEnd)]), nav: performance.getEntriesByType("navigation").map((n) => [n.responseStart, n.responseEnd, n.domInteractive, n.domContentLoadedEventEnd].map(Math.round))[0] });
-  requestAnimationFrame(() => requestAnimationFrame(() => { pageMark("second frame"); send({ t: "marks", marks: pageMarks.slice(-1) }); }));
   reportLook();
   watchLook();
   insertWhenIdle();

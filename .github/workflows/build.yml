@@ -57,10 +57,14 @@ jobs:
 
   # What ships has been shrunk and renamed, which none of the tests sees.
   start:
-    name: Start on Android 15
+    name: Start on Android 15, ${{ matrix.mode }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [full, half, variants]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -77,12 +81,14 @@ jobs:
       - name: Start Home Assistant with demo entities
         run: testing/home-assistant/start.sh
       - name: Measure the start
+        env:
+          MODE: ${{ matrix.mode }}
         run: testing/emulator/measure.sh app-release-unsigned.apk
       - name: Keep what the screen showed
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: screens
+          name: screens-${{ matrix.mode }}
           path: screens
           if-no-files-found: ignore
           retention-days: 7

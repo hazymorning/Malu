@@ -1,6 +1,5 @@
 package io.github.hazymorning.malu.web
 
-import io.github.hazymorning.malu.StartLog
 import android.content.Context
 import android.content.res.AssetManager
 import android.net.Uri
@@ -82,14 +81,13 @@ internal class PageServer(private val context: Context, private val graph: AppGr
 
     /** As the app opens, the WebView asks for the page while that is still made, and waits for it here, on a thread of its own. */
     private fun load(): Loaded? {
-        io.github.hazymorning.malu.StartLog.mark("page requested")
         if (page == null) runBlocking { first.join() }
+io.github.hazymorning.malu.StartLog.mark("page requested and there")
         return synchronized(this) { page?.let { Loaded(it, ++loads) }?.also { loaded = it } }
     }
 
     private fun serve(load: Loaded): WebResourceResponse {
         val files = appFiles(context.assets)
-        io.github.hazymorning.malu.StartLog.mark("page served")
         val html = load.page.html(load.number, opening && load.number == 1, files.runtime.path, files.base.path)
         return bytes("text/html", html.encodeToByteArray(), if (load.page.preview) PREVIEW_HEADERS else NO_STORE)
     }

@@ -1,6 +1,5 @@
 package io.github.hazymorning.malu.web
 
-import io.github.hazymorning.malu.StartLog
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
@@ -20,7 +19,6 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.data.DashboardLook
-import io.github.hazymorning.malu.ha.ConnectionStatus
 import io.github.hazymorning.malu.ha.EntitySnapshot
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.ha.asInt
@@ -35,12 +33,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
@@ -60,6 +55,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
     enum class Trouble { MISSING, OUTDATED, STOPPING }
 
     interface Listener {
+        fun onLoad() {}
         fun onReady() {}
         fun onDrawn() {}
         fun onProblem(problem: PageProblem) {}
@@ -67,6 +63,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         fun onModule(id: String, leads: List<String>) {}
         fun onPopups(open: Boolean) {}
         fun onView(away: Boolean) {}
+        fun onScrolled(scrolled: Boolean) {}
         fun onDrag(phase: String, bin: Boolean) {}
         fun onOrder(ids: List<String>) {}
         fun onRemove(id: String) {}
@@ -112,6 +109,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
     val webView: WebView? get() = view
 
     init {
+        if (opening) scope.launch(Dispatchers.IO) { server.prepare() }
         scope.launch { connectedPage.collectLatest { page -> if (page != null) sendStates(page) } }
     }
 
@@ -127,13 +125,8 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         if (listener != null) listener.what() else untold += what
     }
 
-    /**
-     * Has the WebView load the page before there is one to [show], and at the size it is about to get. The WebView takes
-     * longer to start than the page to make, so both go on at once.
-     */
-    fun open(width: Int, height: Int, insets: Insets) {
-        this.insets = insets
-        scope.launch(Dispatchers.IO) { server.prepare() }
+    /** Has the WebView load the page before a frame shows it, at the size it is about to get, and also before there is one to [show]. */
+    fun open(width: Int, height: Int) {
         val view = view ?: build() ?: return
         view.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
         view.layout(0, 0, width, height)
@@ -202,6 +195,8 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         put("index", index)
     })
 
+    fun untouchedFor(time: Long): Boolean = input.untouchedFor(time)
+
     fun destroy() {
         scope.cancel()
         server.close()
@@ -233,6 +228,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         connectedPage.value = null
         favorites = server.page?.favorites
         val view = view ?: return
+        tell { onLoad() }
         if (view.url == null) view.loadUrl("${PageBuilder.ORIGIN}/") else view.reload()
     }
 
@@ -242,21 +238,14 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
 
     /** The page appears with the first answer, so that one goes out even if the page lacks nothing. */
     private suspend fun sendStates(page: ConnectedPage) {
-        withTimeoutOrNull(HOME_WAIT) { hearFromHome() }
-        io.github.hazymorning.malu.StartLog.mark("home heard: ${graph.entities.snapshot.value.live}")
         var sent: EntitySnapshot? = null
         graph.entities.snapshot.collect { snapshot ->
             val update = withContext(Dispatchers.Default) { statesMessage(snapshot, sent ?: page.builtWith) }
             if (update != null || sent == null) page.proxy.postMessage(update ?: message("states"))
-            if (sent == null) io.github.hazymorning.malu.StartLog.mark("states sent")
+            if (sent == null) io.github.hazymorning.malu.StartLog.mark("states sent, live: ${snapshot.live}, with changes: ${update != null}")
             sent = snapshot
         }
     }
-
-    /** As the app starts, it is on its way to the home; nothing to wait for is left once it is there or fails. */
-    private suspend fun hearFromHome() = combine(graph.entities.snapshot, graph.connection.status) { snapshot, status ->
-        snapshot.live || status != ConnectionStatus.Connecting && status !is ConnectionStatus.Connected
-    }.first { it }
 
     private fun connect(view: PageView) {
         view.webChromeClient = PageChromeClient(context) { length ->
@@ -280,6 +269,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         val loaded = server.loaded ?: return
         if (message["load"].asInt() != loaded.number) return
         when (message.text("t")) {
+            "marks" -> io.github.hazymorning.malu.StartLog.mark("now ${System.currentTimeMillis()} page $data")
             "hello" -> {
                 io.github.hazymorning.malu.StartLog.mark("hello")
                 graph.following.pageUses(name, message.texts("ids").toSet(), replace = true)
@@ -287,7 +277,6 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
                 server.page?.takeIf { it.cards != loaded.page.cards }?.let { proxy.postMessage(cardsMessage(it)) }
                 connectedPage.value = ConnectedPage(proxy, loaded.page.snapshot)
             }
-            "marks" -> io.github.hazymorning.malu.StartLog.mark("now ${System.currentTimeMillis()} page $data")
             "ready" -> {
                 io.github.hazymorning.malu.StartLog.mark("ready")
                 if (editing) send(editingMessage(true, selected))
@@ -320,6 +309,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
             "popups" -> tell { onPopups(message.flag("open")) }
             "look" -> tell { onLook(readLook(message), message.flag("dark")) }
             "view" -> tell { onView(message.flag("away")) }
+            "scrolled" -> tell { onScrolled(message.flag("on")) }
             "drag" -> {
                 val phase = message.text("phase").orEmpty()
                 dragOverBin(phase, message.flag("bin"), editing, input.recent())?.let { bin -> tell { onDrag(phase, bin) } }
@@ -372,8 +362,6 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
     companion object {
         private const val BRIDGE = "maluNative"
         private const val REPEATED_STOP_TIME = 30_000L
-        /** How long a page that could show waits for the home's states before it opens with those the app remembers. */
-        private const val HOME_WAIT = 300L
         private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto", "tel", "sms", "geo")
         private const val MAX_MESSAGE = 1 shl 20
         private const val MAX_MESSAGES_PER_SECOND = 4 shl 20

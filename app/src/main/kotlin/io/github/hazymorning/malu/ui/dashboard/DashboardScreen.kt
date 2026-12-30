@@ -96,10 +96,11 @@ internal fun DashboardScreen(
 
     val page = remember { PageState(view) }
     val cards = rememberCardEditState(graph.library, toaster)
-    val host = rememberDashboardHost(
+    val current = rememberDashboardPage(
         graph, dashboard, page, cards, toaster, covered, onShown,
         onSettings = { if (!editing && !covered) onNavigate(Route.Settings) },
     )
+    val host = current.host
     val trouble = host.trouble.collectAsStateWithLifecycle().value
     val empty = loaded && library.cards().isEmpty()
     // Without a page, or with no card for it to draw, the screen shows as it is.
@@ -140,6 +141,9 @@ internal fun DashboardScreen(
     BackHandler(enabled = page.popups && !editing && !covered) { host.closePopups() }
 
     val (connectionProblem, problemLasts) = rememberConnectionProblem(graph)
+    val atStart = page.drawn && !hidden && !empty && !covered && !editing && !page.popups && !page.away && !page.scrolled &&
+        !problemLasts && !insets.keyboard && toaster.state.currentSnackbarData == null
+    KeepStartPicture(graph.startPicture, host, current.key.collectAsStateWithLifecycle().value, atStart)
     val unreadable by graph.library.loadFailed.collectAsStateWithLifecycle()
     val editable = editing && !covered
     Box(Modifier.fillMaxSize()) {
@@ -243,7 +247,7 @@ private fun PageReplacement(
 }
 
 @Composable
-private fun rememberDashboardHost(
+private fun rememberDashboardPage(
     graph: AppGraph,
     dashboard: () -> DashboardPage,
     page: PageState,
@@ -252,7 +256,7 @@ private fun rememberDashboardHost(
     covered: Boolean,
     onShown: () -> Unit,
     onSettings: () -> Unit,
-): PageHost {
+): DashboardPage {
     val describe = rememberProblemText()
     val shown by rememberUpdatedState(onShown)
     val settings by rememberUpdatedState(onSettings)
@@ -262,7 +266,10 @@ private fun rememberDashboardHost(
         object : PageHost.Listener by page {
             override fun covered(): Boolean = current.covered.value
 
-            override fun onDrawn() = shown()
+            override fun onDrawn() {
+                page.onDrawn()
+                shown()
+            }
 
             override fun onProblem(problem: PageProblem) = toaster.problem(describe(problem))
 
@@ -287,7 +294,7 @@ private fun rememberDashboardHost(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { host.webView?.pauseTimers() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { host.webView?.resumeTimers() }
-    return host
+    return current
 }
 
 private fun Library.namesSettings(): Boolean =

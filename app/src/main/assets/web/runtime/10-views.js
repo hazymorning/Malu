@@ -45,6 +45,7 @@ function applyCardOrder(cards) {
   });
   showView();
   send({ t: "view", away: isAway() });
+  reportScrolled();
   reportLookSoon();
   dispatchEvent(new CustomEvent("malu-modules", { detail: { modules: [] } }));
   rebuildFrames();
@@ -146,6 +147,7 @@ function showView() {
   for (const module of modules) module.section.hidden = focusedModule ? module !== focusedModule : !belongsToView(module, name);
   markView(document);
   insertModules(modules.filter((module) => isPending(module) && belongsToView(module, name)));
+  reportScrolled();
   if (previous === undefined) return;
   dispatchEvent(new CustomEvent("malu-view", { detail: { view: name, previous } }));
   // What changed in a view while another one showed is in place as it opens.
@@ -161,3 +163,26 @@ addEventListener("hashchange", () => {
   // A tap that follows at once skips a transition, which then rejects ready although its view came all the same.
   else document.startViewTransition(showView).ready.catch(() => {});
 });
+
+// The app keeps the first view as the picture for its next start only while it looks as a new load shows it, so the
+// page tells whether a part in sight, such as a row, is scrolled from its start. A hidden part keeps its place for when
+// it shows again. The page's own scroll the app reads itself.
+const scrolledParts = new Set();
+let partsScrolled = false;
+
+function reportScrolled() {
+  let scrolled = false;
+  for (const part of scrolledParts) {
+    if (part.scrollLeft !== 0 || part.scrollTop !== 0) scrolled = true;
+    else if (!part.isConnected || part.checkVisibility()) scrolledParts.delete(part);
+  }
+  if (scrolled === partsScrolled) return;
+  partsScrolled = scrolled;
+  send({ t: "scrolled", on: scrolled });
+}
+
+document.addEventListener("scroll", (event) => {
+  if (!(event.target instanceof Element)) return;
+  scrolledParts.add(event.target);
+  reportScrolled();
+}, { capture: true, passive: true });

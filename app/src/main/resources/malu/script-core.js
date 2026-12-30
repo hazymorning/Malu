@@ -373,6 +373,15 @@
     return open ? opened(open.entity_id, brief) : "";
   }
 
+  // What an event is about, in a word or two: without the details that a sign sets off in its title, and without the words that
+  // no longer fit or lead to those, such as "with".
+  function topicOf(title) {
+    const [topic] = title.trim().split(/(?<=.)(?:\s*[>|([•·]|[,;:]\s|\s[-–—/@]\s)/u);
+    if (topic.length <= 16) return topic;
+    const words = topic.slice(0, 17).match(/.*(?=\s)/u)?.[0] ?? topic.split(/\s/)[0];
+    return words.replace(/(?:\s+(?:\p{Ll}\S*|\S+\.))+$/u, "");
+  }
+
   const FORMATS = {
     raw: (entity, value) => value ?? "–",
     temp: (entity, value) => temp(value),
@@ -449,7 +458,7 @@
     },
     event: (entity) => {
       const { message, start_time: start, all_day: allDay } = entity.attributes;
-      return message ? `${message} · ${when(start, allDay === true)}` : T.noEvents;
+      return message ? `${topicOf(message)} · ${when(start, allDay === true)}` : T.noEvents;
     },
   };
 
@@ -896,7 +905,7 @@
     still, MOVE, readJSON, atEdge, failed, waiting, recovered, HOUR, answers, onServer, pictureSource, setPicture, samples,
     STAND_INS, cover, LOCALE, T, formatter, decimal, whole, clock, listed, capital, mean, WEATHER, OPENINGS, DETECTIONS, number,
     temp, percent, word, named, isDate, moment, daysAgo, isDay, dayOf, when, left, stamp, besides, isPower, pausedBy, FORMATS, TELLS,
-    attempt, draw, redraw, unveil, OPENS, isLit, showChosen, supports, TINTS, TINT_OF, tintOf, attributes, live, grid, chips, nameOf, tile: tileMarkup,
+    topicOf, attempt, draw, redraw, unveil, OPENS, isLit, showChosen, supports, TINTS, TINT_OF, tintOf, attributes, live, grid, chips, nameOf, tile: tileMarkup,
     chip, chart, GONE, offered, TIMED, step, drawing,
   });
 

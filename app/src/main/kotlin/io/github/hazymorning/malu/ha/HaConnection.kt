@@ -1,6 +1,5 @@
 package io.github.hazymorning.malu.ha
 
-import io.github.hazymorning.malu.StartLog
 import io.github.hazymorning.malu.util.attempt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -171,7 +170,7 @@ class HaConnection(
         var refreshToken = false
         while (true) {
             report(ConnectionStatus.Connecting)
-            io.github.hazymorning.malu.StartLog.mark("attempt")
+io.github.hazymorning.malu.StartLog.mark("attempt")
             val end = attempt { connect(refreshToken) }.getOrElse { e ->
                 when (e) {
                     is AuthRejectedException -> return report(ConnectionStatus.LoginRequired)
@@ -179,7 +178,7 @@ class HaConnection(
                     else -> End.FAILED
                 }
             }
-            io.github.hazymorning.malu.StartLog.mark("attempt ends: $end")
+io.github.hazymorning.malu.StartLog.mark("attempt ends: $end")
             refreshToken = end == End.TOKEN_REFUSED
             if (refreshToken) continue
             failures = if (end == End.CLOSED) 0 else failures + 1
@@ -197,7 +196,7 @@ class HaConnection(
         val answered = CompletableDeferred<Unit>()
         val early = async { attempt { credentials.accessToken(first, refreshToken, answered::await) } }
         val opened = open(addresses)
-        io.github.hazymorning.malu.StartLog.mark("socket open")
+io.github.hazymorning.malu.StartLog.mark("socket open")
         val live = Session(opened.socket, entities)
         try {
             if (opened.answer() != "auth_required") return@coroutineScope End.FAILED
@@ -210,14 +209,13 @@ class HaConnection(
                 early.cancel()
                 credentials.accessToken(opened.base, refreshToken)
             }
-            io.github.hazymorning.malu.StartLog.mark("token there, follows ${followed.value?.size}")
             opened.socket.send(command("auth") { put("access_token", token) }.toString())
             // Home Assistant takes what comes right behind a login once it has let the app in, which spares a round trip.
             live.send(command("supported_features") { putJsonObject("features") { put("coalesce_messages", 1) } })
             followed.value?.ifEmpty { null }?.let(live::follow)
             refusal(opened, refreshToken)?.let { return@coroutineScope it }
             session.value = live
-            io.github.hazymorning.malu.StartLog.mark("let in")
+io.github.hazymorning.malu.StartLog.mark("let in")
             report(ConnectionStatus.Connected(opened.base))
             val since = TimeSource.Monotonic.markNow()
             launch {

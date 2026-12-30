@@ -57,3 +57,21 @@ test("tomorrow is the next day of the calendar, also when the clocks change in b
     { now, states: { "input_datetime.next": entity("input_datetime.next", "2026-10-26 09:00:00") } });
   assert.equal(page.$("#next").textContent, `Tomorrow, ${clock("2026-10-26T09:00")}`);
 });
+
+test("an event shows by what it is about, without the details its title goes on with", async (t) => {
+  const TITLES = {
+    "Hair > Wash, Cut, Blow-dry": "Hair", "Dentist: check-up": "Dentist", "Dinner with friends at home": "Dinner", "Team - planning": "Team",
+    "Birthday Aunt Erika (75)": "Birthday Aunt", "Book club": "Book club", "Check-up Dr. Miller, 2nd floor": "Check-up", "1:1 Anna": "1:1 Anna",
+    "Kindergartenabschlussfest": "Kindergartenabschlussfest", "(open) Yoga": "(open) Yoga", "  Garden – winter  ": "Garden",
+  };
+  const now = new Date(2026, 11, 15, 9).getTime();
+  const about = (i) => entity(`calendar.c${i}`, "off", { message: Object.keys(TITLES)[i], start_time: "2026-12-15 18:45:00", end_time: "2026-12-15 19:30:00" });
+  const page = await board(t, Object.keys(TITLES).map((_, i) => `<p id="day${i}" data-today="calendar.c${i}"></p><p id="tile${i}" data-show="calendar.c${i} event"></p>`),
+    { now, states: Object.fromEntries(Object.keys(TITLES).map((_, i) => [`calendar.c${i}`, about(i)])) });
+  const at = clock("2026-12-15T18:45");
+  Object.values(TITLES).forEach((topic, i) => {
+    assert.equal(page.$(`#day${i}`).textContent, `Tuesday, December 15 · ${topic} at ${at}`);
+    assert.equal(page.$(`#tile${i}`).textContent, `${topic} · Today, ${at}`);
+  });
+  assert.deepEqual(page.errors(), []);
+});

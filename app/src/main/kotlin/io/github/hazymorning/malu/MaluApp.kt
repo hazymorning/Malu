@@ -16,14 +16,19 @@ class MaluApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        StartLog.mark("app")
+io.github.hazymorning.malu.StartLog.mark("app")
         Migration.run(this)
         graph = AppGraph(this).also { it.load() }
-        StartLog.mark("graph")
-        if (graph.signedIn.value) {
+io.github.hazymorning.malu.StartLog.mark("graph")
+        if (graph.signedIn.value && StartLog.variant != "later") startWebView()
+    }
+
+    fun startWebView() {
+        run {
             WebViewCompat.startUpWebView(
                 this,
-                WebViewStartUpConfig.Builder(::inBackground).build(),
+                // Its work on the main thread waits until the dashboard's picture shows.
+                WebViewStartUpConfig.Builder(::inBackground).setShouldRunUiThreadStartUpTasks(StartLog.variant == "uitasks").build(),
                 object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
                     override fun onResult(result: WebViewStartUpResult) = StartLog.mark("webview started")
 
@@ -36,7 +41,7 @@ class MaluApp : Application() {
     private fun inBackground(work: Runnable) {
         graph.scope.launch(Dispatchers.IO) {
             try {
-                StartLog.mark("webview start begins")
+io.github.hazymorning.malu.StartLog.mark("webview start begins")
                 work.run()
                 StartLog.mark("webview background part done")
             } catch (e: RuntimeException) {
