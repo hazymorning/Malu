@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { entity, malu } from "./malu.mjs";
 import { native, style } from "./page.mjs";
-import { board, calls } from "./parts.mjs";
+import { NOW, board, calls } from "./parts.mjs";
 
 const parts = [style, malu("script-music.js")];
 
@@ -145,6 +145,42 @@ test("radio from Music Assistant has no shuffle, repeat or previous, and its twi
   page.window.location.hash = "#home";
   await page.tick(60);
   assert.deepEqual([...page.document.querySelectorAll(".mini-card button")].map((each) => each.dataset.action.split(".")[1]), ["media_play_pause", "media_next_track"]);
+});
+
+test("the keys of a book or an episode jump within it, each from where the last one led, and it has no shuffle and no repeat", async (t) => {
+  const book = (more = {}) => speaker(HALL, "playing", song("Chapter one", { supported_features: ALL | 2, shuffle: false, repeat: "off",
+    media_content_id: "library://audiobook/7", media_duration: 3600, media_position: 600, media_position_updated_at: new Date(NOW).toISOString(), ...more }));
+  const page = await home(t, [book(), speaker(DEN, "idle"), speaker(KITCHEN, "idle")]);
+  const keys = () => ["media_previous_track", "media_next_track"].map((action) => key(page, action));
+  const does = (each) => [each.dataset.action, each.dataset.jump, each.getAttribute("aria-label")];
+  assert.deepEqual(keys().map(does), [[undefined, "-10", "Back 10 seconds"], [undefined, "30", "Forward 30 seconds"]]);
+  for (const action of ["shuffle_set", "repeat_set"]) assert.ok(key(page, action).classList.contains("away"), action);
+
+  const [back, ahead] = keys();
+  for (const each of [ahead, ahead, back]) each.click();
+  const seeks = () => calls(page).map(([action, { seek_position: to }, id]) => [action, to, id]);
+  assert.deepEqual(seeks(), [630, 660, 650].map((to) => ["media_player.media_seek", to, HALL]));
+  assert.ok(!page.$(".player").classList.contains("skipping"), "the title stays");
+  await page.tick(5000);
+  ahead.click();
+  assert.equal(seeks().at(-1)[1], 635, "a player that tells no new place in a while stayed at the old one");
+
+  changed(page, book({ media_position: 5, media_position_updated_at: new Date(NOW + 9000).toISOString() }));
+  await page.tick(4000);
+  back.click();
+  assert.equal(seeks().at(-1)[1], 0, "before the start is the start");
+
+  page.window.location.hash = "#home";
+  await page.tick(60);
+  assert.deepEqual([...page.document.querySelectorAll(".mini-card button")].map((each) => each.dataset.jump), ["-10", undefined, "30"], "in the mini player too");
+  changed(page, book({ media_content_id: "library://track/8" }));
+  await page.tick(60);
+  assert.deepEqual([...page.document.querySelectorAll(".mini-card button")].map((each) => each.dataset.action.split(".")[1]),
+    ["media_previous_track", "media_play_pause", "media_next_track"]);
+  page.window.location.hash = "#media";
+  await page.tick(60);
+  assert.deepEqual(keys().map(does), [["media_player.media_previous_track", undefined, "Previous"], ["media_player.media_next_track", undefined, "Next"]]);
+  assert.deepEqual(page.errors(), []);
 });
 
 test("the line under the title names the speaker where nothing else fills it", async (t) => {

@@ -1,23 +1,15 @@
 const PICTURE_WAIT = 150;
-const FOCUS_WAIT = 120;
+const RETURN_TIME = 500;
 const opening = loadMeta.dataset.opening !== undefined;
 
 let resolveStates;
 const firstStates = new Promise((resolve) => (resolveStates = resolve));
-let unfocusing = 0;
+let returnedAt = -Infinity;
 
 const messageHandlers = {
-  // A page that is no longer sure of its states, as the user comes back to it, goes out of focus unless the app hears from
-  // the home at once, and is back in focus with everything as it is now.
   states(message) {
     applyStates(message);
-    clearTimeout(unfocusing);
-    if (message.waiting) {
-      unfocusing = setTimeout(() => html.classList.add("malu-waiting"), FOCUS_WAIT);
-    } else if (html.classList.contains("malu-waiting")) {
-      finishTransitions();
-      html.classList.remove("malu-waiting");
-    }
+    if (performance.now() - returnedAt < RETURN_TIME) skipTransitions();
     resolveStates();
   },
   cards: ({ cards }) => applyCardOrder(cards),
@@ -89,9 +81,14 @@ function start() {
 // jumps in sight looks broken.
 function finishTransitions() {
   for (const animation of document.getAnimations()) {
-    const target = animation.effect?.target;
-    if (animation instanceof CSSTransition && target !== html && (opening || target !== root)) animation.finish();
+    if (animation instanceof CSSTransition && (opening || animation.effect?.target !== root)) animation.finish();
   }
+}
+
+// Scripts draw what changed by the next frame.
+function skipTransitions() {
+  finishTransitions();
+  requestAnimationFrame(finishTransitions);
 }
 
 const isInSight = ({ width, height, top, right, bottom, left }) =>
@@ -106,14 +103,21 @@ async function reveal() {
     picture.addEventListener("error", resolve);
   }))));
   html.classList.add("malu-ready");
-  finishTransitions();
-  requestAnimationFrame(finishTransitions);
+  skipTransitions();
   ownSettings = hasOwnSettings();
   send({ t: "ready", away: isAway(), settings: ownSettings });
   reportLook();
   watchLook();
   insertWhenIdle();
 }
+
+// What changed while the user was away is as it is once they are back, while the app still opens. Scripts that listen on the
+// document draw first.
+addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  returnedAt = performance.now();
+  skipTransitions();
+});
 
 // The modules go in before the page's deferred scripts run, and the page appears once they ran.
 document.addEventListener("readystatechange", start, { once: true });

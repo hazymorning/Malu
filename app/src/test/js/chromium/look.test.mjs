@@ -232,18 +232,33 @@ test("a pad leaves its upper corners to the key before it and the one after it, 
   }
 });
 
-test("a key that is only a glyph has the active color while it is on, pressed, open or counts something and the main key always, but none of a pad", async () => {
+test("a key that is only a glyph has the active color while it is on, pressed or open and the main key always, but none of a pad or of the menu bar", async () => {
   const key = (id, look, more = "") => `<button class="${look}" id="${id}" ${more}></button>`;
   const board = await dashboard([
     key("back", "round key") + key("play", "round main") + key("group", "round key on") + key("shuffle", "round", `aria-pressed="true"`)
       + key("order", "round", `aria-pressed="false"`) + key("open", "round key", `aria-expanded="true"`) + key("mute", "tile key") + key("dock", "tile key main")
       + key("tv", "tile key", "data-active") + key("box", "tile key", `data-active data-match="{}"`) + key("lamp", "tile", "data-active"),
     `<div class="grid"><div class="pad">${key("up", "tile key on")}${key("left", "tile key", "data-active")}${key("ok", "tile key main")}</div></div>`,
-    `<nav class="menu-bar"><a id="counts"><span class="badge">2</span></a><a id="empty"><span class="badge"></span></a></nav>`,
-    `<div class="top"><a class="round key" id="warns"><span class="badge">1</span></a><a class="round key" id="calm"><span class="badge"></span></a></div>`,
-  ], { styles: `${[parts, malu("style-views.css"), malu("style-music.css")].join("\n")} :root { --media: #0000C0; } * { transition: none !important; }` });
-  const active = await board.page.evaluate(() => Array.from(document.querySelectorAll(".board [id]")).filter((each) => getComputedStyle(each).background.includes("rgb(0, 0, 192)")).map(({ id }) => id));
-  assert.deepEqual(active, ["play", "group", "shuffle", "open", "dock", "tv", "counts", "warns"]);
+    `<nav class="menu-bar"><a id="counts"><span class="badge">2</span></a><a id="empty"><span class="badge"></span></a><a id="here" class="on"></a></nav>`,
+    `<div class="top"><a class="round key" id="warns"><span class="badge">1</span></a></div>`,
+  ], { styles: `${[parts, malu("style-views.css"), malu("style-music.css")].join("\n")} :root { --media: #0000C0; --on: #00C000; } * { transition: none !important; }` });
+  const faced = (color) => board.page.evaluate((face) => Array.from(document.querySelectorAll(".board [id]")).filter((each) => getComputedStyle(each).background.includes(face)).map(({ id }) => id), color);
+  assert.deepEqual(await faced("rgb(0, 0, 192)"), ["play", "group", "shuffle", "open", "dock", "tv"]);
+  assert.deepEqual(await faced("rgb(0, 192, 0)"), ["lamp", "counts", "here"], "those of the menu bar are lit as a card is");
+});
+
+test("the day and its next event share one line, in which only a long title gives way", async () => {
+  const day = (id, title) => `<header class="greeting"><p id="${id}" data-today="calendar.home">Wednesday, December 30 · <span>${title}</span> at 2:45 PM</p></header>`;
+  const board = await dashboard([day("long", "Haircut, with a wash, a dye and a blow-dry"), day("short", "Haircut")], { styles: `${parts} ${malu("style-views.css")}` });
+  const look = (id) => board.page.evaluate((name) => {
+    const line = document.getElementById(name);
+    const title = line.querySelector("span");
+    const time = document.createRange();
+    time.selectNode(line.lastChild);
+    return { rows: line.clientHeight / 20, timed: time.getBoundingClientRect().right <= line.getBoundingClientRect().right, cut: title.scrollWidth > title.clientWidth };
+  }, id);
+  assert.deepEqual(await look("long"), { rows: 1, timed: true, cut: true });
+  assert.deepEqual(await look("short"), { rows: 1, timed: true, cut: false });
 });
 
 test("a sheet has as much room above its first line as beside it and no grip, and a cover's glyph gives way to its picture", async () => {

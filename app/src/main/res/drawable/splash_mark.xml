@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android draws the icon of the splash on a square of 288dp: the mark takes up 120dp of its width. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/brand_mark_on_light"
+    android:insetLeft="29.17%"
+    android:insetTop="36.35%"
+    android:insetRight="29.17%"
+    android:insetBottom="36.35%" />

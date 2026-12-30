@@ -139,18 +139,14 @@ test("a card that the app moves glides to its place with its frame, and what the
   assert.deepEqual(await order(board), ["module-m1", "module-m2"]);
 });
 
-test("the chosen card stays in sight where the app moves it, and a row that leaves scrolled counts no more", async () => {
-  const row = `<div id="row" style="display: flex; width: 200px; overflow-x: auto">${'<span style="flex: none; width: 150px">Room</span>'.repeat(4)}</div>`;
-  const board = await dashboard([card("A"), card("B", 900), card("C", 900), row], { styles });
-  await board.page.evaluate(() => (document.getElementById("row").scrollLeft = 120));
-  await board.page.waitForFunction(() => window.maluNative.sent.some((message) => message.t === "scrolled"));
+test("the chosen card stays in sight where the app moves it", async () => {
+  const board = await dashboard([card("A"), card("B", 900), card("C", 900)], { styles });
   await board.native({ t: "editing", on: true, selected: "m0" });
   await board.native({ t: "cards", cards: [["m1", "B"], ["m2", "C"], ["m0", "A"]] });
   await board.page.waitForFunction(() => {
     const box = document.getElementById("module-m0").getBoundingClientRect();
     return !document.getAnimations().length && box.top > 0 && box.bottom < innerHeight / 2;
   });
-  assert.deepEqual((await board.told("scrolled")).map((message) => message.on), [true, false]);
 });
 
 test("a card held while the cards change goes back to its place among them", async () => {

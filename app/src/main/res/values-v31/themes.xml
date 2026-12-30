@@ -2,6 +2,6 @@
 <resources>
     <style name="Theme.Malu" parent="Base.Theme.Malu">
         <item name="android:windowSplashScreenBackground">@color/page</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>
     </style>
 </resources>

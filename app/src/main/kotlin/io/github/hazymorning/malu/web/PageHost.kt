@@ -18,7 +18,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.data.DashboardLook
-import io.github.hazymorning.malu.ha.Contact
+import io.github.hazymorning.malu.ha.ConnectionStatus
 import io.github.hazymorning.malu.ha.EntitySnapshot
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.ha.asInt
@@ -34,11 +34,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChangedBy
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
@@ -66,7 +66,6 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
         fun onModule(id: String, leads: List<String>) {}
         fun onPopups(open: Boolean) {}
         fun onView(away: Boolean) {}
-        fun onScrolled(scrolled: Boolean) {}
         fun onDrag(phase: String, bin: Boolean) {}
         fun onOrder(ids: List<String>) {}
         fun onRemove(id: String) {}
@@ -133,17 +132,15 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
         return opened
     }
 
-    /** Shows [next] and tells whether that loads the page anew. */
-    fun show(next: Page): Boolean {
+    fun show(next: Page) {
         val current = server.page
         server.page = next
         if (view != null && current != null && next.isWithin(current) && next.favorites == favorites) {
             if (next.cards != current.cards) send(cardsMessage(next))
-            return false
+            return
         }
         retry()
         load()
-        return true
     }
 
     fun retry() {
@@ -210,21 +207,21 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
         connectedPage.value?.proxy?.postMessage(message)
     }
 
-    /**
-     * The page appears with the first answer, which waits until the app knows how the home is, or that it cannot tell. A
-     * page that shows already, as the app comes back to it, waits out of focus.
-     */
+    /** The page appears with the first answer, so that one goes out even if the page lacks nothing. */
     private suspend fun sendStates(page: ConnectedPage) {
+        withTimeoutOrNull(HOME_WAIT) { hearFromHome() }
         var sent: EntitySnapshot? = null
-        combine(graph.entities.snapshot, graph.connection.contact) { snapshot, contact ->
-            snapshot to (contact == Contact.SOUGHT && !snapshot.live)
-        }.filter { (_, waits) -> sent != null || !waits }.distinctUntilChangedBy { (snapshot, waits) ->
-            Triple(snapshot.entities, snapshot.missing, waits)
-        }.collect { (snapshot, waits) ->
-            page.proxy.postMessage(withContext(Dispatchers.Default) { statesMessage(snapshot, sent ?: page.builtWith, waits) })
+        graph.entities.snapshot.collect { snapshot ->
+            val update = withContext(Dispatchers.Default) { statesMessage(snapshot, sent ?: page.builtWith) }
+            if (update != null || sent == null) page.proxy.postMessage(update ?: message("states"))
             sent = snapshot
         }
     }
+
+    /** As the app starts, it is on its way to the home; nothing to wait for is left once it is there or fails. */
+    private suspend fun hearFromHome() = combine(graph.entities.snapshot, graph.connection.status) { snapshot, status ->
+        snapshot.live || status != ConnectionStatus.Connecting && status !is ConnectionStatus.Connected
+    }.first { it }
 
     private fun connect(view: PageView) {
         view.webChromeClient = PageChromeClient(context) { length ->
@@ -283,7 +280,6 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
             "popups" -> listener.onPopups(message.flag("open"))
             "look" -> listener.onLook(readLook(message), message.flag("dark"))
             "view" -> listener.onView(message.flag("away"))
-            "scrolled" -> listener.onScrolled(message.flag("on"))
             "drag" -> {
                 val phase = message.text("phase").orEmpty()
                 dragOverBin(phase, message.flag("bin"), editing, input.recent())?.let { bin -> listener.onDrag(phase, bin) }
@@ -334,6 +330,8 @@ class PageHost(private val context: Context, private val graph: AppGraph, privat
     companion object {
         private const val BRIDGE = "maluNative"
         private const val REPEATED_STOP_TIME = 30_000L
+        /** How long a page may wait for the states of the home before it opens with those the app remembers. */
+        private const val HOME_WAIT = 1_000L
         private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto", "tel", "sms", "geo")
         private const val MAX_MESSAGE = 1 shl 20
         private const val MAX_MESSAGES_PER_SECOND = 4 shl 20

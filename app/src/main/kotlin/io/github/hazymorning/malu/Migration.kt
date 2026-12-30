@@ -13,7 +13,7 @@ import java.io.File
 
 /** Brings what an older install left up to the current version, once; the version done is kept with the app's files. */
 object Migration {
-    private const val VERSION = 1
+    private const val VERSION = 2
     private const val FILE = "version.json"
     private const val LEGACY_REMOVED = ".legacy-removed"
     private val FORMER_MARKS = listOf(LEGACY_REMOVED, ".homes-forgotten", ".login-pending", ".storage-pending")
@@ -21,10 +21,15 @@ object Migration {
     fun run(context: Context) {
         val local = File(context.noBackupFilesDir, LegacyData.OWN)
         val version = JsonFile(File(local, FILE), Int.serializer())
-        if ((version.read() ?: 0) >= VERSION) return
-        FormerName.moveIn(context.filesDir, context.noBackupFilesDir, context.cacheDir)
-        if (!File(local, LEGACY_REMOVED).exists()) LegacyData.clear(context)
-        checkNamedAddresses(local)
+        val done = version.read() ?: 0
+        if (done >= VERSION) return
+        if (done < 1) {
+            FormerName.moveIn(context.filesDir, context.noBackupFilesDir, context.cacheDir)
+            if (!File(local, LEGACY_REMOVED).exists()) LegacyData.clear(context)
+            checkNamedAddresses(local)
+        }
+        // The app kept pictures of the dashboard there, to start with.
+        File(local, "start").deleteRecursively()
         if (version.tryWrite(VERSION)) FORMER_MARKS.forEach { File(local, it).delete() }
     }
 

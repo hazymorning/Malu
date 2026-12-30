@@ -141,10 +141,6 @@ fun DashboardScreen(
     BackHandler(enabled = page.popups && !editing && !covered) { host.closePopups() }
 
     val (connectionProblem, problemLasts) = rememberConnectionProblem(graph)
-    val atStart = page.drawn && !hidden && !empty && !covered && !editing && !page.popups && !page.away && !page.scrolled &&
-        !problemLasts && !insets.keyboard && toaster.state.currentSnackbarData == null && !opening()
-    KeepStartPicture(graph.startPicture, host, page.key, atStart)
-
     val unreadable by graph.library.loadFailed.collectAsStateWithLifecycle()
     val editable = editing && !covered
     Box(Modifier.fillMaxSize()) {
@@ -268,10 +264,7 @@ private fun rememberDashboardHost(
 
             override fun covered(): Boolean = currentlyCovered
 
-            override fun onDrawn() {
-                page.onDrawn()
-                shown()
-            }
+            override fun onDrawn() = shown()
 
             override fun onProblem(problem: PageProblem) = toaster.problem(describe(problem))
 
@@ -321,9 +314,8 @@ private fun ShowLibrary(
         val snapshot = graph.entities.snapshot.value
         val room = currentInsets
         val next = withContext(Dispatchers.Default) { PageBuilder.dashboard(library, snapshot, room, language, PageFonts(fonts, font)) }
-        if (host.show(next)) page.drawn = false
+        host.show(next)
         page.cards = library.cards().isNotEmpty()
-        page.key = withContext(Dispatchers.Default) { next.key }.also(graph.startPicture::keepOnly)
     }
     LaunchedEffect(insets) { host.setInsets(insets) }
 }

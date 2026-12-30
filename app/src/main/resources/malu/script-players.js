@@ -2,13 +2,14 @@
 (window.maluStyle ??= []).push((style) => {
   const {
     all, valid, exists, domainOf, friendly, setText, made, esc, svg, setPicture, cover, capital, number, word, FORMATS, draw,
-    redraw, supports, live, grid, chips, tile: tileMarkup, chip, block, BUILDERS, T, texts, share,
+    redraw, refuse, supports, attributes, live, grid, chips, tile: tileMarkup, chip, block, BUILDERS, T, texts, share,
   } = style;
 
   texts({
     de: {
       volume: "Lautstärke", volumeOf: (name) => `Lautstärke ${name}`, quieter: "Leiser", louder: "Lauter", source: "Quelle",
       previous: "Vorheriger Titel", playPause: "Wiedergabe oder Pause", next: "Nächster Titel",
+      back: "10 Sekunden zurück", ahead: "30 Sekunden vor",
       apps: {
         home: "Startbildschirm", screensaver: "Bildschirmschoner", settings: "Einstellungen", setup: "Einrichtung",
         installer: "App-Installation", permissions: "Berechtigungen", keyboard: "Tastatur", speech: "Sprachausgabe",
@@ -17,7 +18,7 @@
     },
     en: {
       volume: "Volume", volumeOf: (name) => `Volume of ${name}`, quieter: "Quieter", louder: "Louder", source: "Source",
-      previous: "Previous", playPause: "Play or pause", next: "Next",
+      previous: "Previous", playPause: "Play or pause", next: "Next", back: "Back 10 seconds", ahead: "Forward 30 seconds",
       apps: {
         home: "Home screen", screensaver: "Screensaver", settings: "Settings", setup: "Setup", installer: "App installer",
         permissions: "Permissions", keyboard: "Keyboard", speech: "Text-to-speech", remote: "Remote", notifications: "Notifications",
@@ -125,15 +126,25 @@
     + ` aria-label="${esc(direction < 0 ? T.quieter : T.louder)}">${svg(direction < 0 ? "minus" : "plus")}</button>`;
   const levelRow = (options) => `<div class="level-row">${stepKey(-1)}${tileMarkup({ ...options, wide: true })}${stepKey(1)}</div>`;
 
+  // A book or an episode is one long title, which another title would end: there the keys jump some seconds, as those of Music
+  // Assistant do.
+  const SPOKEN = /(^|:\/\/)(audiobook|podcast)/;
+  const isSpoken = (id) => supports(id, "seek") && ["media_content_type", "media_content_id"].some((name) => SPOKEN.test(ha.attr(id, name)));
   const PLAYER_KEYS = {
-    previous: [["previous"], "media_previous_track", T.previous, svg("prev")],
-    playPause: [["pause", "play"], "media_play_pause", T.playPause, svg("play", "when-paused") + svg("pause", "when-playing")],
-    next: [["next"], "media_next_track", T.next, svg("next")],
+    previous: { needs: ["previous"], action: "media_player.media_previous_track", label: T.previous, icon: "prev" },
+    playPause: { needs: ["pause", "play"], action: "media_player.media_play_pause", label: T.playPause },
+    next: { needs: ["next"], action: "media_player.media_next_track", label: T.next, icon: "next" },
   };
+  const JUMP_KEYS = {
+    previous: { needs: ["seek"], jump: -10, label: T.back, icon: "back-10" },
+    next: { needs: ["seek"], jump: 30, label: T.ahead, icon: "forward-30" },
+  };
+  const keyOf = (id, kind) => (isSpoken(id) && JUMP_KEYS[kind]) || PLAYER_KEYS[kind];
   function playerKey(id, kind, look) {
-    const [features, action, label, icons] = PLAYER_KEYS[kind];
-    if (!features.some((feature) => supports(id, feature))) return "";
-    return `<button class="${look}" data-entity="${esc(id)}" data-action="media_player.${action}" aria-label="${esc(label)}">${icons}</button>`;
+    const { needs, action, jump, label, icon } = keyOf(id, kind);
+    if (!needs.some((feature) => supports(id, feature))) return "";
+    return `<button class="${look}"${attributes({ "data-entity": id, "data-action": action, "data-jump": jump, "aria-label": label })}>`
+      + `${icon ? svg(icon) : svg("play", "when-paused") + svg("pause", "when-playing")}</button>`;
   }
 
   function mediaLines(entity) {
@@ -196,13 +207,17 @@
     const rest = String(total % 60).padStart(2, "0");
     return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
   };
+  // Where a jump led shows at once, and the next one counts from there, until the player has had the time to tell its place.
+  const JUMP_WAIT = 4000;
+  let jumped = null;
   function timeline(id) {
     if (!valid(id)) return null;
     const state = ha.state(id);
     const duration = number(ha.attr(id, "media_duration"));
-    let position = number(ha.attr(id, "media_position"));
+    const jump = jumped?.id === id && jumped.title === ha.attr(id, "media_title") && Date.now() - jumped.at < JUMP_WAIT ? jumped : null;
+    let position = jump ? jump.position : number(ha.attr(id, "media_position"));
     if (!(duration > 0) || position === null || !PLAYING.has(state)) return null;
-    const since = Date.parse(ha.attr(id, "media_position_updated_at"));
+    const since = jump ? jump.at : Date.parse(ha.attr(id, "media_position_updated_at"));
     if (state === "playing" && since) position += (Date.now() - since) / 1000;
     position = Math.min(duration, Math.max(0, position));
     return { duration, position, running: state === "playing" };
@@ -223,6 +238,22 @@
     if (line.running) ticks.set(bar, setTimeout(progressAgain, 1000 - (line.position % 1) * 1000, bar));
   }
   const progressAgain = draw("[data-playback]", progress);
+  document.addEventListener("click", (event) => {
+    const key = event.target.closest?.("[data-jump]");
+    if (!key || event.defaultPrevented) return;
+    const id = key.dataset.entity;
+    const line = timeline(id);
+    if (!line) return refuse(key);
+    const position = Math.round(Math.min(line.duration, Math.max(0, line.position + Number(key.dataset.jump))));
+    jumped = { id, title: ha.attr(id, "media_title"), position, at: Date.now() };
+    progressAgain();
+    ha.haptic();
+    ha.call("media_player.media_seek", { seek_position: position }, { entity_id: id }).catch(() => {
+      jumped = null;
+      progressAgain();
+      refuse(key);
+    });
+  });
 
   // A playing speaker's tile shows its cover: small in the place of its icon, and faintly over the whole tile. Sliders,
   // source keys and the more-info view's own tiles stay as they are.
@@ -243,5 +274,5 @@
   }
   draw(".tile[data-entity^='media_player.']:not([data-drag], [data-match], .info *)", tileCover);
 
-  share({ appName, deviceOf, controlOf, SOUNDING, levelRow, playerKey });
+  share({ appName, deviceOf, controlOf, SOUNDING, levelRow, isSpoken, keyOf, playerKey });
 });

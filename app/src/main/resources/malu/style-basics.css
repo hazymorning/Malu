@@ -36,7 +36,7 @@
   --ink-muted-float: var(--ink-muted);
   /* In dark mode a step above --on */
   --raised: #FFFFFF;
-  /* What is active: a key that is only a glyph while it is on, the main key of a view, and a count */
+  /* What is active: a key that is only a glyph while it is on, and the main key of a view. A badge has it too. */
   --media: #47433D;
   /* Text and glyphs on a --media or tint fill */
   --on-media: #FFFFFF;

@@ -25,7 +25,7 @@ class MaluStyleTest {
         "get_events", "trigger", "set_preset_mode", "set_hvac_mode", "media_previous_track", "media_play_pause", "media_next_track",
         "select_source", "open_cover", "stop_cover", "close_cover", "lock", "unlock", "open", "start", "pause", "return_to_base",
         "decrement", "increment", "reset", "cancel", "get_items", "update_item", "add_item", "shuffle_set", "repeat_set", "volume_mute",
-        "join", "unjoin", "media_stop", "set_fan_speed",
+        "join", "unjoin", "media_stop", "media_seek", "set_fan_speed",
     )
 
     private fun before(name: String) = checkNotNull(javaClass.classLoader?.getResourceAsStream("malu-before-parts/$name")).use { it.readBytes().decodeToString() }

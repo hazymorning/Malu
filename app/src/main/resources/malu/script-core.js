@@ -716,7 +716,7 @@
     cover: { open: 1, close: 2, position: 4, stop: 8 },
     lock: { open: 1 },
     media_player: {
-      pause: 1, volume: 4, mute: 8, previous: 16, next: 32, turnOn: 128, turnOff: 256, source: 2048, play: 16384,
+      pause: 1, seek: 2, volume: 4, mute: 8, previous: 16, next: 32, turnOn: 128, turnOff: 256, source: 2048, play: 16384,
       shuffle: 32768, repeat: 262144, group: 524288,
     },
     todo: { create: 1, delete: 2, update: 4 },

@@ -35,9 +35,6 @@ class Page internal constructor(
     /** A draft's preview in the editor, which runs only the actions that read. */
     val preview: Boolean,
 ) {
-    /** Names what the page shows, the same across starts while its blocks, language and fonts stay. */
-    val key: String by lazy { address(HaJson.encodeToString(PageSource.serializer(), source)) }
-
     internal val cards: List<Pair<String, String>> get() = source.modules.map { it.id to it.name }
 
     /** Whether all this page shows is on [shown], which so becomes it by moving, renaming or taking away cards alone. */
@@ -61,7 +58,6 @@ class Page internal constructor(
         }
 }
 
-@Serializable
 internal data class PageSource(
     val styles: List<PageBlock>,
     val modules: List<PageBlock>,
@@ -69,7 +65,6 @@ internal data class PageSource(
     val language: String,
     val fonts: String,
 ) {
-    @Serializable
     data class PageBlock(val id: String, val name: String, val content: String)
 }
 

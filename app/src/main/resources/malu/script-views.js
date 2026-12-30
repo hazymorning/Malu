@@ -1,7 +1,7 @@
 // Malu script: views. The scenes, the rooms and the people of the overview, its greeting, favorites and searches, and the pictures of cameras.
 (window.maluStyle ??= []).push((style) => {
   const {
-    html, all, valid, exists, domainOf, friendly, listOf, setText, made, esc, svg, readJSON, answers, onServer, setPicture,
+    html, all, valid, exists, domainOf, friendly, listOf, setText, fill, made, esc, svg, readJSON, answers, onServer, setPicture,
     formatter, clock, mean, WEATHER, number, temp, percent, word, moment, isDay, draw, isLit, TINTS, clamp, whiteTone, mix, rgb,
     T, texts, share,
   } = style;
@@ -101,14 +101,16 @@
     };
   }
 
+  // The title stands in a span of its own, which the style cuts short, so that the day and the time always show.
   const today = formatter(Intl.DateTimeFormat, { weekday: "long", day: "numeric", month: "long" });
   draw("[data-today]", (line) => {
     const calendar = valid(line.dataset.today) ? ha.entity(line.dataset.today) : null;
     const { message, all_day: allDay, start_time: start, end_time: end } = calendar?.attributes ?? {};
+    const title = message && `<span>${esc(message)}</span>`;
     let event = null;
-    if (message && calendar.state === "on") event = allDay || isNaN(moment(end)) ? message : T.eventUntil(message, clock.format(moment(end)));
-    else if (message && isDay(moment(start)) && moment(start) > Date.now()) event = T.eventAt(message, clock.format(moment(start)));
-    setText(line, [today.format(new Date()), event].filter(Boolean).join(" · "));
+    if (title && calendar.state === "on") event = allDay || isNaN(moment(end)) ? title : T.eventUntil(title, clock.format(moment(end)));
+    else if (title && isDay(moment(start)) && moment(start) > Date.now()) event = T.eventAt(title, clock.format(moment(start)));
+    fill(line, [today.format(new Date()), event].filter(Boolean).join(" · "));
   });
   const greetAgain = draw("h1.climate", (heading) => {
     const warmth = indoor(heading);

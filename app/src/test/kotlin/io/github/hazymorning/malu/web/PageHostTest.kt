@@ -10,8 +10,9 @@ import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Library
+import io.github.hazymorning.malu.data.Server
 import io.github.hazymorning.malu.end
-import io.github.hazymorning.malu.ha.Contact
+import io.github.hazymorning.malu.ha.ConnectionStatus
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.waitUntil
 import kotlinx.serialization.json.jsonObject
@@ -30,12 +31,15 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.net.ServerSocket
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class PageHostTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val graph = AppGraph(activity.application)
+    private val home = ServerSocket(0)
     private val orders = mutableListOf<List<String>>()
     private val host = PageHost(activity, graph, object : PageHost.Listener {
         override fun onOrder(ids: List<String>) {
@@ -65,6 +69,13 @@ class PageHostTest {
     fun end() {
         host.destroy()
         graph.end()
+        home.close()
+    }
+
+    /** The app is on its way to its home, which stays silent. */
+    private fun callHome() {
+        graph.servers.update { Server("https://localhost:${home.localPort}/") }
+        graph.connection.start()
     }
 
     private fun showFrame() = host.fill(FrameLayout(activity).also(activity::setContentView))
@@ -109,7 +120,7 @@ class PageHostTest {
         graph.entities.offline()
         host.show(page(lights))
         view.load()
-        graph.connection.start()
+        callHome()
         view.say("hello")
         idle()
         assertEquals("the app only remembers how the home was", emptyList<Any>(), view.heard)
@@ -118,27 +129,25 @@ class PageHostTest {
     }
 
     @Test
-    fun aHomeThatStaysSilentLeavesThePageWithWhatTheAppRemembers() {
-        graph.connection.start()
+    fun aPageOfAHomeThatStaysSilentAppearsWithWhatTheAppRemembers() {
         host.show(page(lights))
         view.load()
+        callHome()
         view.say("hello")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900))
+        assertEquals(emptyList<Any>(), view.heard)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
         assertEquals(listOf("""{"t":"states"}"""), heard(1))
-        assertEquals(Contact.LOST, graph.connection.contact.value)
     }
 
     @Test
-    fun aPageThatTheUserComesBackToWaitsForTheStatesOutOfFocus() {
-        desk("off")
+    fun aPageThatOpensWithoutAWayToTheHomeAppearsAtOnce() {
         host.show(page(lights))
         view.load()
+        assertEquals(ConnectionStatus.Idle, graph.connection.status.value)
         view.say("hello")
-        heard(1)
-        graph.connection.stop()
-        graph.connection.start()
-        assertEquals("""{"t":"states","waiting":true}""", heard(2).last())
-        desk("on")
-        assertEquals(states("on"), heard(3).last())
+        idle()
+        assertEquals(listOf("""{"t":"states"}"""), heard(1))
     }
 
     @Test
@@ -280,7 +289,7 @@ class PageHostTest {
     fun aPageIsHeardHoweverMuchTheOneBeforeItSaid() {
         host.show(page(lights))
         view.load()
-        repeat(300) { view.say("scrolled", "\"on\":true") }
+        repeat(300) { view.say("popups", "\"open\":true") }
         view.say("hello")
         host.show(page(lights.copy(content = "<p>Lamps</p>")))
         idle()

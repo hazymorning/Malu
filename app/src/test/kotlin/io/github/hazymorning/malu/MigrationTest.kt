@@ -1,14 +1,24 @@
 package io.github.hazymorning.malu
 
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import io.github.hazymorning.malu.data.LegacyData
 import io.github.hazymorning.malu.data.Server
 import io.github.hazymorning.malu.data.ServerStore
 import io.github.hazymorning.malu.ha.HaJson
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class MigrationTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -32,5 +42,18 @@ class MigrationTest {
     fun addressesTheUserSetStayAsTheyAre() {
         val set = Server(url = "http://ha.example.org:8123/", internalUrl = "http://ha.example.org:8123/", addressesSet = true)
         assertEquals(set, checked(set))
+    }
+
+    @Test
+    fun thePicturesOfTheDashboardGoAndAllElseStays() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val local = File(app.noBackupFilesDir, LegacyData.OWN)
+        val pictures = File(local, "start").apply { mkdirs() }.also { File(it, "day.png").writeText("picture") }
+        File(local, "version.json").writeText("1")
+        val other = File(app.filesDir, "other").apply { writeText("other") }
+        Migration.run(app)
+        assertFalse(pictures.exists())
+        assertTrue(other.exists())
+        assertEquals("2", File(local, "version.json").readText())
     }
 }

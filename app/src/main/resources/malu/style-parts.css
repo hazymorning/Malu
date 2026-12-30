@@ -186,9 +186,8 @@ html::view-transition-new(root) {
   background: var(--face);
 }
 
-/* Only a glyph: while it is on, pressed or open, or counts something, it has the active color, as the main key always has. */
-.round:is(.main, .on, [aria-pressed="true"], [aria-expanded="true"]), .menu-bar :is(a, button).on,
-:is(.round, .menu-bar a, .menu-bar button):has(> .badge:not(:empty)) {
+/* Only a glyph: while it is on, pressed or open it has the active color, as the main key always has. */
+.round:is(.main, .on, [aria-pressed="true"], [aria-expanded="true"]) {
   --face: var(--media);
   background: var(--face);
   color: var(--on-media);
@@ -508,7 +507,7 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   width: min(56px, 15.4%);
   min-height: 0;
   aspect-ratio: 1;
-  border-radius: var(--radius-inner);
+  border-radius: 50%;
 }
 
 .pad-corners > .pad + .tile {
@@ -959,6 +958,13 @@ html.malu-editing .menu-bar {
   height: 48px;
   border-radius: var(--radius-inner);
   color: var(--ink-muted);
+}
+
+/* A key of the menu bar leads to a view. While something is on there it is lit as a card is, and its badge says how much. */
+.menu-bar :is(a, button):is(.on, :has(> .badge:not(:empty))) {
+  --face: var(--on);
+  background: var(--face);
+  color: var(--glow);
 }
 
 /* What bears a badge has a hole for it, through which the page shows, whatever color it has there: --hole is its radius,

@@ -617,6 +617,13 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
   fill: currentColor;
 }
 
+/* A key that jumps has to show how many seconds. */
+[data-jump] > .icon {
+  width: 30px;
+  height: 30px;
+  stroke-width: 1.4;
+}
+
 .mini .bar {
   position: absolute;
   inset: auto 0 0;

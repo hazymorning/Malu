@@ -3,7 +3,7 @@
   const {
     html, all, goBack, refuse, exists, friendly, listOf, setText, fill, made, esc, svg, still, MOVE, pictureSource,
     setPicture, samples, cover, listed, mean, number, percent, word, draw, redraw, supports, attributes, live, GONE,
-    dragAs, closeSheet, pullable, opens, appName, deviceOf, controlOf, SOUNDING, levelRow, playerKey, T, texts, share,
+    dragAs, closeSheet, pullable, opens, appName, deviceOf, controlOf, SOUNDING, levelRow, isSpoken, keyOf, playerKey, T, texts, share,
   } = style;
 
   texts({
@@ -290,14 +290,14 @@
     spread(player, now);
   }
 
-  // Radio from Music Assistant has no shuffle, repeat or previous.
+  // Radio from Music Assistant has no shuffle, repeat or previous, and a book no order either.
   function keys(player, now) {
     const music = sounding(now);
     const can = (feature) => music && supports(now.control, feature);
-    const order = music && !now.radio;
+    const order = music && !now.radio && !isSpoken(now.control);
     const shown = {
       "media_player.shuffle_set": order && can("shuffle") && typeof now.shuffle === "boolean" && { shuffle: !now.shuffle },
-      "media_player.media_previous_track": order && can("previous") && {},
+      "media_player.media_previous_track": !now.radio && can("previous") && {},
       "media_player.media_next_track": can("next") && {},
       "media_player.repeat_set": order && can("repeat") && REPEATS.includes(now.repeat) && { repeat: REPEATS[(REPEATS.indexOf(now.repeat) + 1) % 3] },
     };
@@ -309,6 +309,16 @@
       set(key, "data-entity", now.control);
       set(key, "data-action", key.dataset.do);
       set(key, "data-params", JSON.stringify(params));
+    }
+    for (const kind of ["previous", "next"]) {
+      const key = player.querySelector(`[data-do="media_player.media_${kind}_track"]`);
+      if (!key) continue;
+      const { action, jump, label, icon } = keyOf(now.control, kind);
+      set(key, "data-action", action ?? null);
+      set(key, "data-jump", jump ? String(jump) : null);
+      set(key, "aria-label", label);
+      const use = key.querySelector("use");
+      if (use) set(use, "href", `#${icon}`);
     }
     const shuffle = player.querySelector(".shuffle");
     if (shuffle) set(shuffle, "aria-pressed", String(now.shuffle === true));
@@ -684,7 +694,7 @@
 
   // The first row that matches a tap handles it.
   const TAPS = [
-    [".player [data-do$='_track']", skip],
+    [".player [data-do$='_track']:not([data-jump])", skip],
     [".player .level[aria-controls]", spreadTap],
     ["[data-speaker]", choose],
     ["[data-join]", join],

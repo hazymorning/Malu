@@ -3,11 +3,11 @@ package io.github.hazymorning.malu
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.window.SplashScreenView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private var opening by mutableStateOf(true)
     private var dashboardVisible by mutableStateOf(false)
     private var cover: View? = null
+    private var lightBars = true
     // Settings asked for by the launcher's shortcut while signed in, until the screens open them: a way there that no page
     // can hide.
     private val settingsAsked = MutableStateFlow(false)
@@ -50,9 +51,6 @@ class MainActivity : ComponentActivity() {
         if (graph.signedIn.value && savedBackground != null) window.setBackgroundDrawable(savedBackground.toDrawable())
         val openSettings = savedInstanceState == null && asksForSettings(intent)
         settingsAsked.value = openSettings && graph.signedIn.value
-        // Android brings the app back to where it was, also hours after it ended the process.
-        val atDashboard = savedInstanceState?.getBoolean(DASHBOARD_VISIBLE) ?: !openSettings
-        val picture = if (atDashboard && graph.signedIn.value) graph.startPicture.load(this) else null
         setContent {
             MaluTheme {
                 val palette = MaluTheme.palette
@@ -60,11 +58,10 @@ class MainActivity : ComponentActivity() {
                 var pageBackground by remember { mutableStateOf(savedBackground) }
                 var screenBackground by remember { mutableStateOf<Int?>(null) }
                 val barsBackground = if (dashboardVisible) pageBackground else screenBackground
-                val lightBars = barsBackground?.let { ColorUtils.calculateLuminance(it) > 0.5 } ?: !dark
+                val light = barsBackground?.let { ColorUtils.calculateLuminance(it) > 0.5 } ?: !dark
                 SideEffect {
-                    val controller = WindowCompat.getInsetsController(window, window.decorView)
-                    controller.isAppearanceLightStatusBars = lightBars
-                    controller.isAppearanceLightNavigationBars = lightBars
+                    lightBars = light
+                    applyBars()
                 }
                 MaluUi(
                     graph = graph,
@@ -80,7 +77,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        cover(picture)
+        cover()
+    }
+
+    private fun applyBars() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = lightBars
+        controller.isAppearanceLightNavigationBars = lightBars
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -98,26 +101,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(DASHBOARD_VISIBLE, dashboardVisible)
-    }
-
     override fun onStop() {
         super.onStop()
         graph.save()
     }
 
-    private fun cover(picture: Bitmap?) {
+    /** Hides what is not finished yet: a view in the splash's color, and in its place the splash itself where there is one. */
+    private fun cover() {
         val cover = View(this).apply {
-            // Else the splash's colour; before Android 12 it follows the system's night mode rather than the app's.
-            background = picture?.toDrawable(resources) ?: applicationContext.getColor(R.color.page).toDrawable()
+            // Before Android 12 the splash follows the system's night mode rather than the app's.
+            background = applicationContext.getColor(R.color.page).toDrawable()
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         (window.decorView as ViewGroup).addView(cover, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         this.cover = cover
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { it.remove() }
-        cover.postDelayed(::uncover, FIRST_FRAME_LIMIT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { splash ->
+            val plain = this.cover
+            if (plain != null) this.cover = splash
+            drop(plain ?: splash)
+        }
+        window.decorView.postDelayed(::uncover, FIRST_FRAME_LIMIT)
+    }
+
+    private fun drop(cover: View) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cover is SplashScreenView) {
+            cover.remove()
+            // Android 12 then puts the bars back as the splash found them.
+            applyBars()
+        } else {
+            (window.decorView as ViewGroup).removeView(cover)
+        }
     }
 
     private fun shown() {
@@ -129,14 +142,12 @@ class MainActivity : ComponentActivity() {
         val cover = cover ?: return
         this.cover = null
         opening = false
-        cover.animate().alpha(0f).setDuration(UNCOVER).withEndAction { (cover.parent as? ViewGroup)?.removeView(cover) }.start()
+        cover.animate().alpha(0f).setDuration(UNCOVER).withEndAction { drop(cover) }.start()
         graph.updates.checkAtStart(graph.settings.settings.value.lookForUpdates)
     }
 
     companion object {
         const val EXTRA_OPEN_SETTINGS = "io.github.hazymorning.malu.extra.OPEN_SETTINGS"
-
-        private const val DASHBOARD_VISIBLE = "dashboardVisible"
 
         private const val FIRST_FRAME_LIMIT = 3_000L
         private const val UNCOVER = 150L
