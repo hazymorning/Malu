@@ -139,8 +139,8 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
     /** Does ahead what the first WebView takes to start, as far as that works off the main thread. */
     private fun startWebView() = WebViewCompat.startUpWebView(
         context.applicationContext,
-        // Without a WebView, or while it updates, this fails; the dashboard then finds it missing and says so.
-        WebViewStartUpConfig.Builder { work -> scope.launch(Dispatchers.IO) { attempt(work::run) } }
+        // Where this fails, the dashboard finds the WebView missing and says so.
+        WebViewStartUpConfig.Builder { work -> scope.launch(Dispatchers.IO) { withWebView(work::run) } }
             .setShouldRunUiThreadStartUpTasks(false).build(),
         object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
             override fun onResult(result: WebViewStartUpResult) = Unit
@@ -181,8 +181,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
             trouble.value = Trouble.OUTDATED
             return null
         }
-        // There may be no WebView, or one that updates right now.
-        val opened = attempt {
+        val opened = withWebView {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) PageView(context, input) else null
         }.getOrNull()
         if (opened == null) trouble.value = Trouble.MISSING else connect(opened)
@@ -416,6 +415,15 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         private val hosts = AtomicInteger()
         // Popovers, @starting-style and discrete transitions, which the page is built on, came with Chromium 117.
         private const val MIN_CHROMIUM = 117
+
+        /**
+         * There may be no WebView, or one that updates right now. Android throws an exception then, but androidx.webkit, asked
+         * before it, an error, and one for as long as the app runs.
+         */
+        private inline fun <T> withWebView(work: () -> T): Result<T> = attempt {
+            WebView.getWebViewClassLoader()
+            work()
+        }
 
         private fun outdated(): Boolean {
             val version = WebView.getCurrentWebViewPackage()?.versionName ?: return false

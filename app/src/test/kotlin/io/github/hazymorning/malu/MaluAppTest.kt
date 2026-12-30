@@ -15,8 +15,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
+// The package gives the test classes of its own: in those another test used, androidx.webkit has already found a WebView.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MaluApp::class, shadows = [NoWebView::class])
+@Config(sdk = [35], application = MaluApp::class, shadows = [NoWebView::class], instrumentedPackages = ["androidx.webkit.internal"])
 class MaluAppTest {
     @Test
     fun noLibraryFetchesAFontForEmoji() {

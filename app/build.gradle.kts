@@ -70,6 +70,8 @@ tasks.register<Exec>("jsTest") {
 }
 
 tasks.withType<Test>().configureEach {
+    // Robolectric fetches the Android it runs on by itself. Maven Central turns busy build machines down, Google's copy of it does not.
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     inputs.file(rootProject.file("testing/home-assistant/start.sh"))
         .withPropertyName("homeAssistant")
         .withPathSensitivity(PathSensitivity.NONE)
