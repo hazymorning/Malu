@@ -59,13 +59,15 @@ function readLook() {
       color = color.map((over, index) => over * alpha + page[index] * (1 - alpha));
     }
     if (key === "page") page = color;
-    look[key] = `#${color.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
+    look[key] = hexColor(color);
   }
   const radius = computedValue("--malu-radius", "width");
   if (radius.endsWith("px")) look.radius = Math.round(parseFloat(radius) * 100) / 100;
   probe.remove();
   return Object.keys(look).length ? look : null;
 }
+
+const hexColor = (channels) => `#${channels.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
 
 // Painting a color reads it in whatever color space it is written.
 function colorChannels(color) {

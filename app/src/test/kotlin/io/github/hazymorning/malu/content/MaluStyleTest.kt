@@ -25,7 +25,7 @@ class MaluStyleTest {
         "get_events", "trigger", "set_preset_mode", "set_hvac_mode", "media_previous_track", "media_play_pause", "media_next_track",
         "select_source", "open_cover", "stop_cover", "close_cover", "lock", "unlock", "open", "start", "pause", "return_to_base",
         "decrement", "increment", "reset", "cancel", "get_items", "update_item", "add_item", "shuffle_set", "repeat_set", "volume_mute",
-        "join", "unjoin", "media_stop", "media_seek", "set_fan_speed",
+        "join", "unjoin", "media_stop", "media_seek", "set_fan_speed", "send_command",
     )
 
     private fun before(name: String) = checkNotNull(javaClass.classLoader?.getResourceAsStream("malu-before-parts/$name")).use { it.readBytes().decodeToString() }
@@ -82,7 +82,7 @@ class MaluStyleTest {
     // Numbers that are no distance but the build of one thing: how a picture sits in the room of a smaller one, or a unit
     // beside its number.
     private val geometry = setOf(
-        ".status", ".tile > .thumb", ".badge", ".icon.tick, .todo-item .check .icon", ".dial", ".dial.vacuum",
+        ".status", ".tile > .thumb", ".battery", ".badge", ".icon.tick, .todo-item .check .icon", ".dial", ".dial.vacuum",
         ".dial-value .unit", ".dial.vacuum .dial-value .unit, .dimmer .dial-value .unit", ".dial-keys", ".dimmer-scale",
     )
 
@@ -92,10 +92,11 @@ class MaluStyleTest {
         assertEquals(geometry, rules().filter { (_, declared) -> number.containsMatchIn(declared) }.map { it.first }.toSet())
     }
 
+    // A battery is drawn in the shape of one.
     @Test
     fun everyCornerFollowsTheCardsOrIsRound() {
         val number = Regex("""border(?:-[\w-]+)?-radius:[^;]*(?<![\d.])(?!999px)[\d.]*[1-9][\d.]*px""")
-        assertEquals(emptyList<String>(), rules().filter { (_, declared) -> number.containsMatchIn(declared) }.map { it.first })
+        assertEquals(listOf(".battery", ".battery::before, .battery::after"), rules().filter { (_, declared) -> number.containsMatchIn(declared) }.map { it.first })
     }
 
     @Test
@@ -375,11 +376,12 @@ class MaluStyleTest {
 
     @Test
     fun theStyleAndItsScriptNameNoEntityOfTheirOwn() {
-        // Only actions, the script's own malu.* storage keys and the Android packages it names apps by may look like entity IDs.
+        // Only actions, the script's own malu.* storage keys, the Android packages it names apps by and the sensor with which
+        // Home Assistant itself tells since when it runs may look like entity IDs.
         val text = Part.entries.joinToString("\n") { it.content }
         val named = Regex(""""([a-z_]+)\.([a-z0-9_]+)"""").findAll(text).map { it.groupValues }.toList()
         assertTrue(named.isNotEmpty())
-        val strays = named.filter { (_, domain, name) -> domain !in setOf("malu", "com", "de", "tv", "org") && name !in actions }.map { it[0] }
+        val strays = named.filter { (id, domain, name) -> domain !in setOf("malu", "com", "de", "tv", "org") && name !in actions && id != "\"sensor.uptime\"" }.map { it[0] }
         assertTrue("entities named by the style itself: $strays", strays.isEmpty())
         for (part in Part.entries) {
             when (part.kind) {

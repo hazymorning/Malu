@@ -94,6 +94,12 @@ html.malu-editing .malu-unpinned {
   inset: auto !important;
 }
 
+#malu-pick {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+}
+
 #malu-edit {
   all: initial;
   position: absolute;

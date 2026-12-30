@@ -47,13 +47,14 @@ export async function dashboard(
       },
       onmessage: null,
     };
-  }, [JSON.stringify({ t: "states", ...answer }), answersAfter]);
+  }, [JSON.stringify({ t: "states", live: true, ...answer }), answersAfter]);
   await page.addInitScript(script);
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== ORIGIN) return route.abort();
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
-    const [type, body, delay = 0] = assets[url.pathname] ?? scripts[url.pathname] ?? files[url.pathname] ?? [];
+    const file = assets[url.pathname] ?? scripts[url.pathname] ?? files[url.pathname];
+    const [type, body, delay = 0] = (typeof file === "function" ? file(url) : file) ?? [];
     if (body === undefined) return route.fulfill({ status: 404, body: "" });
     return wait(delay).then(() => route.fulfill({ contentType: type, body }));
   });

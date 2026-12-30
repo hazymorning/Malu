@@ -1,9 +1,9 @@
 // Malu script: music. It acts only through Home Assistant's media player actions; what a player cannot do does not show.
 (window.maluStyle ??= []).push((style) => {
   const {
-    html, all, goBack, refuse, exists, friendly, listOf, setText, fill, made, esc, svg, still, MOVE, pictureSource,
-    setPicture, samples, cover, listed, mean, number, percent, word, draw, redraw, supports, attributes, live, GONE,
-    dragAs, closeSheet, pullable, opens, appName, deviceOf, controlOf, SOUNDING, levelRow, isSpoken, keyOf, playerKey, T, texts, share,
+    html, all, goBack, refuse, exists, friendly, listOf, set, setText, fill, made, esc, svg, still, MOVE, fadeIn,
+    samples, cover, listed, mean, number, percent, word, draw, redraw, supports, attributes, live, GONE,
+    dragAs, closeSheet, pullable, opens, appName, deviceOf, controlOf, SOUNDING, levelRow, isSpoken, keyOf, playerKey, setPlaying, T, texts, share,
   } = style;
 
   texts({
@@ -19,7 +19,7 @@
       grouped: (n, of) => (n < of ? `${n} von ${of} gruppiert` : "Alle gruppiert"), everyone: "Alle Lautsprecher",
       allBut: (name) => `Alle außer ${name}`, andMore: (name, n) => `${name} und ${n} weitere`, only: (name) => `Nur ${name}`,
       togetherWith: (name) => `Zusammen mit ${name}`, join: "Dazuholen", joining: "Kommt dazu …", leaving: "Geht …",
-      along: "Spielt mit", otherGroup: "Andere Gruppe",
+      along: "Spielt mit", otherGroup: "Andere Gruppe", radioOn: "Radio läuft",
     },
     en: {
       nothing: "Nothing playing", music: "Music", openMedia: "Open media", play: "Play",
@@ -33,7 +33,7 @@
       grouped: (n, of) => (n < of ? `${n} of ${of} grouped` : "All grouped"), everyone: "All speakers",
       allBut: (name) => `All but ${name}`, andMore: (name, n) => `${name} and ${n} more`, only: (name) => `Only ${name}`,
       togetherWith: (name) => `Together with ${name}`, join: "Add", joining: "Joining …", leaving: "Leaving …",
-      along: "Plays along", otherGroup: "Another group",
+      along: "Plays along", otherGroup: "Another group", radioOn: "Radio playing",
     },
   });
 
@@ -41,8 +41,9 @@
   // How long a tap that groups speakers waits for them to report it.
   const JOIN_WAIT = 15000;
   const PICKED = "malu.music";
-  // A long title rests this long, in milliseconds, then runs so many pixels a second.
-  const MARQUEE = { wait: 2600, speed: 30 };
+  // A long title rests this long, in milliseconds, then runs so many pixels a second. Its start fades out meanwhile, until just
+  // before its copy stands there.
+  const MARQUEE = { wait: 2600, speed: 30, ends: 800 };
 
   const playerOf = () => document.querySelector(".player[data-speakers]");
   const speakers = () => listOf(playerOf()?.dataset.speakers);
@@ -53,10 +54,6 @@
   const namesOf = (ids) => listed.format(ids.map(nameOf));
   const usable = (id) => exists(id) && !GONE.has(ha.state(id));
   const groupable = (id) => usable(id) && supports(id, "group");
-  const set = (element, name, value) => {
-    if (value === null) element.removeAttribute(name);
-    else if (element.getAttribute(name) !== value) element.setAttribute(name, value);
-  };
 
   // A group's leader: the member that reports group_role master, else the first of group_members.
   const leaderOf = (id) => {
@@ -145,49 +142,6 @@
     return true;
   });
 
-  function showCover(art, picture) {
-    const layers = all("img", art);
-    const front = layers.find((image) => image.classList.contains("shown"));
-    const wanted = pictureSource(picture);
-    if (!wanted) {
-      front?.classList.remove("shown");
-      art.classList.remove("pictured");
-      tintFrom(null);
-      return false;
-    }
-    const back = layers.find((image) => image !== front);
-    if (front?.getAttribute("src") === wanted || !back) return false;
-    const reveal = () => {
-      if (back.getAttribute("src") !== wanted || !back.naturalWidth) return;
-      back.classList.add("shown");
-      front?.classList.remove("shown");
-      art.classList.add("pictured");
-      tintFrom(back);
-      speak();
-    };
-    back.onload = reveal;
-    back.onerror = speak;
-    setPicture(back, picture);
-    if (!back.complete || !back.naturalWidth) return true;
-    reveal();
-    return false;
-  }
-
-  // While a new cover loads, its title waits for it, 0.7 seconds at most.
-  let waiting = null;
-  function sayWhenReady(said, apply, loading) {
-    if (waiting?.said === said) return;
-    clearTimeout(waiting?.timer);
-    waiting = loading ? { said, apply, timer: setTimeout(speak, 700) } : null;
-    if (!loading) apply();
-  }
-  function speak() {
-    const due = waiting;
-    waiting = null;
-    clearTimeout(due?.timer);
-    due?.apply();
-  }
-
   let tint = null;
   function tintFrom(image) {
     if (!image && !tint) return;
@@ -206,6 +160,14 @@
   // A title too long for its line runs until its copy stands in its place. It measures only when its text or width changes,
   // and rests out of sight. Only its transform moves, which costs the page nothing while it goes on.
   const marquees = new WeakMap();
+  function fadeStart(title, { animation, duration }) {
+    if (!title.isConnected) return;
+    const at = (animation.currentTime ?? 0) % duration;
+    const [sets, comes] = [MARQUEE.wait, duration - MARQUEE.ends];
+    const underway = at >= sets && at < comes;
+    title.classList.toggle("underway", underway);
+    marquees.get(title).timer = setTimeout(fadeStart, Math.max((underway ? comes : at < sets ? sets : duration + sets) - at, 50), title, { animation, duration });
+  }
   function runTitle(title, measure) {
     const run = title.querySelector(".run");
     const said = run?.querySelector(".said");
@@ -216,19 +178,21 @@
     const look = `${said.textContent}|${moving}`;
     if (!measure && was?.look === look) return;
     was?.animation?.cancel();
-    title.classList.remove("running");
+    clearTimeout(was?.timer);
+    title.classList.remove("running", "underway");
     setText(copy, "");
-    let animation = null;
+    const now = { look };
+    marquees.set(title, now);
     if (moving && said.scrollWidth > said.clientWidth + 1) {
       title.classList.add("running");
       setText(copy, said.textContent);
       const distance = copy.getBoundingClientRect().left - said.getBoundingClientRect().left;
       const duration = MARQUEE.wait + (distance / MARQUEE.speed) * 1000;
-      animation = run.animate([
+      now.animation = run.animate([
         { transform: "translateX(0)" }, { transform: "translateX(0)", offset: MARQUEE.wait / duration }, { transform: `translateX(${-distance}px)` },
       ], { duration, iterations: Infinity });
+      fadeStart(title, { animation: now.animation, duration });
     }
-    marquees.set(title, { look, animation });
   }
   const titles = new ResizeObserver((entries) => entries.forEach(({ target }) => runTitle(target, true)));
 
@@ -250,34 +214,33 @@
   function stage(player, now) {
     pulls(player);
     const art = player.querySelector(":scope > .art");
-    let loading = false;
     if (art) {
       art.classList.toggle("wide", now.wide);
       art.classList.toggle("playing", now.state === "playing" || now.state === "buffering");
       const use = art.querySelector(".icon use");
       if (use) set(use, "href", `#${now.icon}`);
-      loading = showCover(art, now.picture);
+      const image = art.querySelector("img");
+      if (image) image.onload = image.onerror = ({ type }) => tintFrom(type === "load" ? image : null);
     }
-    const words = player.querySelector(".words");
-    // The second line names the speaker where nothing else fills it, so that the title keeps its place.
-    const second = now.artist || nameOf(now.id);
-    const said = `${now.title}\n${second}`;
-    if (words && spoken.get(words) !== said) {
-      sayWhenReady(said, () => {
-        const before = spoken.get(words);
+    setPlaying(player, now.control, now.picture, () => {
+      if (!now.picture) tintFrom(null);
+      const words = player.querySelector(".words");
+      // The second line names the speaker where nothing else fills it, so that the title keeps its place.
+      const second = now.artist || nameOf(now.id);
+      const said = `${now.title}\n${second}`;
+      const before = spoken.get(words);
+      if (words && before !== said) {
         spoken.set(words, said);
         const title = player.querySelector(".title");
         setText(title?.querySelector(".said") ?? title, now.title);
         if (title) runTitle(title, true);
         setText(player.querySelector(".artist"), second);
         skipped();
-        if (before && at(playerView()) && !still()) {
-          words.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
-        }
-      }, loading && spoken.has(words));
-    } else if (skipping && ha.attr(skipping.id, "media_position_updated_at") !== skipping.since) {
-      skipped();
-    }
+        if (before && at(playerView())) fadeIn(words);
+      } else if (skipping && ha.attr(skipping.id, "media_position_updated_at") !== skipping.since) {
+        skipped();
+      }
+    });
     const title = player.querySelector(".title");
     if (title) {
       if (!hooked.has(title)) titles.observe(title);
@@ -603,6 +566,7 @@
   // listen}.
   const makers = [];
   const shapes = new WeakMap();
+  const playedBy = (card) => card.querySelector("[data-playback]")?.dataset.playback;
   const cardMarkup = (card) => `<div class="mini-card media" data-press${attributes({ "data-hold": card.hold })}>`
     + `<a class="mini-open" href="${esc(card.href)}" aria-label="${esc(card.label)}"${attributes({ "data-listen": card.listen })}>`
     + `<span class="cover inner">${svg(card.icon)}<img alt=""><span class="group" hidden>${svg("link")}</span></span>`
@@ -631,20 +595,30 @@
       // A first fill is at the start already; scrolling there would cost a layout.
       if (shapes.has(track) && cards.length) track.scrollLeft = 0;
       shapes.set(track, shape);
+      // A player whose keys change keeps the picture and words it shows.
+      const shown = new Map(Array.from(track.children, (element) => [playedBy(element), element]));
       track.innerHTML = shape;
+      for (const element of track.children) {
+        const before = shown.get(playedBy(element));
+        if (before) for (const part of [".cover img", ".text"]) element.querySelector(part).replaceWith(before.querySelector(part));
+      }
       dots.replaceChildren(...cards.map((card, index) => Object.assign(document.createElement("span"), { className: index ? "" : "on" })));
     }
     cards.forEach((card, index) => {
       const element = track.children[index];
       element.dataset.name = card.name ?? "";
       element.dataset.where = card.where ?? "";
-      setText(element.querySelector(".name"), card.title ?? "");
-      setText(element.querySelector(".status"), card.status ?? "");
-      setPicture(element.querySelector(".cover img"), card.picture);
+      setPlaying(element, card.playback, card.picture, () => {
+        setText(element.querySelector(".name"), card.title ?? "");
+        setText(element.querySelector(".status"), card.status ?? "");
+      });
       element.querySelector(".group").hidden = !card.group;
       element.classList.toggle("active", Boolean(card.active));
     });
-    if (aside.hidden !== !cards.length) aside.hidden = !cards.length;
+    if (aside.hidden !== !cards.length) {
+      aside.hidden = !cards.length;
+      if (cards.length) fadeIn(aside);
+    }
     if (dots.hidden !== cards.length < 2) dots.hidden = cards.length < 2;
   }
   document.addEventListener("scroll", (event) => {
@@ -741,10 +715,11 @@
   // The mini player is drawn from the player, so the player's module goes in before the page appears.
   if (document.querySelector(".mini")) dispatchEvent(new CustomEvent("malu-place", { detail: { selector: ".player[data-speakers]" } }));
   const again = draw("html", listening);
-  addEventListener("malu-modules", () => again());
+  for (const type of ["malu-modules", "malu-live"]) addEventListener(type, () => again());
 
   // tell(teller) says what a speaker plays where Home Assistant cannot, card(maker) adds a card to the mini player, now(id)
-  // reads what a speaker plays, without an id the one shown.
+  // reads what a speaker plays, without an id the one shown, and says(id) that music plays, if it does: a speaker of a group
+  // plays what its lead does.
   share({ music: {
     tell: (teller) => {
       tellers.push(teller);
@@ -755,5 +730,9 @@
       again();
     },
     now: (id) => (id ? nowOf(id) : speakers().length ? nowOf(picked()) : null),
+    says: (id) => {
+      const { kind, state, radio } = nowOf(id);
+      return kind !== "track" || state === "paused" ? "" : radio ? T.radioOn : T.musicOn;
+    },
   } });
 });

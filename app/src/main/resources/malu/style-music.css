@@ -24,6 +24,17 @@ html.music:not(.malu-editing) .tint {
   opacity: 1;
 }
 
+/* On that color the faces of the keys let it through; on the plain page they would look as they do elsewhere. */
+html.music:not(.malu-editing) :is(.top, .player) {
+  --key: rgb(147 108 54 / .08);
+}
+
+@media (prefers-color-scheme: dark) {
+  html.music:not(.malu-editing) :is(.top, .player) {
+    --key: rgb(209 208 191 / .06);
+  }
+}
+
 .top {
   position: relative;
 }
@@ -98,7 +109,7 @@ html:not(.malu-editing) .pick:active {
   width: 100%;
   aspect-ratio: 1;
   border-radius: var(--radius);
-  background: var(--off);
+  background: var(--key);
   box-shadow: var(--shadow-float-off);
   color: var(--ink-muted);
   overflow: hidden;
@@ -114,28 +125,6 @@ html:not(.malu-editing) .pick:active {
   width: 56px;
   height: 56px;
   stroke-width: 1.2;
-  transition: opacity var(--time-state);
-}
-
-.player > .art.pictured .icon {
-  opacity: 0;
-}
-
-:is(.player > .art, .mini .cover) img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.player > .art img {
-  opacity: 0;
-  transition: opacity var(--time-picture);
-}
-
-.player > .art img.shown {
-  opacity: 1;
 }
 
 .player > .art.wide img {
@@ -161,10 +150,7 @@ html:not(.malu-editing) .pick:active {
   opacity: .55;
 }
 
-/* It reaches out over the page's edge, where a title too long for its line fades out as it runs, and none lies at rest. */
 .player .title {
-  margin-left: calc(-1 * var(--edge));
-  padding-left: var(--edge);
   overflow: hidden;
   white-space: nowrap;
   font: var(--type-value);
@@ -193,10 +179,22 @@ html:not(.malu-editing) .pick:active {
   display: none;
 }
 
+/* A title too long for its line fades out at its end, and at its start only while it runs. */
+@property --title-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .player .title.running {
-  --ends: linear-gradient(to right, transparent, #000 var(--edge), #000 calc(100% - var(--edge)), transparent);
+  --ends: linear-gradient(to right, transparent, #000 var(--title-fade), #000 calc(100% - var(--edge)), transparent);
   -webkit-mask-image: var(--ends);
   mask-image: var(--ends);
+  transition: --title-fade var(--time-picture) linear;
+}
+
+.player .title.underway {
+  --title-fade: var(--space-row);
 }
 
 .player .title.running .run {
@@ -217,10 +215,12 @@ html:not(.malu-editing) .pick:active {
   text-overflow: ellipsis;
 }
 
-/* Five fixed places; the middle one is the main key's. */
+/* Five fixed places, evenly apart: the first lies above the minus and the last above the plus of the volume, whose keys are
+   each a quarter of what two gaps leave. */
 .player .transport {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) calc(64px + 2 * var(--gap)) repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding-inline: calc((100% - 10 * var(--gap)) / 32);
   justify-items: center;
   align-items: center;
   width: 100%;
@@ -557,11 +557,6 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
 
 .mini .cover img {
   border-radius: inherit;
-}
-
-/* A cover whose load failed keeps the broken-image icon after its src is dropped. */
-.mini .cover img:not([src]) {
-  display: none;
 }
 
 /* The sign of a group lies in a hole at the cover's corner, as a badge does. */

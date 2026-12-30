@@ -4,23 +4,34 @@ import android.app.Activity
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
+import android.os.SystemClock
 import android.text.TextPaint
 import android.text.style.CharacterStyle
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View.MeasureSpec.EXACTLY
 import android.view.View.MeasureSpec.makeMeasureSpec
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextRange
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.ui.theme.settingsPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,7 +53,7 @@ class CodeFieldTest {
     }
 
     private fun CodeField.color(problems: List<Diagnostic> = emptyList()) = apply {
-        show(Highlighted(code, Highlighter.spans(BlockKind.SCRIPT, code)), Checked(code, problems), palette)
+        show(Highlighted(code, Highlighter.spans(BlockKind.SCRIPT, code)), Checked(code, problems), found = null, palette)
     }.draw()
 
     private fun CodeField.type(keys: String) = keys.forEach { text.insert(selectionEnd, it.toString()) }
@@ -120,7 +131,125 @@ class CodeFieldTest {
         assertEquals(TextRange(2, 3), field("abc", TextRange(2, 90)).let { TextRange(it.selectionStart, it.selectionEnd) })
     }
 
+    @Test
+    fun whatIsFoundInTheCodeLaysNoTextOutAgain() {
+        val field = field("const lamp = ha.state('light.desk');\n".repeat(400)).color()
+        val before = field.layout
+        field.type("x")
+        field.color(listOf(Diagnostic(Severity.WARNING, Issue.UNKNOWN_ENTITY, "x", TextRange(0, 1))))
+        assertSame(before, field.layout)
+    }
+
+    @Test
+    fun aLineTooLongForTheScreenGoesOnBelowItsWords() {
+        val field = field("go();\n    const lamp = 1;\nstop();", TextRange(25))
+        fun left(line: Int) = field.layout.getParagraphLeft(line)
+        assertEquals(3, field.layout.lineCount)
+        field.type(" // a remark that runs on over the end")
+        assertEquals(4, field.layout.lineCount)
+        val step = field.paint.measureText("0")
+        assertEquals(listOf(0, 0, (6 * step).toInt(), 0), List(4, ::left))
+        field.undo()
+        assertEquals(3, field.layout.lineCount)
+        assertEquals(listOf(0, 0, 0), List(3, ::left))
+    }
+
+    @Test
+    fun aLongSelectionShowsWhereItStarts() {
+        val field = field("const lamp = ha.state('light.desk');\n".repeat(400)).color()
+        field.select(TextRange(37 * 100, 37 * 300))
+        shadowOf(Looper.getMainLooper()).idle()
+        field.draw()
+        val top = field.layout.getLineTop(100) - field.scrollY
+        assertTrue("$top", top in 0..HEIGHT / 2)
+    }
+
+    @Test
+    fun colorsThatStayAreLeftAsTheyAre() {
+        val field = field("const lamp = ha.state('light.desk');\n".repeat(20)).color()
+        val before = field.text.getSpans(0, field.length(), CharacterStyle::class.java).toSet()
+        assertTrue(before.isNotEmpty())
+        field.text.insert(field.length(), "let")
+        field.color()
+        val now = field.text.getSpans(0, field.length(), CharacterStyle::class.java).toSet()
+        assertEquals(before, now.intersect(before))
+        assertEquals(before.size + 1, now.size)
+    }
+
+    /** A finger that goes from the first place to the last in steps of a frame; returns where the caret and the code are then. */
+    private fun CodeField.drag(vararg way: Pair<Float, Float>, lift: Boolean = true): Pair<Int, Int> {
+        val down = SystemClock.uptimeMillis()
+        way.forEachIndexed { step, (x, y) ->
+            val action = if (step == 0) MotionEvent.ACTION_DOWN else if (step == way.lastIndex && lift) MotionEvent.ACTION_UP else MotionEvent.ACTION_MOVE
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            dispatchTouchEvent(event)
+            event.recycle()
+            ShadowSystemClock.advanceBy(Duration.ofMillis(FRAME))
+        }
+        return selectionStart to scrollY
+    }
+
+    private fun way(fromX: Float, fromY: Float, toX: Float, toY: Float) =
+        Array(STEPS + 1) { step -> fromX + (toX - fromX) * step / STEPS to fromY + (toY - fromY) * step / STEPS }
+
+    @Test
+    fun aFingerThatDragsScrollsAndLeavesTheCaret() {
+        val field = field("const lamp = ha.state('light.desk');\n".repeat(400), TextRange(40)).color()
+        field.requestFocus()
+        val (straight, there) = field.drag(*way(500f, 1200f, 500f, 700f))
+        assertEquals(40, straight)
+        assertTrue("$there", there in 350..500)
+        val (askew, further) = field.drag(*way(200f, 1200f, 900f, 700f))
+        assertEquals(40, askew)
+        assertTrue("$further", further >= there + 350)
+        assertEquals(40, field.drag(*way(200f, 600f, 900f, 620f)).first)
+    }
+
+    @Test
+    fun aFingerThatStopsTheCodeDoesNotTapOnIt() {
+        val field = field("const lamp = ha.state('light.desk');\n".repeat(4_000), TextRange(40)).color()
+        field.requestFocus()
+        field.drag(*way(500f, 1300f, 500f, 100f))
+        field.draw()
+        assertEquals(40, field.drag(500f to 700f, 500f to 700f).first)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        field.drag(500f to 700f, 500f to 700f)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("${field.selectionStart}", field.selectionStart > 40)
+    }
+
+    @Test
+    fun aSearchFindsReplacesAndIsTakenBackInOneStep() {
+        val field = field("a b a b a", TextRange(3))
+        val exact = mutableStateOf(false)
+        val search = Search(field, TextFieldState(), TextFieldState("xyz"), exact, mutableStateOf(false))
+        search.open()
+        assertNull(search.found)
+        search.query.edit { append("A") }
+        search.follow()
+        assertEquals(TextRange(4, 5), field.selected)
+        assertEquals(1, search.found?.current)
+        search.next()
+        assertEquals(2, search.found?.current)
+        search.next()
+        assertEquals(0, search.found?.current)
+        search.previous()
+        assertEquals(TextRange(8, 9), field.selected)
+        search.replace()
+        assertEquals("a b a b xyz", field.code)
+        assertEquals(0, search.found?.current)
+        assertEquals(2, search.replaceAll())
+        assertEquals("xyz b xyz b xyz", field.code)
+        field.undo()
+        assertEquals("a b a b xyz", field.code)
+        exact.value = true
+        assertEquals(emptyList<Int>(), search.found?.places)
+        assertEquals(0, search.replaceAll())
+    }
+
     private companion object {
+        const val FRAME = 16L
+        const val STEPS = 12
         const val WIDTH = 995
         const val HEIGHT = 1400
     }

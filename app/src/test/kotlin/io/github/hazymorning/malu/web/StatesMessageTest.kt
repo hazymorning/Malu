@@ -32,5 +32,6 @@ class StatesMessageTest {
         assertNull(statesMessage(known.copy(entities = known.entities.toMap()), known))
         val snapshot = known.copy(entities = known.entities + ("light.kitchen" to on.copy(state = "off")))
         assertEquals(setOf("t", "changed"), HaJson.parseToJsonElement(statesMessage(snapshot, known)!!).jsonObject.keys)
+        assertEquals("""{"t":"states","live":true}""", statesMessage(known.copy(live = true), known))
     }
 }

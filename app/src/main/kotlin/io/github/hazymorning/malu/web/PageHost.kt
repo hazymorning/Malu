@@ -30,9 +30,12 @@ import io.github.hazymorning.malu.ha.flag
 import io.github.hazymorning.malu.ha.text
 import io.github.hazymorning.malu.ha.texts
 import io.github.hazymorning.malu.util.attempt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +43,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
@@ -75,6 +79,8 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         /** Whether the page has its own settings element, so that the app needs no button for them. */
         fun onOwnSettings(own: Boolean) {}
         fun onLook(look: DashboardLook?, dark: Boolean) {}
+        /** The user picked the element whose code starts at [place] of the card in the preview. */
+        fun onPick(place: Int) {}
         /** Whether another screen of the app covers the page, so that nothing of the page may show above it. */
         fun covered(): Boolean = false
     }
@@ -100,8 +106,17 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
     private var favorites: List<String>? = null
     private var editing = false
     private var selected: String? = null
+
+    /** Whether a tap picks an element of the card that the editor shows, instead of working it. */
+    var picking = false
+        set(on) {
+            if (field == on) return
+            field = on
+            send(pickingMessage(on))
+        }
     private var view: PageView? = null
     private var stoppedAt: Long? = null
+    private var asked: CompletableDeferred<List<Passing>>? = null
 
     val trouble: StateFlow<Trouble?>
         field = MutableStateFlow<Trouble?>(null)
@@ -115,6 +130,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
     init {
         if (opening) {
             scope.launch(Dispatchers.IO) { server.prepare() }
+            scope.launch { server.fetchCovers() }
             startWebView()
         }
         scope.launch { connectedPage.collectLatest { page -> if (page != null) sendStates(page) } }
@@ -217,6 +233,13 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
 
     fun untouchedFor(time: Long): Boolean = input.untouchedFor(time)
 
+    /** What the page shows for now only, null if it does not say. */
+    fun passing(): Deferred<List<Passing>?> = scope.async {
+        val answer = CompletableDeferred<List<Passing>>().also { asked = it }
+        send(message("passing"))
+        withTimeoutOrNull(PASSING_WAIT) { answer.await() }
+    }
+
     fun destroy() {
         scope.cancel()
         server.close()
@@ -260,7 +283,8 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
     private suspend fun sendStates(page: ConnectedPage) {
         var sent: EntitySnapshot? = null
         graph.entities.snapshot.collect { snapshot ->
-            val update = withContext(Dispatchers.Default) { statesMessage(snapshot, sent ?: page.builtWith) }
+            // A page takes the states it was built with for old ones.
+            val update = withContext(Dispatchers.Default) { statesMessage(snapshot, sent ?: page.builtWith.copy(live = false)) }
             if (update != null || sent == null) page.proxy.postMessage(update ?: message("states"))
             sent = snapshot
         }
@@ -296,6 +320,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
             }
             "ready" -> {
                 if (editing) send(editingMessage(true, selected))
+                if (picking) send(pickingMessage(true))
                 graph.following.pageReady()
                 tell {
                     onOwnSettings(message.flag("settings"))
@@ -320,6 +345,10 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
                     PageProblem(code = "script", detail = message.text("message").orEmpty(), script = place?.first?.id, line = place?.second ?: line),
                 )
             }
+            "passing" -> view?.let {
+                val (left, top) = IntArray(2).also(it::getLocationInWindow)
+                asked?.complete(readPassing(message, it.resources.displayMetrics.density, left, top))
+            }
             "tap" -> if (taps.allow()) view?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             "module" -> message.text("id")?.let { id -> if (edits()) tell { onModule(id, message.texts("leads")) } }
             "popups" -> tell { onPopups(message.flag("open")) }
@@ -330,6 +359,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
                 val phase = message.text("phase").orEmpty()
                 dragOverBin(phase, message.flag("bin"), editing, input.recent())?.let { bin -> tell { onDrag(phase, bin) } }
             }
+            "pick" -> message["at"].asInt()?.let { place -> if (picking && edits.allow()) tell { onPick(place) } }
             "order" -> if (edits()) tell { onOrder(message.texts("ids")) }
             "favorites" -> if (!loaded.page.preview) {
                 favorites = message.texts("ids")
@@ -378,6 +408,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
     companion object {
         private const val BRIDGE = "maluNative"
         private const val REPEATED_STOP_TIME = 30_000L
+        private const val PASSING_WAIT = 1_000L
         private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto", "tel", "sms", "geo")
         private const val MAX_MESSAGE = 1 shl 20
         private const val MAX_MESSAGES_PER_SECOND = 4 shl 20

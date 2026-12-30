@@ -16,6 +16,11 @@ data class EntitySnapshot(
     val live: Boolean = false,
 ) {
     val addresses: Set<HttpUrl> by lazy { buildSet { entities.values.forEach { addAddresses(it.attributes) } } }
+
+    /** The addresses of the covers that players show, each by what stays the same of it. */
+    val covers: Map<String, String> by lazy {
+        entities.values.flatMap { entity -> PICTURES.mapNotNull(entity::attribute) }.filter(::isCover).associateBy(::withoutToken)
+    }
 }
 
 private fun MutableSet<HttpUrl>.addAddresses(value: JsonElement) {

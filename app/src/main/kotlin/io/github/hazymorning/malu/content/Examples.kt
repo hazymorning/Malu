@@ -2,19 +2,21 @@ package io.github.hazymorning.malu.content
 
 import androidx.annotation.StringRes
 import io.github.hazymorning.malu.R
-import io.github.hazymorning.malu.content.Cards.OPENINGS
 import io.github.hazymorning.malu.content.Cards.attr
 import io.github.hazymorning.malu.content.Cards.bluetooth
 import io.github.hazymorning.malu.content.Cards.built
 import io.github.hazymorning.malu.content.Cards.deviceClass
 import io.github.hazymorning.malu.content.Cards.escape
+import io.github.hazymorning.malu.content.Cards.foretells
 import io.github.hazymorning.malu.content.Cards.groups
 import io.github.hazymorning.malu.content.Cards.hasVolume
 import io.github.hazymorning.malu.content.Cards.icon
 import io.github.hazymorning.malu.content.Cards.ids
 import io.github.hazymorning.malu.content.Cards.isBattery
+import io.github.hazymorning.malu.content.Cards.isOpening
 import io.github.hazymorning.malu.content.Cards.isPower
 import io.github.hazymorning.malu.content.Cards.isPurifier
+import io.github.hazymorning.malu.content.Cards.isWindow
 import io.github.hazymorning.malu.content.Cards.members
 import io.github.hazymorning.malu.content.Cards.show
 import io.github.hazymorning.malu.data.Block
@@ -29,7 +31,7 @@ object Examples {
     fun create(texts: Cards.Texts, catalog: Catalog, rooms: Rooms, home: String?): List<Block> {
         val plan = Plan(catalog, rooms, home?.takeIf { it.isNotBlank() } ?: texts(R.string.example_home))
         val modules = start(plan, texts) + favorites(plan, texts) + lights(plan, texts) + music(plan, texts) +
-            plan.rooms.flatMap { room(it, texts) } + more(plan, texts) + fixed(plan, texts)
+            plan.rooms.flatMap { room(it, texts) } + more(plan, texts) + people(plan, texts) + fixed(plan, texts)
         return MaluStyle.blocks(texts, music = plan.hasMedia) + modules.map { Block(kind = BlockKind.MODULE, name = it.name, content = it.content) }
     }
 
@@ -46,12 +48,15 @@ object Examples {
 
         val shown = present.filter { it !in wholeHome && it.entityId !in twins.values }
 
-        /** What a tile also tells of its device, often from entities for diagnostics. */
-        private val siblings = catalog.entities.filter { "restored" !in it.attributes }.groupBy { registry.deviceOf[it.entityId] }.let { devices ->
-            shown.associate { it.entityId to siblings(it, registry.deviceOf[it.entityId]?.let(devices::get).orEmpty()) }
-        }
+        /** What stands on the same device, often for diagnostics. */
+        private val devices = catalog.entities.filter { "restored" !in it.attributes }.groupBy { registry.deviceOf[it.entityId] }
 
-        /** How a vacuum gets on, and what a plug draws; the one sensor of several plugs is of none of them. */
+        private fun deviceOf(entity: EntityState) = registry.deviceOf[entity.entityId]?.let(devices::get).orEmpty()
+
+        /** What a tile also tells of its device. */
+        private val siblings = shown.associate { it.entityId to siblings(it, deviceOf(it)) }
+
+        /** How a vacuum gets on, what a plug draws, and how humid it is where a sensor tells how warm; one of several is of none. */
         private fun siblings(entity: EntityState, device: List<EntityState>): List<EntityState> = when (entity.domain) {
             "vacuum" -> listOfNotNull(
                 device.firstOrNull { it.isBattery() },
@@ -60,17 +65,25 @@ object Examples {
             ) + device.filter { it.domain == "image" && usable(it) }
             "switch" -> device.filter { it.isPower() }
                 .takeIf { power -> power.size == 1 && device.count { it.domain == "switch" && it.entityId !in registry.leftOut } == 1 }.orEmpty()
+            "sensor" -> device.filter { entity.reads("temperature") && it.reads("humidity") && it in shown }.takeIf { it.size == 1 }.orEmpty()
             else -> emptyList()
         }
+
+        /** The remote on the device of a player, with the commands for its keys as its integration calls them. */
+        private val remotes = shown.filter { it.domain == "media_player" }.mapNotNull { player ->
+            deviceOf(player).filter { it.domain == "remote" }.firstNotNullOfOrNull { remote ->
+                REMOTES[registry.platformOf[remote.entityId]]?.let { player.entityId to "${remote.entityId} $it" }
+            }
+        }.toMap()
 
         private val views = mutableSetOf(START, FAVORITES, LIGHTS, MEDIA, GROUP, MORE, PEOPLE, INFO)
 
         private val inAreas = registry.areas.mapNotNull { area ->
-            val contents = Contents(shown.filter { registry.areaOf[it.entityId] == area.id }, area.name, area, siblings, automations = true)
+            val contents = Contents(shown.filter { registry.areaOf[it.entityId] == area.id }, area.name, area, siblings, remotes, automations = true)
             if (contents.empty) null else Room(claim(slug(area.id)), area.name, area, contents)
         }
         val rooms = inAreas.ifEmpty {
-            val contents = Contents(shown, home, null, siblings, automations = false)
+            val contents = Contents(shown, home, null, siblings, remotes, automations = false)
             if (contents.empty) emptyList() else listOf(Room(claim(HOME), home, null, contents))
         }
 
@@ -80,10 +93,12 @@ object Examples {
             place = "",
             area = null,
             siblings = siblings,
+            remotes = remotes,
             automations = false,
             most = MAX_ELSEWHERE,
         )
         val weather = shown.filter { it.domain == "weather" }
+        val warnings = shown.filter { it.domain == "sensor" && registry.platformOf[it.entityId] == WEATHER_WARNINGS }
         val people = shown.filter { it.domain == "person" }
         val calendars = shown.filter { it.domain == "calendar" }.take(MAX_ELSEWHERE)
         val todos = shown.filter { it.domain == "todo" }.sortedBy { it.friendlyName.lowercase() }.take(MAX_ELSEWHERE)
@@ -104,7 +119,7 @@ object Examples {
         val hasMedia = players.isNotEmpty()
         /** The sensors that say how warm and how humid the rooms are, where at least two of them do. */
         val ranges = listOf(rooms.mapNotNull { it.contents.temperature }, rooms.mapNotNull { it.contents.humidity }).filter { it.size >= 2 }
-        val hasMore = weather.isNotEmpty() || people.isNotEmpty() || calendars.isNotEmpty() || todos.isNotEmpty() || !elsewhere.empty || ranges.isNotEmpty()
+        val hasMore = (weather + warnings + calendars + todos).isNotEmpty() || !elsewhere.empty || ranges.isNotEmpty()
         val grouping = players.count { it.groups() } >= 2
 
         val subviews = listOfNotNull(FAVORITES, LIGHTS.takeIf { hasLights }, MEDIA.takeIf { hasMedia }, GROUP.takeIf { grouping }) +
@@ -131,14 +146,15 @@ object Examples {
             """<button class="round key" popovertarget="$SHEET" data-in="$FAVORITES"${label(R.string.example_edit_favorites)}>${icon("tune")}</button>""",
             group.takeIf { plan.grouping },
         )
+        val warned = """<span class="badge"${attr("data-count", plan.warnings.joinToString(" ", transform = Cards::warns))}></span>""".takeIf { plan.warnings.isNotEmpty() }
         val top = listOfNotNull(
-            """<a class="round key" href="#$MORE" data-view-link="$MORE"${label(R.string.example_more)}>${icon("menu")}</a>""",
+            """<a class="round key" href="#$MORE" data-view-link="$MORE"${label(R.string.example_more)}>${icon("menu")}${warned.orEmpty()}</a>""".takeIf { plan.hasMore },
             faces(plan.people, texts).takeIf { plan.people.isNotEmpty() },
         )
         val rooms = plan.rooms.joinToString("\n") { roomCard(it) }
         return listOfNotNull(
             Module(texts(R.string.example_back), bar(plan.subviews, back)),
-            Module(texts(R.string.example_top), bar(listOf(START), top)).takeIf { plan.hasMore },
+            Module(texts(R.string.example_top), bar(listOf(START), top)).takeIf { top.isNotEmpty() },
             Module(texts(R.string.example_greeting), greeting(plan, texts)),
             Module(texts(R.string.example_rooms), """<nav class="rooms" data-view="$START"${label(R.string.example_rooms)}>""" + "\n$rooms\n</nav>").takeIf { plan.rooms.isNotEmpty() },
         )
@@ -151,10 +167,12 @@ object Examples {
     private fun favorites(plan: Plan, texts: Cards.Texts): List<Module> {
         val title = texts(R.string.example_favorites)
         val pool = plan.wholeHome.map { Favorite(it, plan.home) } +
-            plan.rooms.flatMap { room -> room.contents.favorites().map { Favorite(it, room.name, room.contents.info(it)) } } +
-            plan.elsewhere.favorites().map { Favorite(it, plan.elsewhere.partOf(it, texts), plan.elsewhere.info(it)) } +
+            plan.rooms.flatMap { room -> room.contents.favorites().map { Favorite(it, room.name, room.contents) } } +
+            plan.elsewhere.favorites().map { Favorite(it, plan.elsewhere.partOf(it, texts), plan.elsewhere) } +
             plan.todos.map { Favorite(it, texts(R.string.example_todo_list)) }
-        val tiles = pool.joinToString("") { "      ${Cards.tile(it.entity, it.entity.friendlyName, where = it.where, info = it.info)}\n" }
+        val tiles = pool.joinToString("") { (entity, where, from) ->
+            "      ${Cards.tile(entity, entity.friendlyName, where, from?.info(entity).orEmpty(), from?.remote(entity))}\n"
+        }
         val chosen = defaults(plan.rooms.map { it.contents } + plan.elsewhere, plan.todos)
         return listOf(
             Module("$title · ${texts(R.string.example_header)}", head(FAVORITES, "<p data-fav-count></p>", title)),
@@ -190,7 +208,8 @@ object Examples {
         """.trimMargin()
     }
 
-    private class Favorite(val entity: EntityState, val where: String, val info: List<EntityState> = emptyList())
+    /** [from] are the contents it lies among, which know what its tile also tells. */
+    private data class Favorite(val entity: EntityState, val where: String, val from: Contents? = null)
 
     private fun lights(plan: Plan, texts: Cards.Texts): List<Module> {
         if (!plan.hasLights) return emptyList()
@@ -249,7 +268,7 @@ object Examples {
         }
         return """
             |<section class="player" data-view="$MEDIA"${attr("data-speakers", ids(plan.players))}>
-            |  <span class="art" aria-hidden="true">${icon("music")}<img alt=""><img alt=""></span>
+            |  <span class="art" aria-hidden="true">${icon("music")}<img alt=""></span>
             |  <div class="about"><div class="words">$title<p class="artist"></p></div>$bluetooth</div>
             |  <div class="transport">
             |    ${key("shuffle_set", "round shuffle", R.string.example_shuffle, icon("shuffle"), off)}
@@ -277,35 +296,32 @@ object Examples {
         return listOf(head) + room.contents.parts(texts, headed = true).map { it.module(room.view, room.name, where = room.name) }
     }
 
-    /** First the day, with its weather, its events and what is to do, then the home, with its climate, its people and what lies in no room. */
+    /** First the day, with its weather, its events and what is to do, then the climate of the home and what lies in no room. */
     private fun more(plan: Plan, texts: Cards.Texts): List<Module> {
         if (!plan.hasMore) return emptyList()
         val title = texts(R.string.example_more)
-        val header = texts(R.string.example_header)
-        val people = texts(R.string.example_people)
         val weather = plan.weather.firstOrNull()
         val (climate, others) = plan.elsewhere.parts(texts, headed = false, plan.ranges.map { Cards.range(it, texts) })
             .partition { it.title == texts(R.string.example_climate) }
-        val modules = mutableListOf(Module("$title · $header", head(MORE, weather?.let { "<p>${show(it.entityId, "weather")}</p>" }.orEmpty(), title)))
-        fun part(title: String, body: String, views: List<String> = listOf(MORE), where: String? = null, headIn: String? = null) =
-            Module(title, section(views, body, h2(title), where, headIn))
-        if (weather != null) {
-            val tiles = Cards.grid(listOf(Cards.weather(weather)) + plan.weather.drop(1).map { Cards.tile(it, it.friendlyName) })
-            val days = """<h3>${escape(texts(R.string.example_next_days))}</h3>""" + "\n" + """<div class="days"${attr("data-forecast", weather.entityId)}></div>"""
-            modules += part(texts(R.string.example_weather), "$tiles\n$days")
-        }
-        if (plan.calendars.isNotEmpty()) {
-            modules += part(texts(R.string.example_calendar), Cards.grid(plan.calendars.map { Cards.tile(it, it.friendlyName) }))
-        }
-        modules += plan.todos.map { part(it.friendlyName, Cards.todo(it), where = texts(R.string.example_todo_list)) }
-        modules += climate.map { it.module(MORE, title) }
-        if (plan.people.isNotEmpty()) {
-            val home = count(plan.people, texts(R.string.example_nobody_home))
-            modules += Module("$people · $header", head(PEOPLE, "<p>$home</p>", people))
-            modules += part(people, Cards.grid(plan.people.map { Cards.tile(it, it.friendlyName) }), listOf(MORE, PEOPLE), headIn = MORE)
-        }
-        modules += others.map { it.module(MORE, title) }
-        return modules
+        fun part(@StringRes title: Int, tiles: List<String>, where: String? = null) =
+            Module(texts(title), section(listOf(MORE), Cards.grid(tiles), h2(texts(title)), where)).takeIf { tiles.isNotEmpty() }
+        fun tiles(entities: List<EntityState>) = entities.map { Cards.tile(it, it.friendlyName) }
+        val days = weather?.let { if (it.foretells()) Cards.forecast(it) else Cards.weather(it) }
+        return listOfNotNull(
+            Module("$title · ${texts(R.string.example_header)}", head(MORE, weather?.let { "<p>${show(it.entityId, "weather")}</p>" }.orEmpty(), title)),
+            part(R.string.example_weather, plan.warnings.map { Cards.warning(it, texts) } + listOfNotNull(days) + tiles(plan.weather.drop(1))),
+            part(R.string.example_calendar, tiles(plan.calendars)),
+            part(R.string.example_lists, tiles(plan.todos), where = texts(R.string.example_todo_list)),
+        ) + (climate + others).map { it.module(MORE, title) }
+    }
+
+    private fun people(plan: Plan, texts: Cards.Texts): List<Module> {
+        if (plan.people.isEmpty()) return emptyList()
+        val title = texts(R.string.example_people)
+        return listOf(
+            Module("$title · ${texts(R.string.example_header)}", head(PEOPLE, "<p>${count(plan.people, texts(R.string.example_nobody_home))}</p>", title)),
+            Module(title, section(listOf(PEOPLE), Cards.grid(plan.people.map { Cards.tile(it, it.friendlyName) }))),
+        )
     }
 
     private fun fixed(plan: Plan, texts: Cards.Texts): List<Module> {
@@ -367,6 +383,7 @@ object Examples {
         val place: String,
         area: Area?,
         private val siblings: Map<String, List<EntityState>>,
+        private val remotes: Map<String, String>,
         automations: Boolean,
         private val most: Int = Int.MAX_VALUE,
     ) {
@@ -383,8 +400,8 @@ object Examples {
         val airs = of("fan") + of("humidifier")
         val temperatures = named(entities.filter { it.reads("temperature") })
         val humidities = named(entities.filter { it.reads("humidity") })
-        val openings = named(entities.filter { it.domain == "binary_sensor" && it.deviceClass() in OPENINGS })
-        val windows = openings.filter { it.deviceClass() == "window" }
+        val openings = named(entities.filter { it.isOpening() })
+        val windows = openings.filter { it.isWindow() }
         val devices = (DEVICES + listOfNotNull("automation".takeIf { automations })).flatMap(::of)
         val cameras = of("camera")
         private val others = listOf(media, lights, scenes, climates, airs, openings, devices, cameras)
@@ -406,10 +423,19 @@ object Examples {
 
         fun name(entity: EntityState) = shortName(entity.friendlyName, place)
 
-        /** What a tile also tells, and its more-info view shows: the room of a thermostat, or other entities of the same device. */
-        fun info(entity: EntityState): List<EntityState> = if (entity.domain == "climate") aroundThermostat else siblings[entity.entityId].orEmpty()
+        /**
+         * What a tile also tells, or its more-info view: the room of a thermostat, how warm it is at a door or a window, or
+         * other entities of the same device.
+         */
+        fun info(entity: EntityState): List<EntityState> = when {
+            entity.domain == "climate" -> aroundThermostat
+            entity.isOpening() -> listOfNotNull(temperature)
+            else -> siblings[entity.entityId].orEmpty()
+        }
 
-        private fun tiles(list: List<EntityState>) = list.map { Cards.tile(it, name(it), info = info(it)) }
+        fun remote(entity: EntityState): String? = remotes[entity.entityId]
+
+        private fun tile(entity: EntityState) = Cards.tile(entity, name(entity), info = info(entity), remote = remote(entity))
 
         /** The place a favorite from the rest of the home names: the part it shows in. */
         fun partOf(entity: EntityState, texts: Cards.Texts) = when (entity.domain) {
@@ -424,10 +450,10 @@ object Examples {
         /** The parts of a view; one that is [headed] by the place's readings gives them no tile of their own. [ranges] stand first in its climate. */
         fun parts(texts: Cards.Texts, headed: Boolean, ranges: List<String> = emptyList()): List<Part> = listOfNotNull(
             Part(texts(R.string.example_media), mediaGrid(texts)).takeIf { media.isNotEmpty() },
-            Part(texts(R.string.example_lights), Cards.folded(tiles(lights), LAMPS_AT_A_GLANCE, texts), lamps = true).takeIf { lights.isNotEmpty() },
+            Part(texts(R.string.example_lights), Cards.folded(lights.map(::tile), LAMPS_AT_A_GLANCE, texts), lamps = true).takeIf { lights.isNotEmpty() },
             Part(texts(R.string.example_scenes), Cards.scenes(scenes.map { it to name(it) }, texts)).takeIf { scenes.isNotEmpty() },
-            Part(texts(R.string.example_devices), Cards.grid(tiles(devices))).takeIf { devices.isNotEmpty() },
-            (ranges + tiles(climate(headed))).takeIf { it.isNotEmpty() }?.let { Part(texts(R.string.example_climate), Cards.grid(it)) },
+            Part(texts(R.string.example_devices), Cards.grid(devices.map(::tile))).takeIf { devices.isNotEmpty() },
+            (ranges + climate(headed)).takeIf { it.isNotEmpty() }?.let { Part(texts(R.string.example_climate), Cards.grid(it)) },
             Part(texts(R.string.example_cameras), cameras.joinToString("\n") { Cards.camera(it, name(it)) }).takeIf { cameras.isNotEmpty() },
         )
 
@@ -441,15 +467,23 @@ object Examples {
                 player.bluetooth()?.let { Cards.source(player, it, if (media.size > 1) name(player) else texts(R.string.example_source)) }
             }
             return Cards.grid(
-                paired.flatMap { listOf(Cards.tile(it, name(it)), Cards.volume(it, texts(R.string.example_volume))) } + single.map { Cards.tile(it, name(it)) } + sources,
+                paired.flatMap { listOf(tile(it), Cards.volume(it, texts(R.string.example_volume))) } + single.map(::tile) + sources,
             )
         }
 
-        /** The readings that the head shows get no tile, unless the place has nothing else to show. */
-        private fun climate(headed: Boolean): List<EntityState> {
-            val readings = temperatures + humidities
-            val tiled = if (headed && others.any { it.isNotEmpty() }) readings - setOfNotNull(temperature, humidity) else readings
-            return climates + openings + airs + tiled
+        /**
+         * The readings that the head shows get no tile, unless the place has nothing else to show. How warm and how humid it is
+         * at a sensor stands on one tile, by the name that both readings begin with.
+         */
+        private fun climate(headed: Boolean): List<String> {
+            val readings = temperatures + humidities - if (headed && others.any { it.isNotEmpty() }) setOfNotNull(temperature, humidity) else emptySet()
+            val pairs = readings.mapNotNull { first ->
+                val second = siblings[first.entityId]?.singleOrNull()?.takeIf { it in readings } ?: return@mapNotNull null
+                sharedName(name(first), name(second)).takeIf { it.isNotEmpty() }?.let { Triple(first, second, it) }
+            }
+            val single = readings - pairs.flatMapTo(HashSet()) { (first, second) -> listOf(first, second) }
+            return (climates + openings + airs).map(::tile) + pairs.map { (first, second, name) -> Cards.tile(first, name, info = listOf(second)) } +
+                single.map { Cards.tile(it, name(it)) }
         }
 
         /** The live value of a reading: the place's own sensor, else a thermostat's. */
@@ -542,10 +576,10 @@ object Examples {
     private fun head(view: String, line: String, title: String) =
         listOf("""<header class="greeting"${attr("data-view", view)}>""", "  $line", "  <h1>${escape(title)}</h1>", "</header>").filter { it.isNotBlank() }.joinToString("\n")
 
-    /** A [heading], which with [headIn] shows only in that view, over the [body]; [where] names the place that the more-info view of its cards shows. */
-    private fun section(views: List<String>, body: String, heading: String? = null, where: String? = null, headIn: String? = null): String = listOfNotNull(
+    /** A [heading] over the [body]; [where] names the place that the more-info view of its cards shows. */
+    private fun section(views: List<String>, body: String, heading: String? = null, where: String? = null): String = listOfNotNull(
         "<section${attr("data-view", views.joinToString(" "))}${where?.let { attr("data-where", it) }.orEmpty()}>",
-        heading?.let { """  <div class="section-head"${headIn?.let { view -> attr("data-in", view) }.orEmpty()}>$it</div>""" },
+        heading?.let { """  <div class="section-head">$it</div>""" },
         body.prependIndent("  "),
         "</section>",
     ).joinToString("\n")
@@ -565,6 +599,10 @@ object Examples {
             .trim(' ', ':', ',', '·', '–', '-').replace(Regex("\\s+"), " ")
         return if (left.isEmpty()) name else left.replaceFirstChar { it.uppercaseChar() }
     }
+
+    /** The words that two names begin with alike, such as "Balcony" for "Balcony temperature" and "Balcony humidity". */
+    internal fun sharedName(first: String, second: String): String =
+        first.split(' ').zip(second.split(' ')).takeWhile { (one, other) -> one.equals(other, ignoreCase = true) }.joinToString(" ") { it.first }
 
     private fun slug(id: String) = id.lowercase().replace(Regex("[^a-z0-9_-]+"), "-").trim('-').ifEmpty { HOME }
 
@@ -588,6 +626,21 @@ object Examples {
     private const val LAMPS_AT_A_GLANCE = 4
     private val DEVICES = listOf("switch", "input_boolean", "cover", "vacuum", "lock", "script")
     private val COUNTED = setOf("switch", "input_boolean", "fan", "humidifier")
+
+    /** What integrations call the keys of their remotes, in this order: up, left, OK, right, down, back and home. */
+    private val REMOTES = mapOf(
+        "androidtv_remote" to "DPAD_UP DPAD_LEFT DPAD_CENTER DPAD_RIGHT DPAD_DOWN BACK HOME",
+        "androidtv" to "UP LEFT CENTER RIGHT DOWN BACK HOME",
+        "apple_tv" to "up left select right down menu home",
+        "roku" to "up left select right down back home",
+        "samsungtv" to "KEY_UP KEY_LEFT KEY_ENTER KEY_RIGHT KEY_DOWN KEY_RETURN KEY_HOME",
+        "braviatv" to "Up Left Confirm Right Down Return Home",
+        "philips_js" to "CursorUp CursorLeft Confirm CursorRight CursorDown Back Home",
+        "panasonic_viera" to "up left enter right down back home",
+        "vizio" to "up left ok right down back smartcast",
+        "directv" to "up left select right down back",
+    )
+    private const val WEATHER_WARNINGS = "dwd_weather_warnings"
 
     /** How the integrations of vacuums name the sensors for the work done and for the room the vacuum is in. */
     private val PROGRESS = Regex("progress|fortschritt")

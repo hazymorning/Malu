@@ -69,7 +69,7 @@ class AppGraph(private val app: Application) {
     val trust = ServerTrust { servers.server.value?.certificates.orEmpty() }
     val http: OkHttpClient by lazy { httpClient(trust) }
     val pageHttp: OkHttpClient by lazy {
-        pageClient(http, File(app.cacheDir, "${LegacyData.OWN}-http")) { servers.server.value?.addresses.orEmpty() }
+        pageClient(http, File(app.cacheDir, "${LegacyData.OWN}-http"), entities.snapshot::value) { servers.server.value?.addresses.orEmpty() }
     }
     val entities = EntityStore()
     private val tokens = TokenStore(File(local, TokenStore.FILE))

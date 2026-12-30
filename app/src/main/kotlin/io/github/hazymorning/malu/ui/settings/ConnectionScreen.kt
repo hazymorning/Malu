@@ -59,7 +59,7 @@ fun ConnectionScreen(graph: AppGraph, onBack: () -> Unit, onNavigate: (Route) ->
         toaster = toaster,
         hint = server?.url?.let(::breakable),
         bottomBar = if (addresses.changed) {
-            { SaveBar(dirty = true, onSave = ::save, modifier = Modifier.navigationBarsPadding(), label = stringResource(R.string.connection_save)) }
+            { SaveBar(stringResource(R.string.connection_save), onSave = ::save, Modifier.navigationBarsPadding()) }
         } else {
             null
         },

@@ -1,7 +1,7 @@
 // Malu script: players. What a speaker or a TV plays, and which player of Music Assistant plays for it.
 (window.maluStyle ??= []).push((style) => {
   const {
-    all, valid, exists, domainOf, friendly, setText, made, esc, svg, setPicture, cover, capital, number, word, FORMATS, draw,
+    all, valid, exists, domainOf, friendly, set, setText, made, esc, svg, setPicture, fadeIn, cover, capital, number, word, FORMATS, draw,
     redraw, refuse, supports, attributes, live, grid, chips, tile: tileMarkup, chip, block, BUILDERS, T, texts, share,
   } = style;
 
@@ -10,6 +10,7 @@
       volume: "Lautstärke", volumeOf: (name) => `Lautstärke ${name}`, quieter: "Leiser", louder: "Lauter", source: "Quelle",
       previous: "Vorheriger Titel", playPause: "Wiedergabe oder Pause", next: "Nächster Titel",
       back: "10 Sekunden zurück", ahead: "30 Sekunden vor",
+      remote: ["Hoch", "Links", "OK", "Rechts", "Runter", "Zurück", "Startbildschirm"],
       apps: {
         home: "Startbildschirm", screensaver: "Bildschirmschoner", settings: "Einstellungen", setup: "Einrichtung",
         installer: "App-Installation", permissions: "Berechtigungen", keyboard: "Tastatur", speech: "Sprachausgabe",
@@ -19,6 +20,7 @@
     en: {
       volume: "Volume", volumeOf: (name) => `Volume of ${name}`, quieter: "Quieter", louder: "Louder", source: "Source",
       previous: "Previous", playPause: "Play or pause", next: "Next", back: "Back 10 seconds", ahead: "Forward 30 seconds",
+      remote: ["Up", "Left", "OK", "Right", "Down", "Back", "Home screen"],
       apps: {
         home: "Home screen", screensaver: "Screensaver", settings: "Settings", setup: "Setup", installer: "App installer",
         permissions: "Permissions", keyboard: "Keyboard", speech: "Text-to-speech", remote: "Remote", notifications: "Notifications",
@@ -156,30 +158,67 @@
       .map((text) => String(text || "").trim()).find((text) => text && text !== title);
     return [title, second || word(entity.state)];
   }
+  // What a player plays is known until its title ends; for a radio, which has no end, and for a pause, ten minutes count.
+  const OPEN_END = 6e5;
+  function knownUntil(id) {
+    const entity = valid(id) ? ha.entity(id) : null;
+    if (!SOUNDING.has(entity?.state)) return Infinity;
+    const { media_duration: duration, media_position: position, media_position_updated_at: since } = entity.attributes;
+    const left = entity.state !== "paused" && duration > 0 ? (duration - (number(position) ?? 0)) * 1000 : OPEN_END;
+    return Date.parse(since ?? entity.last_updated) + left;
+  }
+  const isOver = (id) => ha.live === false && Date.now() > knownUntil(id);
+  // Shows in a holder what a player plays: its picture and, in the same moment, its words. Once that is over, both stay empty
+  // until Home Assistant tells what plays now, and the picture the app opens with leaves them out.
+  function setPlaying(holder, id, picture, say) {
+    const over = isOver(id);
+    const until = knownUntil(id);
+    const parts = all(".cover, .text, .art, .words", holder);
+    for (const part of parts) set(part, "data-passing", until < Infinity ? String(until) : null);
+    setPicture(holder.querySelector(".cover img, .art img"), over ? null : picture, () => {
+      say();
+      if (holder.hasAttribute("data-over") && !over) parts.forEach(fadeIn);
+      holder.toggleAttribute("data-over", over);
+    });
+  }
+  const redrawn = [];
+  addEventListener("malu-live", () => redrawn.forEach((again) => again()));
+
   function nowPlaying(now) {
     const id = now.dataset.now;
     const entity = valid(id) ? ha.entity(id) : null;
-    const [title, second] = entity ? mediaLines(entity) : ["–", String(friendly(id))];
-    setText(now.querySelector(".title"), title);
-    setText(now.querySelector(".status"), second);
-    setPicture(now.querySelector(".cover img"), entity && cover(entity.attributes));
+    setPlaying(now, id, entity && cover(entity.attributes), () => {
+      const [title, second] = entity ? mediaLines(entity) : ["–", String(friendly(id))];
+      setText(now.querySelector(".title"), title);
+      setText(now.querySelector(".status"), second);
+    });
   }
-  draw("[data-now]", nowPlaying);
+  redrawn.push(draw("[data-now]", nowPlaying));
 
-  // A part can give a player another icon and other keys in place of those it says it has.
-  function mediaBlocks(state, entity, { icon, keys } = {}) {
+  // The keys of the remote that the card of a TV names in data-remote, with its commands for up, left, OK, right, down, back
+  // and home, as far as it has them: the arrows around OK, and the two others beside them.
+  const REMOTE_ICONS = ["up", "left", "", "right", "down", "return", "home"];
+  function remotePad(named = "") {
+    const [remote, ...commands] = named.trim().split(/\s+/);
+    if (!valid(remote) || commands.length < 5) return "";
+    const [up, left, ok, right, down, back = "", home = ""] = REMOTE_ICONS.map((icon, i) => commands[i] && `<button class="tile key${icon ? "" : " main"}"`
+      + `${attributes({ "data-action": "remote.send_command", "data-params": { entity_id: remote, command: commands[i] }, "aria-label": icon && T.remote[i] })}>${icon ? svg(icon) : esc(T.remote[i])}</button>`);
+    return `<div class="pad-corners">${back}<div class="pad">${up}${left}${ok}${right}${down}</div>${home}</div>`;
+  }
+
+  // A part can give a player another icon, other keys and another action for its power, in place of those it says it has.
+  function mediaBlocks(state, entity, { icon, keys, power } = {}) {
     const [id, ...listed] = state.ids;
     const device = deviceOf(id);
     const control = controlOf(device);
     const a = ha.entity(device)?.attributes ?? entity.attributes;
+    const switches = power || supports(device, "turnOn") || supports(device, "turnOff");
     const transport = keys ?? playerKey(control, "previous", "round") + playerKey(control, "playPause", "round main") + playerKey(control, "next", "round");
     const parts = [block("", `<div class="now" data-now="${esc(control)}"><span class="cover">${svg(icon ?? (a.device_class === "tv" ? "tv" : "music"))}<img alt=""></span>`
-      + `<span class="text"><span class="title"></span><span class="status"></span></span></div>`
+      + `<span class="text"><span class="title"></span><span class="status"></span></span>${switches ? `<button class="tile key media"${attributes({
+        "data-entity": device, "data-action": power ?? "media_player.toggle", "aria-label": T.power })}>${svg("power")}</button>` : ""}</div>`
       + `<div class="progress" data-playback="${esc(control)}" data-idle><span></span></div><div class="times" data-idle><span></span><span></span></div>`
       + (transport ? `<div class="transport">${transport}</div>` : ""), "now")];
-    if (supports(device, "turnOn") || supports(device, "turnOff")) {
-      parts.push(block("", grid([tileMarkup({ id: device, action: "media_player.toggle", tint: "media", icon: "power", name: T.power, status: live(device, "state") })]), "power"));
-    }
     // A player can name the one that sets its volume, such as a sound bar for a TV, among its data-info; the row then
     // bears that player's name.
     const volume = listed.findLast((each) => domainOf(each) === "media_player" && number(ha.attr(each, "volume_level")) !== null)
@@ -187,11 +226,13 @@
     if (volume) {
       const own = volume === device;
       const name = own ? T.volume : String(friendly(volume));
-      parts.push(block(T.volume, grid([levelRow({
+      parts.push(block("", grid([levelRow({
         id: volume, tint: "media", icon: "volume", name, status: live(volume, "volume"), meter: true,
         drag: "volume", fill: true, extra: { "aria-label": own ? name : T.volumeOf(name) },
       })]), "volume"));
     }
+    const pad = remotePad(state.remote);
+    if (pad) parts.push(block("", pad, "remote"));
     const sources = a.source_list;
     if (Array.isArray(sources) && sources.length > 1) {
       parts.push(block(T.source, chips(sources.map((source) => chip({ id: device, action: "media_player.select_source", params: { source }, label: source, match: { attribute: "source", value: source } }))), "sources"));
@@ -260,19 +301,20 @@
   function tileCover(tile) {
     const id = tile.dataset.entity;
     const control = controlOf(id);
-    const picture = exists(control) && ha.state(control) === "playing" ? cover(ha.entity(control).attributes) ?? cover(ha.entity(id)?.attributes ?? {}) : null;
+    const plays = exists(control) && ha.state(control) === "playing" && !isOver(control);
+    const picture = plays ? cover(ha.entity(control).attributes) ?? cover(ha.entity(id)?.attributes ?? {}) : null;
     let thumb = tile.querySelector(":scope > .thumb");
     if (picture && !thumb) {
       thumb = made('<span class="thumb" aria-hidden="true"><img alt=""></span>');
       tile.prepend(thumb);
     }
-    if (!thumb) return;
-    setPicture(thumb.firstElementChild, picture);
-    const shown = thumb.firstElementChild.getAttribute("src");
-    const look = shown ? `url(${JSON.stringify(new URL(shown, location.href).href)})` : "";
-    if (tile.style.getPropertyValue("--cover") !== look) tile.style.setProperty("--cover", look);
+    const image = thumb?.firstElementChild;
+    if (image) setPicture(image, picture, () => {
+      const look = image.hasAttribute("src") ? `url(${JSON.stringify(image.src)})` : "";
+      if (tile.style.getPropertyValue("--cover") !== look) tile.style.setProperty("--cover", look);
+    });
   }
-  draw(".tile[data-entity^='media_player.']:not([data-drag], [data-match], .info *)", tileCover);
+  redrawn.push(draw(".tile[data-entity^='media_player.']:not([data-drag], [data-match], .info *)", tileCover));
 
-  share({ appName, deviceOf, controlOf, SOUNDING, levelRow, isSpoken, keyOf, playerKey });
+  share({ appName, deviceOf, controlOf, SOUNDING, levelRow, isSpoken, keyOf, playerKey, setPlaying });
 });

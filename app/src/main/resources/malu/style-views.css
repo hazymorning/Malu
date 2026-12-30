@@ -7,6 +7,11 @@
   align-items: center;
 }
 
+/* At the right, also where there is no key before them. */
+.top > .people {
+  margin-left: auto;
+}
+
 .face {
   --face-size: 48px;
   --face-overlap: 18px;
@@ -40,19 +45,6 @@
 .face.away {
   filter: grayscale(1);
   opacity: .5;
-}
-
-/* A picture fills what holds it. One whose load failed keeps the broken-image icon after its src is dropped, alt="" or not. */
-:is(.face, .portrait, .room .picture, .now .cover) img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-:is(.face, .portrait, .room .picture, .now .cover) img:not([src]) {
-  display: none;
 }
 
 .greeting p {
@@ -93,14 +85,17 @@ p[data-today] > span {
 }
 
 .rooms, .scenes, .days {
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.rooms, .scenes {
   display: flex;
   gap: var(--gap);
   margin: calc(-1 * var(--space-line)) calc(-1 * var(--edge)) calc(-1 * var(--shadow-room));
   padding: var(--space-line) var(--edge) var(--shadow-room);
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
   scroll-padding-left: var(--edge);
-  scrollbar-width: none;
 }
 
 .rooms::-webkit-scrollbar, .scenes::-webkit-scrollbar, .days::-webkit-scrollbar {
@@ -176,22 +171,22 @@ p[data-today] > span {
   transition: --shade var(--time-picture), --haze var(--time-picture);
 }
 
-.room:has(.picture img[src])::after {
+.room:has(.picture img[src]:not(.coming))::after {
   --shade: var(--photo-shade);
   --haze: var(--photo-haze);
 }
 
-.room:not(.on):has(.picture img[src])::after {
+.room:not(.on):has(.picture img[src]:not(.coming))::after {
   --shade: var(--rest-shade);
   --haze: var(--rest-haze);
 }
 
 /* The tone behind a photo would shine through along the card's round edge. */
-.room .picture:has(img[src]) {
+.room .picture:has(img[src]:not(.coming)) {
   background: none;
 }
 
-.room:has(.picture img[src]) .text {
+.room:has(.picture img[src]:not(.coming)) .text {
   --ink-muted: color-mix(in srgb, var(--on-photo) 78%, transparent);
   color: var(--on-photo);
 }
@@ -245,57 +240,91 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   display: none;
 }
 
-.day {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  width: 128px;
-  padding: var(--space-inset);
-  scroll-snap-align: start;
-}
-
-.day .label {
-  font: var(--type-name);
-  white-space: nowrap;
-}
-
-.day > .icon {
-  width: 28px;
-  height: 28px;
-  margin: var(--space-row) 0;
-  color: var(--ink-muted);
-}
-
-.day .temps {
-  display: flex;
-  gap: var(--space-tight);
-  font: var(--type-title);
-}
-
-.day .temps span + span {
-  color: var(--ink-muted);
-  font-weight: 500;
-}
-
-.day .facts {
+/* The days to come in one card. Each has a column of its own, as wide as the longest of their names asks for, whose words
+   begin where the dots on the lines do. The last takes no more than its words, so that the card ends as far from them. */
+.days {
+  position: relative;
   display: grid;
-  gap: var(--space-tight);
-  margin-top: var(--space-row);
+  grid-template-rows: repeat(3, auto) calc(var(--space-inline) + 56px);
+  grid-template-columns: repeat(var(--days), minmax(max(7ch, var(--longest) * .8ch + var(--space-inline)), 1fr)) max-content;
+  padding: var(--space-inset);
+  scroll-padding-left: var(--space-inset);
+  font: var(--type-name);
+}
+
+.day {
+  display: grid;
+  grid-row: 1 / span 6;
+  grid-template-rows: subgrid;
+  justify-items: start;
+  scroll-snap-align: start;
   font: var(--type-status);
   color: var(--ink-muted);
   white-space: nowrap;
 }
 
-.day .facts > span {
+.day > * + * {
+  margin-top: var(--space-inline);
+}
+
+.day > :is(.name, .high) {
+  color: var(--ink);
+}
+
+.day > .high {
+  font: var(--type-title);
+}
+
+.day > .low {
+  grid-row: 5;
+}
+
+.day > .wet {
+  grid-row: 6;
   display: flex;
   align-items: center;
   gap: var(--space-tight);
 }
 
-.day .facts .icon {
+.day > .wet > .icon {
   width: 16px;
   height: 16px;
   stroke-width: 2;
+}
+
+.days .course {
+  --dot: 6px;
+  position: absolute;
+  grid-area: 4 / 1 / 5 / -2;
+  inset: var(--space-inline) 0 0 calc(var(--dot) / 2);
+  width: 100%;
+  height: calc(100% - var(--space-inline));
+  overflow: visible;
+}
+
+.days .course :is(.highs, .lows) {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.days .course .lows {
+  stroke: var(--ink-muted);
+}
+
+.days .course .dots {
+  stroke-width: var(--dot);
+}
+
+/* The rain lies on a trace of ink, which shows on dry days as well. */
+.days .course .between {
+  fill: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.days .course stop {
+  stop-color: var(--air);
 }
 
 .todo {
@@ -430,7 +459,13 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   height: 32px;
 }
 
+/* What played may be over by the time the app opens; until Home Assistant says what plays now, nothing shows. */
+[data-over] :is([data-passing], [data-passing] > .icon) {
+  opacity: 0;
+}
+
 .now .text {
+  flex: 1;
   min-width: 0;
 }
 
@@ -510,7 +545,6 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
 }
 
 .chart {
-  --bar-tone: color-mix(in srgb, var(--tint, var(--media)) 30%, transparent);
   padding: var(--space-inset);
 }
 
@@ -535,6 +569,21 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
   white-space: nowrap;
+}
+
+/* What a card says in words below its value */
+.chart > p.said {
+  margin-top: var(--space-tight);
+  font: var(--type-hint);
+  color: var(--ink-muted);
+}
+
+.chart > p.said + p.said {
+  margin-top: var(--space-row);
+}
+
+.chart > p.said:empty {
+  display: none;
 }
 
 .chart svg {
@@ -575,15 +624,6 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   vector-effect: non-scaling-stroke;
 }
 
-/* Bars take the place of the line's area. */
-.chart .bars {
-  fill: var(--bar-tone);
-}
-
-.chart[data-bars] .area {
-  display: none;
-}
-
 .chart .band {
   height: 14px;
   margin-top: var(--space-heading);
@@ -610,25 +650,11 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
 }
 
 /* Its line is there before the words are, which come with the past of the entity. */
-.chart .changes, .chart .note {
+.chart .changes {
   min-height: 1lh;
   margin-top: var(--space-row);
   font: var(--type-hint);
   color: var(--ink-muted);
-}
-
-.chart .note {
-  display: flex;
-  align-items: center;
-  gap: var(--space-tight);
-}
-
-.chart .note .key {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 30%;
-  background: var(--bar-tone);
 }
 
 .chart .value, .chart .range {
@@ -679,6 +705,246 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   border-radius: 50%;
   background: var(--tint, var(--media));
   box-shadow: 0 0 0 3px var(--page);
+}
+
+/* The climate of a room in one drawing, in a heater's more-info view and in that of a door or a window. The card of an open
+   one is on. What the drawing leaves free, such as the middle of a ring, has the color of the card. */
+.room-chart {
+  --ground: var(--page);
+  --course: 152px;
+  isolation: isolate;
+}
+
+.room-chart[data-opening] {
+  --course: 88px;
+  transition: background-color var(--time-state), box-shadow var(--time-state), outline-color var(--time-state);
+}
+
+.room-chart[data-opening][data-active] {
+  --ground: var(--on);
+  --ink-muted: var(--ink-lit);
+  background: var(--on);
+  box-shadow: var(--shadow-on);
+  outline-color: transparent;
+}
+
+/* The temperature: in a heater's color, and thin and gray under the openings of a door. */
+.room-chart .course {
+  position: relative;
+  z-index: 1;
+  height: var(--course);
+  margin-top: var(--space-heading);
+}
+
+.room-chart[data-heater] .course {
+  touch-action: pan-y;
+}
+
+.room-chart[data-opening] .course {
+  --tint: color-mix(in srgb, var(--ink-muted) 72%, var(--ground));
+}
+
+.room-chart .course > svg {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+
+.room-chart .course path {
+  fill: none;
+  stroke: var(--tint);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.room-chart[data-opening] .course path {
+  stroke-width: 1.5;
+}
+
+.room-chart .mark {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  translate: -50% -50%;
+  border: 2px solid var(--tint);
+  border-radius: 50%;
+  background: var(--ground);
+}
+
+.room-chart .mark[data-of="now"] {
+  background: var(--tint);
+}
+
+.room-chart .goal {
+  position: absolute;
+  inset-inline: 0;
+  height: 1.5px;
+  translate: 0 -50%;
+  background: repeating-linear-gradient(to right, color-mix(in srgb, var(--ink-muted) 64%, transparent) 0 5px, transparent 0 10px);
+}
+
+.room-chart .scrub-line {
+  inset-block: 0;
+}
+
+/* Its values, that of the longest opening and the words of the axis keep a distance around them. The lines pause behind the
+   words, and what has no room or no value shows nothing. */
+.room-chart :is(.label, .hours > span) {
+  position: absolute;
+  font: var(--type-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.room-chart .label {
+  padding: var(--space-line) var(--space-tight);
+  background: linear-gradient(var(--ground), var(--ground)) center / 100% 1em no-repeat;
+}
+
+.room-chart .hours > span {
+  padding-inline: var(--space-line);
+}
+
+.room-chart :is(.course.empty > *, .covered) {
+  visibility: hidden;
+}
+
+/* Each opening is a stroke, with a pale line to the temperature. */
+.room-chart .openings :is(i, button) {
+  position: absolute;
+  left: var(--x);
+  width: 3px;
+  translate: -50%;
+  border-radius: 999px;
+  background: var(--air);
+}
+
+.room-chart .openings :is(i, button)::after {
+  content: "";
+  position: absolute;
+  left: 1px;
+  width: 1px;
+  background: color-mix(in srgb, var(--air) 36%, transparent);
+}
+
+.room-chart .alone > ::after {
+  display: none;
+}
+
+/* Under a heater's line they are small and all alike. */
+.room-chart[data-heater] .openings {
+  position: relative;
+  height: 10px;
+  margin-top: var(--space-tight);
+}
+
+.room-chart .openings i {
+  height: 100%;
+}
+
+.room-chart .openings i::after {
+  bottom: 100%;
+  height: calc(var(--course) - var(--line) + var(--space-tight));
+}
+
+/* On the line of a door their height tells how long it was open: 4px and 6px more for each minute. One that would pass the
+   ceiling runs out there. */
+.room-chart[data-opening] .openings {
+  --ceiling: 112px;
+  display: grid;
+  align-items: end;
+  min-height: 72px;
+  margin-top: var(--space-heading);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.room-chart .strokes {
+  display: grid;
+  align-items: end;
+}
+
+.room-chart :is(.strokes, .strokes > button, .strokes + .label) {
+  grid-area: 1 / 1;
+}
+
+.room-chart :is(.strokes > button, .strokes + .label) {
+  --whole: calc(4px + 6px * var(--minutes, 0));
+  --tall: min(var(--whole), var(--ceiling));
+  position: relative;
+  justify-self: start;
+}
+
+.room-chart .strokes > button {
+  height: var(--tall);
+  border-radius: 999px 999px 0 0;
+  background: linear-gradient(transparent, var(--air) clamp(0px, var(--whole) - var(--ceiling), 32px));
+  transition: height var(--time-move) var(--ease-enter), opacity var(--time-state);
+}
+
+/* Their pale lines cross the line they stand on, too. */
+.room-chart .strokes > button::after {
+  top: 100%;
+  height: calc(var(--line) + var(--space-heading) + 1px);
+}
+
+.room-chart .strokes > button:focus-visible {
+  outline: 2px solid var(--ink-muted);
+  outline-offset: 2px;
+}
+
+.room-chart .strokes + .label {
+  margin-bottom: var(--tall);
+}
+
+.room-chart .strokes:has([aria-pressed="true"]) > [aria-pressed="false"] {
+  opacity: .36;
+}
+
+/* When it was heated, which shows from its first minute on. */
+.room-chart .phases {
+  position: relative;
+  height: 5px;
+  margin-top: var(--space-inline);
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.room-chart .phases > i {
+  position: absolute;
+  inset-block: 0;
+  left: min(var(--x), 100% - 5px);
+  min-width: 5px;
+  border-radius: 999px;
+  background: var(--tint);
+}
+
+.room-chart .hours {
+  position: relative;
+  height: 1lh;
+  margin-top: var(--space-inline);
+  font: var(--type-small);
+}
+
+/* What the drawing says in words, one thing to a line and each in the color of its row. The lines keep their place while
+   they are still empty. */
+.room-chart .said {
+  display: grid;
+  gap: var(--space-line);
+  margin-top: var(--space-row);
+  font: var(--type-hint);
+  color: var(--ink-muted);
+}
+
+.room-chart .said > p {
+  min-height: 1lh;
+}
+
+.room-chart .said b {
+  font-weight: inherit;
+  color: var(--tint);
 }
 
 .dial {
@@ -809,12 +1075,16 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
 }
 
 .dial-note {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-inline);
   margin-top: var(--space-line);
   font: var(--type-hint);
   color: var(--ink-muted);
 }
 
-.dial-note:empty {
+.dial-note:empty, .dial-note > :empty:not(.battery) {
   display: none;
 }
 
@@ -970,9 +1240,32 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   color: var(--tint);
 }
 
+/* Its ring has one key, larger than those of a heater. */
+.dial.vacuum .dial-keys {
+  bottom: 6px;
+}
+
+.dial.vacuum .dial-keys .round {
+  width: 64px;
+  height: 64px;
+}
+
+/* Its card says in the color of heat what stands in its way. */
+.robot {
+  transition: background-color var(--time-state), box-shadow var(--time-state), outline-color var(--time-state);
+}
+
+.robot > .head {
+  align-items: center;
+}
+
+.robot.fails .value {
+  color: var(--heat);
+}
+
 .dial.vacuum .dial-value .unit, .dimmer .dial-value .unit {
   align-self: flex-end;
-  margin: 0 0 8px 4px;
+  margin: 0 0 8px var(--space-tight);
   font-size: 28px;
   line-height: 36px;
 }

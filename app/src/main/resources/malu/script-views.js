@@ -169,15 +169,22 @@
   });
   setInterval(camerasAgain, 10000);
 
+  const isAway = ({ dataset: { person } }) => valid(person) && ![undefined, "home"].includes(ha.state(person));
   draw("[data-person]", (face) => {
     const id = face.dataset.person;
     if (!valid(id)) return;
     setPicture(face.querySelector("img"), ha.attr(id, "entity_picture"));
-    const state = ha.state(id);
-    if (face.classList.contains("face")) face.classList.toggle("away", state !== undefined && state !== "home");
+    if (face.classList.contains("face")) face.classList.toggle("away", isAway(face));
   });
+  // Each face lies on the one before it: who is at home stands in front of who is away, and else they keep their order.
+  const crowds = new WeakMap();
   draw(".people", (people) => {
-    const ids = all("[data-person]", people).map((face) => face.dataset.person).filter(valid);
+    if (!crowds.has(people)) crowds.set(people, all("[data-person]", people));
+    const faces = crowds.get(people);
+    const [away, home] = [true, false].map((out) => faces.filter((face) => isAway(face) === out));
+    const row = [...away, ...home];
+    if (all("[data-person]", people).some((face, i) => face !== row[i])) people.append(...row);
+    const ids = faces.map((face) => face.dataset.person).filter(valid);
     const label = T.people(ids.map((id) => `${friendly(id)} ${String(word(ha.state(id))).toLowerCase()}`).join(", "));
     if (people.getAttribute("aria-label") !== label) people.setAttribute("aria-label", label);
   });

@@ -46,7 +46,8 @@ class HighlighterTest {
     ): AnnotatedString = buildAnnotatedString {
         append(code)
         addStyle(SpanStyle(color = palette.ink), 0, code.length)
-        Highlighter.styles(code, Highlighter.spans(kind, code), problems, palette, sight) { style, start, end -> addStyle(style, start, end) }
+        Highlighter.tokens(code, Highlighter.spans(kind, code), palette, sight) { style, start, end -> addStyle(style, start, end) }
+        Highlighter.problems(code, problems, palette, sight) { style, start, end -> addStyle(style, start, end) }
     }
 
     private fun AnnotatedString.styleAt(index: Int): SpanStyle =

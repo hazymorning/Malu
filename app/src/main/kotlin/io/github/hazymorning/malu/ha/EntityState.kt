@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 
 private val NoAttributes = JsonObject(emptyMap())
@@ -22,15 +23,20 @@ data class EntityState(
 
     fun attribute(name: String): String? = attributes[name].asText()
 
-    /** What the phone may keep for the next start: no whereabouts and no tokens. */
+    /** What the phone may keep for the next start: no whereabouts and no tokens; the addresses of covers stay without theirs. */
     fun forStorage(): EntityState {
         if (attributes.none { (name, value) -> hidden(name, value) }) return this
         // Beside an address, the attributes may name the place in other ways, so only describing ones stay.
         val address = givesAddress()
-        fun kept(name: String, value: JsonElement) = !hidden(name, value) && (!address || name in DESCRIBING)
+        fun kept(name: String, value: JsonElement): JsonElement = when {
+            address && name !in DESCRIBING -> JsonNull
+            name in PICTURES && isCover(value.asText()) -> JsonPrimitive(withoutToken(value.asText()!!))
+            hidden(name, value) -> JsonNull
+            else -> value
+        }
         return copy(
             state = if (address) "" else state,
-            attributes = JsonObject(attributes.mapValues { (name, value) -> if (kept(name, value)) value else JsonNull }),
+            attributes = JsonObject(attributes.mapValues { (name, value) -> kept(name, value) }),
         )
     }
 
@@ -82,7 +88,17 @@ private val DESCRIBING = setOf(
 private const val TOKEN = "access_token"
 
 /** Pictures served through Home Assistant carry a token in their address. */
-private val PICTURES = setOf("entity_picture", "entity_picture_local")
+internal val PICTURES = setOf("entity_picture_local", "entity_picture")
+private val TOKEN_IN_ADDRESS = Regex("([?&])token=[^&#]*(&?)")
+
+/** What a player shows, in an address that names it by what it is. */
+internal fun isCover(address: String?): Boolean = address != null && address.startsWith(COVERS) && "cache=" in address
+
+/** What names a cover, but does not open it. */
+internal fun withoutToken(address: String): String =
+    address.replace(TOKEN_IN_ADDRESS) { if (it.groupValues[2].isEmpty()) "" else it.groupValues[1] }
+
+internal const val COVERS = "/api/media_player_proxy/"
 
 /** An attribute's name as the Android app writes it; the iOS app writes some with capitals and spaces. */
 private fun spelled(name: String) = name.lowercase().replace(' ', '_')

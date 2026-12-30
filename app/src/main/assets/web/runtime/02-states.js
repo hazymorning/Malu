@@ -45,7 +45,12 @@ function requestEntity(id) {
   if (requestQueue.push(id) === 1) queueMicrotask(() => requestQueue.length && send({ t: "need", ids: requestQueue.splice(0) }));
 }
 
+// Whether the states are those of now: false until Home Assistant has answered, and while it is out of reach.
+let live = false;
+
 function applyStates(message) {
+  const wasLive = live;
+  live = message.live ?? live;
   const previousEntities = new Map();
   for (const [id, reported] of Object.entries(message.changed ?? {})) {
     previousEntities.set(id, entities.get(id));
@@ -69,6 +74,7 @@ function applyStates(message) {
     for (const id of nowMissing) missingIds.add(id);
   }
   publishChanges(previousEntities);
+  if (live !== wasLive) dispatchEvent(new Event("malu-live"));
 }
 
 // A report that still carries the value from before an action, such as the target one step below, confirms nothing.

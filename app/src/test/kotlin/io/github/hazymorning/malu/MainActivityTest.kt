@@ -1,6 +1,5 @@
 package io.github.hazymorning.malu
 
-import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.os.Looper
 import android.view.ViewGroup
@@ -11,6 +10,7 @@ import androidx.core.view.descendants
 import androidx.test.core.app.ApplicationProvider
 import io.github.hazymorning.malu.data.LegacyData
 import io.github.hazymorning.malu.ui.dashboard.PictureKey
+import io.github.hazymorning.malu.ui.dashboard.writePicture
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,9 +48,8 @@ class MainActivityTest {
     @Test
     fun theDashboardsPictureShowsBeforeTheWebViewStarts() {
         val picture = PictureKey(night = false, width = 320, height = 470, density = 160, fontScale = 1f, language = "en-US")
-        File(app.noBackupFilesDir, "${LegacyData.OWN}/start").apply { mkdirs() }.resolve(picture.name("page")).outputStream().use {
-            createBitmap(picture.width, picture.height).compress(Bitmap.CompressFormat.JPEG, 80, it)
-        }
+        val folder = File(app.noBackupFilesDir, "${LegacyData.OWN}/start").apply { mkdirs() }
+        writePicture(folder.resolve(picture.name("page")), createBitmap(picture.width, picture.height), emptyList())
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val cover = (activity.window.decorView as ViewGroup).children.last()
         assertTrue("${cover.background}", cover.background is BitmapDrawable)

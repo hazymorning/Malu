@@ -3,8 +3,11 @@ package io.github.hazymorning.malu.ui.blocks
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,10 +21,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hazymorning.malu.AppGraph
@@ -34,6 +41,7 @@ import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Catalog
 import io.github.hazymorning.malu.ui.BandRow
 import io.github.hazymorning.malu.ui.BlockAction
+import io.github.hazymorning.malu.ui.Field
 import io.github.hazymorning.malu.ui.LargeSpinner
 import io.github.hazymorning.malu.ui.LazyBand
 import io.github.hazymorning.malu.ui.ListPage
@@ -45,6 +53,7 @@ import io.github.hazymorning.malu.ui.PageHeader
 import io.github.hazymorning.malu.ui.RenameQuestion
 import io.github.hazymorning.malu.ui.SettingsGroup
 import io.github.hazymorning.malu.ui.Toaster
+import io.github.hazymorning.malu.ui.editor.placesOf
 import io.github.hazymorning.malu.ui.groupGap
 import io.github.hazymorning.malu.ui.rememberFileSaver
 import io.github.hazymorning.malu.ui.rememberImport
@@ -60,14 +69,21 @@ import kotlinx.coroutines.withContext
 import java.io.OutputStream
 
 @Composable
-fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (String) -> Unit, onAddCard: () -> Unit) {
+fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (id: String, find: String?) -> Unit, onAddCard: () -> Unit) {
     val toaster = rememberToaster()
+    val keyboard = LocalSoftwareKeyboardController.current
     val ready by graph.ready.collectAsStateWithLifecycle()
     val library by graph.library.library.collectAsStateWithLifecycle()
     val loadFailed by graph.library.loadFailed.collectAsStateWithLifecycle()
     val catalog by graph.catalog.catalog.collectAsStateWithLifecycle()
     val texts = kind.texts
     val blocks = library.of(kind)
+    val query = rememberTextFieldState()
+    val typed = query.text.toString().trim()
+    val hits by produceState<Map<String, Int>?>(null, blocks, typed) {
+        value = if (typed.isEmpty()) null else withContext(Dispatchers.Default) { hitsOf(typed, blocks) }
+    }
+    val shown = hits?.let { found -> blocks.filter { it.id in found } } ?: blocks
     val listState = rememberLazyListState()
     val reorder = rememberReorderState(listState, blocks.map { it.id }) { from, to -> graph.library.move(kind, from, to) }
     var creating by rememberSaveable { mutableStateOf(false) }
@@ -81,6 +97,7 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
 
     ListPage(
         toaster = toaster,
+        modifier = Modifier.imePadding(),
         state = listState,
         head = {
             PageHeader(stringResource(texts.plural), onBack, hint = stringResource(texts.description))
@@ -110,6 +127,15 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
                     ),
                 )
             }
+            if (blocks.size > AT_A_GLANCE) {
+                Field(
+                    state = query,
+                    label = stringResource(R.string.card_search),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                    onKeyboardAction = { keyboard?.hide() },
+                    modifier = Modifier.testTag("find-block"),
+                )
+            }
         },
     ) {
         when {
@@ -118,30 +144,36 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
                 Box(Modifier.fillMaxWidth().semantics { contentDescription = loading }, contentAlignment = Alignment.Center) { LargeSpinner() }
             }
             blocks.isEmpty() -> section("empty") { Note(stringResource(texts.empty)) }
+            shown.isEmpty() -> section("none") { Note(stringResource(R.string.editor_found_none)) }
             else -> {
                 groupGap()
-                itemsIndexed(blocks, key = { _, block -> block.id }) { index, block ->
+                itemsIndexed(shown, key = { _, block -> block.id }) { index, block ->
+                    val inCode = hits?.get(block.id) ?: 0
                     val dragging = reorder.dragging == block.id
                     val status = statuses[block.id]
                     LazyBand(
                         index = index,
-                        count = blocks.size,
+                        count = shown.size,
                         modifier = Modifier
                             .then(if (dragging) Modifier.zIndex(1f) else Modifier.animateItem())
                             .graphicsLayer { translationY = if (dragging) reorder.offset else 0f },
                     ) {
                         BlockRow(
                             block = block,
-                            status = status,
-                            reorder = reorder,
-                            moveActions = listOf(
-                                BlockAction(R.string.block_move_up, Icons.MoveUp, enabled = index > 0) { graph.library.move(kind, index, index - 1) },
-                                BlockAction(R.string.block_move_down, Icons.MoveDown, enabled = index < blocks.lastIndex) {
-                                    graph.library.move(kind, index, index + 1)
-                                },
-                            ),
+                            status = if (inCode > 0) BlockStatus(uses = pluralStringResource(R.plurals.block_hits, inCode, inCode)) else status,
+                            reorder = reorder.takeIf { hits == null },
+                            moveActions = if (hits != null) {
+                                emptyList()
+                            } else {
+                                listOf(
+                                    BlockAction(R.string.block_move_up, Icons.MoveUp, enabled = index > 0) { graph.library.move(kind, index, index - 1) },
+                                    BlockAction(R.string.block_move_down, Icons.MoveDown, enabled = index < blocks.lastIndex) {
+                                        graph.library.move(kind, index, index + 1)
+                                    },
+                                )
+                            },
                             actions = actionsFor(block, status?.outdated == true),
-                            onOpen = { onOpen(block.id) },
+                            onOpen = { onOpen(block.id, typed.takeIf { inCode > 0 }) },
                         )
                     }
                 }
@@ -157,13 +189,18 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
             initial = stringResource(texts.defaultName, blocks.size + 1),
             onConfirm = { name ->
                 creating = false
-                onOpen(graph.library.add(kind, name, starter).id)
+                onOpen(graph.library.add(kind, name, starter).id, null)
             },
             onDismiss = { creating = false },
         )
     }
     renaming?.let { library[it] }?.let { block -> RenameQuestion(graph.library, block, onDone = { renaming = null }) }
 }
+
+/** The blocks whose name or code holds [typed], with how often the code does. */
+private fun hitsOf(typed: String, blocks: List<Block>): Map<String, Int> =
+    blocks.associate { it.id to placesOf(typed, it.content, exact = false).size }
+        .filter { (id, inCode) -> inCode > 0 || typed.lowercase() in blocks.first { it.id == id }.name.lowercase() }
 
 @Composable
 private fun MusicPartsRow(graph: AppGraph, toaster: Toaster) {
@@ -258,3 +295,6 @@ private val Block.toggleGlyph: ImageVector
         kind == BlockKind.MODULE -> if (enabled) Icons.Hide else Icons.Show
         else -> if (enabled) Icons.TurnOff else Icons.TurnOn
     }
+
+/** The most blocks someone finds without looking for them. */
+private const val AT_A_GLANCE = 8

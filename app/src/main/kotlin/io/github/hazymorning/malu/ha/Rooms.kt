@@ -18,6 +18,8 @@ data class Rooms(
     val areaOf: Map<String, String> = emptyMap(),
     val leftOut: Set<String> = emptySet(),
     val deviceOf: Map<String, String> = emptyMap(),
+    /** The integration of each entity, such as `roku`. */
+    val platformOf: Map<String, String> = emptyMap(),
     /** A speaker's own player to the Music Assistant player on its device, where the device has one of each. */
     val twins: Map<String, String> = emptyMap(),
 ) {
@@ -40,23 +42,23 @@ data class Rooms(
             val areaOf = HashMap<String, String>()
             val leftOut = HashSet<String>()
             val deviceOf = HashMap<String, String>()
-            val assistant = HashSet<String>()
+            val platformOf = HashMap<String, String>()
             for (element in ((entities as? JsonObject)?.get("entities") as? JsonArray).orEmpty()) {
                 val entry = element as? JsonObject ?: continue
                 val id = entry.text("ei") ?: continue
                 val device = entry.text("di")
                 if (device != null) deviceOf[id] = device
-                if (entry.text("pl") == MUSIC_ASSISTANT) assistant += id
+                entry.text("pl")?.let { platformOf[id] = it }
                 val category = entry["ec"].let { it != null && it !is JsonNull }
                 if (entry.flag("hb") || category) leftOut += id
                 areaOf[id] = entry.text("ai")?.takeIf { it in ids } ?: device?.let(deviceArea::get) ?: continue
             }
             val players = deviceOf.keys.filter { it.startsWith("media_player.") }.groupBy(deviceOf::getValue).values
             val twins = players.mapNotNull { onDevice ->
-                val (theirs, own) = onDevice.partition { it in assistant }
+                val (theirs, own) = onDevice.partition { platformOf[it] == MUSIC_ASSISTANT }
                 if (theirs.size == 1 && own.size == 1) own.single() to theirs.single() else null
             }.toMap()
-            return Rooms(known, areaOf, leftOut, deviceOf, twins)
+            return Rooms(known, areaOf, leftOut, deviceOf, platformOf, twins)
         }
 
         private const val MUSIC_ASSISTANT = "music_assistant"

@@ -19,9 +19,11 @@ const messageHandlers = {
   },
   result: settleRequest,
   editing: setEditing,
+  picking: setPicking,
   close: closePopups,
   back: goBack,
   lead: openViewLink,
+  passing: () => send({ t: "passing", boxes: passingBoxes() }),
 };
 
 native.onmessage = ({ data }) => {
@@ -93,6 +95,27 @@ function skipTransitions() {
 
 const isInSight = ({ width, height, top, right, bottom, left }) =>
   width > 0 && height > 0 && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth;
+
+// The picture that shows first at the next start leaves out what is over by then, such as the song that played: whatever tells
+// in data-passing until when it holds, with what sticks out of it. In its place comes the color of the card it lies on.
+const PASSING_EDGE = 4;
+function passingBoxes() {
+  return Array.from(document.querySelectorAll("[data-passing]"), (element) => {
+    const box = element.getBoundingClientRect();
+    const color = isInSight(box) && colorBelow(element);
+    if (!color) return null;
+    const [left, top, right, bottom] = [box.left - PASSING_EDGE, box.top - PASSING_EDGE, box.right + PASSING_EDGE, box.bottom + PASSING_EDGE];
+    return { left, top, right, bottom, color, until: Number(element.dataset.passing) };
+  }).filter(Boolean);
+}
+
+function colorBelow(element) {
+  for (let card = element.parentElement; card; card = card.parentElement) {
+    const [alpha, ...color] = colorChannels(getComputedStyle(card).backgroundColor);
+    if (alpha >= OPAQUE) return hexColor(color);
+  }
+  return null;
+}
 
 // The page appears with the states the app holds and with the pictures in sight, or a moment later without those.
 async function reveal() {

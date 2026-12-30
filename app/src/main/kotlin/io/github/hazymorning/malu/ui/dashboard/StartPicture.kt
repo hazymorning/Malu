@@ -3,6 +3,9 @@ package io.github.hazymorning.malu.ui.dashboard
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -16,7 +19,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.eventFlow
 import io.github.hazymorning.malu.web.PageHost
+import io.github.hazymorning.malu.web.Passing
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
@@ -24,6 +29,8 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
@@ -44,10 +51,13 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val key = keyOf(activity)
         val name = matching(names(), key) ?: return null
-        return CompletableFuture.supplyAsync({ read(name, key) }, Dispatchers.IO.asExecutor()).exceptionally { null }
+        return CompletableFuture.supplyAsync({
+            readPicture(File(folder, name))?.takeIf { it.width == key.width && it.height == key.height }
+        }, Dispatchers.IO.asExecutor()).exceptionally { null }
     }
 
-    fun take(activity: Activity, page: String) {
+    /** What is [passing] may be over by the next start, so the picture knows until when to show it. */
+    fun take(activity: Activity, page: String, passing: Deferred<List<Passing>?>) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || page != this.page) return
         val key = keyOf(activity)
         val window = activity.window
@@ -56,7 +66,7 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
         val forgotten = forgotten
         try {
             PixelCopy.request(window, bitmap, { result ->
-                if (result == PixelCopy.SUCCESS) save(bitmap, key.name(page), page, forgotten) else bitmap.recycle()
+                if (result == PixelCopy.SUCCESS) save(bitmap, passing, key.name(page), page, forgotten) else bitmap.recycle()
             }, main)
         } catch (e: IllegalArgumentException) {
             // The window has no surface to copy: it is not shown yet, or no longer.
@@ -77,16 +87,16 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
         names().forEach { File(folder, it).delete() }
     }
 
-    private fun save(bitmap: Bitmap, name: String, page: String, forgotten: Int) {
+    private fun save(bitmap: Bitmap, passing: Deferred<List<Passing>?>, name: String, page: String, forgotten: Int) {
         scope.launch(Dispatchers.IO) {
             try {
+                val areas = passing.await() ?: return@launch
                 lock.withLock {
                     if (forgotten != this@StartPicture.forgotten || page != this@StartPicture.page) return@withLock
                     val part = File(folder, name + PART)
                     val kept = try {
                         folder.mkdirs()
-                        part.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) } &&
-                            part.renameTo(File(folder, name))
+                        writePicture(part, bitmap, areas) && part.renameTo(File(folder, name))
                     } catch (e: IOException) {
                         false
                     }
@@ -97,10 +107,6 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
             }
         }
     }
-
-    // Not into graphics memory: as the app starts, that takes far longer to get ready than the picture takes to be read.
-    private fun read(name: String, key: PictureKey): Bitmap? =
-        BitmapFactory.decodeFile(File(folder, name).path)?.takeIf { it.width == key.width && it.height == key.height }
 
     private fun names(): List<String> = folder.list()?.toList().orEmpty()
 
@@ -120,9 +126,29 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
 
     private companion object {
         const val PART = ".part"
-        // The picture shows for moments only, and under a fade.
-        const val QUALITY = 80
     }
+}
+
+/** The file tells first until when parts of the [picture] hold. */
+internal fun writePicture(file: File, picture: Bitmap, areas: List<Passing>): Boolean = DataOutputStream(file.outputStream().buffered()).use {
+    it.writeInt(areas.size)
+    for ((area, color, until) in areas) {
+        for (side in listOf(area.left, area.top, area.right, area.bottom)) it.writeFloat(side)
+        it.writeInt(color)
+        it.writeLong(until)
+    }
+    picture.compress(Bitmap.CompressFormat.JPEG, QUALITY, it)
+}
+
+/** The picture without what no longer holds. */
+internal fun readPicture(file: File): Bitmap? = DataInputStream(file.inputStream().buffered()).use {
+    val areas = List(it.readInt()) { _ -> Passing(RectF(it.readFloat(), it.readFloat(), it.readFloat(), it.readFloat()), it.readInt(), it.readLong()) }
+    // Not into graphics memory: as the app starts, that takes far longer to get ready than the picture takes to be read.
+    val picture = BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inMutable = true }) ?: return null
+    val canvas = Canvas(picture)
+    val now = System.currentTimeMillis()
+    for ((area, color, until) in areas) if (until < now) canvas.drawRect(area, Paint().apply { this.color = color })
+    picture
 }
 
 internal data class PictureKey(
@@ -156,7 +182,7 @@ internal fun KeepStartPicture(pictures: StartPicture, host: PageHost, page: Stri
     LaunchedEffect(host, page, atStart) {
         if (!atStart || page == null) return@LaunchedEffect
         fun keep() {
-            if (host.webView?.scrollY == 0) pictures.take(activity, page)
+            if (host.webView?.scrollY == 0) pictures.take(activity, page, host.passing())
         }
         delay(START_SETTLE)
         if (host.untouchedFor(START_UNTOUCHED)) keep()
@@ -165,6 +191,8 @@ internal fun KeepStartPicture(pictures: StartPicture, host: PageHost, page: Stri
     }
 }
 
-private const val PICTURE = ".jpg"
+private const val PICTURE = ".start"
+// The picture shows for moments only, and under a fade.
+private const val QUALITY = 80
 private const val START_SETTLE = 1_500L
 private const val START_UNTOUCHED = 1_000L

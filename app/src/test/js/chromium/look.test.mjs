@@ -67,7 +67,7 @@ test("a stylesheet's own rules for a card or a key win over the press the parts 
 test("every kind of card looks the same at rest and the same while it is on, and one that can do nothing is pale", async () => {
   const board = await dashboard([
     `<div id="rest"><button class="tile"></button><button class="scene"></button><button class="chip"></button><div class="todo-item"></div>
-      <div class="day"></div><div class="chart"><p>21°</p></div><button class="tile" data-active data-match="{}"></button></div>
+      <div class="days"><p>8°</p></div><div class="chart"><p>21°</p></div><button class="tile" data-active data-match="{}"></button></div>
     <div id="on"><button class="tile" data-active></button><button class="tile on"></button><button class="scene on"></button>
       <button class="chip on"></button><div class="todo-item editing"></div><button class="tile on" data-active data-match="{}"></button></div>
     <div id="idle"><button class="tile" disabled></button><button class="tile on" disabled></button></div>`,
@@ -218,6 +218,15 @@ test("keys stand on the lines of the cards, and a remote's pad has its arrows ar
   assert.ok(box.up.top < box.ok.top && box.ok.top < box.down.top && box.left.right < box.ok.left && box.ok.right < box.right.left);
 });
 
+test("the faces of who lives here stand at the right of the bar, with or without a key before them", async () => {
+  const people = `<a class="people"><span class="face">A</span><span class="face">B</span></a>`;
+  for (const key of ["", `<a class="round key"></a>`]) {
+    const board = await dashboard([`<div class="top">${key}${people}</div>`], { styles: [parts, malu("style-views.css")].join("\n") });
+    const [bar, faces] = await board.page.evaluate(() => [".top", ".people"].map((part) => document.querySelector(part).getBoundingClientRect().right));
+    assert.equal(faces, bar, key);
+  }
+});
+
 test("a pad leaves its upper corners to the key before it and the one after it, flush with its top and with the cards", async () => {
   const key = `<button class="tile key"></button>`;
   const board = await dashboard([`<div class="grid"><div class="tile wide"></div><div class="pad-corners">${key}<div class="pad">${key.repeat(5)}</div>${key}</div></div>`],
@@ -269,7 +278,7 @@ test("a sheet has as much room above its first line as beside it and no grip, an
     const sheet = document.getElementById("sheet");
     sheet.showPopover();
     const { paddingTop, paddingLeft } = getComputedStyle(sheet);
-    return [paddingTop === paddingLeft, getComputedStyle(sheet, "::before").content, ...Array.from(document.querySelectorAll(".cover .icon"), (icon) => icon.checkVisibility({ visibilityProperty: true }))];
+    return [paddingTop === paddingLeft, getComputedStyle(sheet, "::before").content, ...Array.from(document.querySelectorAll(".cover .icon"), (icon) => icon.checkVisibility({ opacityProperty: true }))];
   });
   assert.deepEqual(seen, [true, "none", true, false]);
 });
@@ -302,6 +311,32 @@ test("chips stand in twos or threes by their number, or as a card says, and thei
   })));
   assert.deepEqual(seen.map(({ columns }) => columns), [2, 2, 3, 2, 3, 3, 3, 2, 3]);
   assert.ok(seen.every(({ cut }) => !cut));
+});
+
+test("a forecast lies as far from its card on all sides, scrolls to its last day and never makes the page wider", async () => {
+  const look = ["style-basics.css", "style-parts.css", "style-views.css"].map(malu).join("\n");
+  const states = { "weather.home": { entity_id: "weather.home", state: "rainy", attributes: { supported_features: 1 } } };
+  for (const count of [2, 9]) {
+    const board = await dashboard([`<section><div class="days" data-forecast="weather.home"></div></section>`], { states, parts: SCRIPTS.map(malu), styles: look });
+    const [{ id }] = await board.told("call");
+    const today = new Date();
+    const forecast = Array.from({ length: count }, (_, i) => ({
+      datetime: new Date(today.getFullYear(), today.getMonth(), today.getDate() + i).toISOString(), condition: "rainy",
+      temperature: 10 - i, templow: -i, precipitation_probability: 100,
+    }));
+    await board.native({ t: "result", id, ok: true, response: { "weather.home": { forecast } } });
+    await board.page.waitForSelector(".day .wet");
+    const room = await board.page.evaluate(() => {
+      const card = document.querySelector(".days");
+      const { left, top, right, bottom } = card.getBoundingClientRect();
+      const far = (side, pick) => pick(...[...card.querySelectorAll(".day > *")].map((part) => part.getBoundingClientRect()[side]));
+      const start = [far("left", Math.min) - left, far("top", Math.min) - top, bottom - far("bottom", Math.max)];
+      const scrolls = card.scrollWidth > card.clientWidth;
+      card.scrollLeft = 1e4;
+      return { sides: [...start, right - far("right", Math.max)].map(Math.round), scrolls, wider: document.documentElement.scrollWidth - innerWidth };
+    });
+    assert.deepEqual(room, { sides: [24, 24, 24, 24], scrolls: count === 9, wider: 0 });
+  }
 });
 
 test("a title goes with a chart, a forecast or a map that has nothing to show, and comes with what they get", async () => {
@@ -353,7 +388,7 @@ test("a level ends at its share in a sharp edge, on a card that is on and on one
 });
 
 test("a chart has its height before the words under it come", async () => {
-  const chart = (words) => `<div class="chart heat"><p class="changes">${words}</p><p class="note"><span class="key" hidden></span><span class="spent">${words}</span></p></div>`;
+  const chart = (words) => `<div class="chart room-chart heat"><p class="changes">${words}</p><div class="said"><p><b>${words && "Heating"}</b> <span>${words}</span></p></div></div>`;
   const board = await dashboard([chart(""), chart("On for 2 h.")], { styles: [parts, malu("style-views.css")].join("\n") });
   const [before, after] = await board.page.evaluate(() => [...document.querySelectorAll(".chart")].map((each) => each.offsetHeight));
   assert.equal(before, after);

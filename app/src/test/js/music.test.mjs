@@ -147,6 +147,24 @@ test("radio from Music Assistant has no shuffle, repeat or previous, and its twi
   assert.deepEqual([...page.document.querySelectorAll(".mini-card button")].map((each) => each.dataset.action.split(".")[1]), ["media_play_pause", "media_next_track"]);
 });
 
+test("a line says that music plays, or the radio, and of a speaker in a group what its leader does", async (t) => {
+  const twin = "media_player.hall_2";
+  const modules = [LINKS, `<p id="line" data-count="${HALL} ${DEN}" data-none="Quiet"></p>`,
+    player([HALL, DEN]).replace(`data-speaker="${HALL}"`, `data-speaker="${HALL}" data-twin="${twin}"`)];
+  const page = await home(t, [speaker(HALL, "idle"), speaker(DEN, "idle"), speaker(twin, "idle")], { modules });
+  const says = async (...entities) => {
+    changed(page, ...entities);
+    await page.tick(20);
+    return page.$("#line").textContent;
+  };
+  assert.equal(await says(), "Quiet");
+  assert.equal(await says(speaker(DEN, "playing", song("One"))), "Music playing");
+  assert.equal(await says(speaker(DEN, "idle"), speaker(HALL, "playing"),
+    speaker(twin, "playing", song("Morning show", { app_id: "music_assistant", media_content_id: "library://radio/7" }))), "Radio playing", "its twin knows what plays");
+  assert.equal(await says(speaker(twin, "idle"), speaker(HALL, "paused", song("One", both())), speaker(DEN, "playing", both())), "Quiet");
+  assert.equal(await says(speaker(HALL, "playing", song("One", both()))), "Music playing");
+});
+
 test("the keys of a book or an episode jump within it, each from where the last one led, and it has no shuffle and no repeat", async (t) => {
   const book = (more = {}) => speaker(HALL, "playing", song("Chapter one", { supported_features: ALL | 2, shuffle: false, repeat: "off",
     media_content_id: "library://audiobook/7", media_duration: 3600, media_position: 600, media_position_updated_at: new Date(NOW).toISOString(), ...more }));

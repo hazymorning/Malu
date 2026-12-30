@@ -17,8 +17,11 @@ object Cards {
         operator fun invoke(@StringRes text: Int): String = string(text)
     }
 
-    /** With [where] the tile is a favorite that names the place it comes from; its status and its more-info view also tell of [info]. */
-    fun tile(entity: EntityState, name: String, where: String? = null, info: List<EntityState> = emptyList()): String {
+    /**
+     * With [where] the tile is a favorite that names the place it comes from; its status and its more-info view also tell of
+     * [info]. The more-info view of a TV has the keys of its [remote], which names an entity and its commands.
+     */
+    fun tile(entity: EntityState, name: String, where: String? = null, info: List<EntityState> = emptyList(), remote: String? = null): String {
         val id = entity.entityId
         val action = actionOf(entity)
         val dims = entity.domain == "light" && entity.dims()
@@ -30,6 +33,7 @@ object Cards {
             add("data-entity" to id)
             if (action != null) add("data-action" to action)
             if (action == null || info.isNotEmpty()) add("data-info" to ids(info).ifEmpty { null })
+            if (remote != null) add("data-remote" to remote)
             if (dims) add("data-drag" to "light")
             // A thermostat is in its mode all season; its tile stands out while it does something about it.
             if ("hvac_action" in entity.attributes) add("data-match" to AT_WORK)
@@ -45,7 +49,11 @@ object Cards {
             attributes = attributes,
             icon = (if (dims) FILL else "") + icon(iconOf(entity), attributes = if (entity.domain == "weather") attr("data-weather", id) else ""),
             face = escape(name),
-            status = if (entity.domain == "switch" && info.any { it.isPower() }) show(id, "power") else statusOf(entity),
+            status = when {
+                entity.domain == "switch" && info.any { it.isPower() } -> show(id, "power")
+                entity.domain == "sensor" -> (listOf(entity) + info).joinToString(" · ", transform = ::statusOf)
+                else -> statusOf(entity)
+            },
         )
     }
 
@@ -84,6 +92,26 @@ object Cards {
         status = show(entity.entityId, "state"),
     )
 
+    /** The days to come in one card, which opens the more-info view of the weather. */
+    fun forecast(entity: EntityState): String =
+        """<div class="days"${attr("data-forecast", entity.entityId)}${attr("data-info", entity.entityId)}></div>"""
+
+    /** What a sensor of Germany's weather service warns of, only while it does. */
+    fun warning(entity: EntityState, texts: Texts): String = built(
+        tag = "button",
+        classes = "tile heat wide when-on",
+        attributes = listOf(
+            "data-entity" to entity.entityId, "data-name" to texts(R.string.example_weather_warning),
+            "data-count" to warns(entity), "data-mark" to null, "data-info" to null,
+        ),
+        icon = icon("warning"),
+        face = show(entity.entityId, "warning"),
+        status = show(entity.entityId, "warned"),
+    )
+
+    /** Its state is the level it warns of. */
+    fun warns(entity: EntityState) = "${entity.entityId}>0"
+
     /** One reading of many rooms: the least and the most of them; its more-info view shows them all. */
     fun range(sensors: List<EntityState>, texts: Texts): String {
         val warmth = sensors.first().deviceClass() == "temperature"
@@ -111,8 +139,6 @@ object Cards {
     fun camera(entity: EntityState, name: String): String =
         """<figure class="camera"${attr("data-entity", entity.entityId)}><img${attr("data-camera", entity.entityId)} alt="">""" +
             """<figcaption class="name">${escape(name)}</figcaption></figure>"""
-
-    fun todo(entity: EntityState): String = """<div class="todo"${attr("data-todo", entity.entityId)} data-most="$MAX_ITEMS"></div>"""
 
     fun grid(tiles: List<String>, look: String = "grid"): String = tiles.joinToString("\n", """<div class="$look">""" + "\n", "\n</div>") { "  $it" }
 
@@ -173,10 +199,17 @@ object Cards {
 
     fun EntityState.groups(): Boolean = features() and GROUPING != 0
 
+    fun EntityState.foretells(): Boolean = features() and FORECAST_DAILY != 0
+
     fun EntityState.bluetooth(): String? = attributes.texts("source_list").firstOrNull { it.contains("bluetooth", ignoreCase = true) }
 
     /** An air purifier runs all day and says nothing about whether a room is in use. */
     fun EntityState.isPurifier(): Boolean = PURIFIER.containsMatchIn("$entityId $friendlyName ${attribute("icon").orEmpty()}")
+
+    fun EntityState.isOpening(): Boolean = domain == "binary_sensor" && deviceClass() in OPENINGS
+
+    /** Many contacts call every window a door, so its name counts too. */
+    fun EntityState.isWindow(): Boolean = isOpening() && (deviceClass() == "window" || WINDOW.containsMatchIn("$entityId $friendlyName"))
 
     fun EntityState.isBattery(): Boolean = domain == "sensor" && deviceClass() == "battery"
 
@@ -244,7 +277,8 @@ object Cards {
             "calendar" -> show(id, "event")
             "todo" -> show(id, "todo")
             "sensor", "number", "input_number" -> show(id, formatOf(entity))
-            "binary_sensor" -> show(id, if (entity.deviceClass() in OPENINGS) "opening" else "binary")
+            "binary_sensor" -> show(id, if (entity.isOpening()) "opening" else "binary")
+            "person" -> show(id, "stays")
             "input_select", "select", "counter" -> show(id, "raw")
             else -> show(id, "state")
         }
@@ -279,12 +313,13 @@ object Cards {
     private val SWITCHING = setOf("light", "switch", "input_boolean", "automation")
 
     /** What the second line of these says takes the width of two tiles. */
-    private val WORDY = setOf("weather", "calendar")
+    private val WORDY = setOf("weather", "calendar", "person")
     private const val AT_WORK = """{"attribute":"hvac_action","value":["preheating","heating","cooling","drying","fan"]}"""
-    val OPENINGS = setOf("door", "window", "opening", "garage_door")
+    private val OPENINGS = setOf("door", "window", "opening", "garage_door")
+    private val WINDOW = Regex("window|fenster|balcon|balkon|patio|terrass", RegexOption.IGNORE_CASE)
     private const val VOLUME_SET = 4
     private const val GROUPING = 524288
-    private const val MAX_ITEMS = 8
+    private const val FORECAST_DAILY = 1
     private const val SCENES_AT_A_GLANCE = 3
     private const val TONES = 6
     private const val FILL = """<span class="fill"></span>"""

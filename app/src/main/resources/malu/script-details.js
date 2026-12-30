@@ -1,8 +1,8 @@
 // Malu script: details. The more-info view of a device and what it shows for each kind of device.
 (window.maluStyle ??= []).push((style) => {
   const {
-    html, all, refuse, valid, exists, domainOf, friendly, listOf, setText, fill, esc, still, MOVE, readJSON, answers,
-    OPENINGS, DETECTIONS, number, named, isPower, attempt, draw, unveil, OPENS, supports, TINT_OF, tintOf, attributes, live, grid,
+    html, all, refuse, valid, exists, domainOf, friendly, listOf, setText, made, esc, still, MOVE, readJSON, answers,
+    DETECTIONS, number, named, isPower, attempt, draw, unveil, OPENS, supports, TINT_OF, tintOf, attributes, live, grid,
     chips, nameOf, tile: tileMarkup, chip, chart, onHold, T, texts, share,
   } = style;
 
@@ -105,6 +105,7 @@
       status: statusOf(card, view),
       action: (source.dataset.action || card.dataset.action || "").trim(),
       params: source.dataset.params || card.dataset.params || "",
+      remote: card.dataset.remote,
     };
   }
   function specOf({ ids, from }) {
@@ -269,10 +270,9 @@
   function binaryBlocks(state, entity) {
     const [id] = state.ids;
     const kind = entity.attributes.device_class;
-    const [active, none] = OPENINGS.has(kind) ? [T.openWord, T.alwaysClosed] : DETECTIONS.has(kind) ? [T.detectedWord, T.neverDetected]
+    const [active, none] = DETECTIONS.has(kind) ? [T.detectedWord, T.neverDetected]
       : kind === "lock" ? [T.unlockedWord, T.alwaysLocked] : [T.onWord, T.alwaysOff];
-    const format = OPENINGS.has(kind) ? "opening" : "binary";
-    return [head(state, { status: live(id, format) }), block(T.history, chart(id, "band", state.tint, { word: active, none, format }), "history")];
+    return [head(state, { status: live(id, "binary") }), block(T.history, chart(id, "band", state.tint, { word: active, none, format: "binary" }), "history")];
   }
 
   function coverBlocks(state, entity) {
@@ -375,6 +375,20 @@
     select: selectBlocks, script: scriptBlocks, schedule: scheduleBlocks,
   };
 
+  // A block that stays as it is keeps its place in the page, and with it a map its picture and a chart its drawing.
+  const standing = new WeakMap();
+  function show(body, blocks) {
+    const before = standing.get(body) ?? new Map();
+    const now = new Map(blocks.map((markup) => [markup, before.get(markup) ?? made(markup)]));
+    for (const [markup, part] of before) if (!now.has(markup)) part.remove();
+    let at = body.firstElementChild;
+    for (const part of now.values()) {
+      if (part === at) at = at.nextElementSibling;
+      else body.insertBefore(part, at);
+    }
+    standing.set(body, now);
+  }
+
   // A more-info view is built from its card and its entity as it opens, and anew where either changes what it holds, such as
   // the keys of a player that wakes up.
   const detailsAgain = draw(".info", (section) => {
@@ -390,7 +404,7 @@
       blocks = plainBlocks(spec);
       attempt(() => { blocks = (BUILDERS[domainOf(id)] ?? plainBlocks)(spec, entity); });
     }
-    fill(section.querySelector(".info-body"), blocks.filter(Boolean).join(""));
+    show(section.querySelector(".info-body"), blocks.filter(Boolean));
   });
   // Its card may come into the page after it.
   addEventListener("malu-modules", detailsAgain);

@@ -51,8 +51,8 @@ class PageHostTest {
     private fun desk(state: String) =
         graph.entities.announce(setOf("light.desk"), HaJson.parseToJsonElement("""{"a":{"light.desk":{"s":"$state"}}}""").jsonObject)
 
-    private fun states(state: String) =
-        """{"t":"states","changed":{"light.desk":{"entity_id":"light.desk","state":"$state","attributes":{}}}}"""
+    private fun states(state: String, first: Boolean = false) =
+        """{"t":"states",${if (first) """"live":true,""" else ""}"changed":{"light.desk":{"entity_id":"light.desk","state":"$state","attributes":{}}}}"""
 
     @Before
     fun open() {
@@ -93,9 +93,9 @@ class PageHostTest {
         view.load()
         desk("on")
         view.say("hello")
-        assertEquals(listOf(states("on")), heard(1))
+        assertEquals(listOf(states("on", first = true)), heard(1))
         desk("off")
-        assertEquals(listOf(states("on"), states("off")), heard(2))
+        assertEquals(listOf(states("on", first = true), states("off")), heard(2))
     }
 
     @Test
@@ -104,7 +104,7 @@ class PageHostTest {
         host.show(page(lights))
         view.load()
         view.say("hello")
-        assertEquals(listOf("""{"t":"states"}"""), heard(1))
+        assertEquals(listOf("""{"t":"states","live":true}"""), heard(1))
     }
 
     @Test
@@ -116,7 +116,7 @@ class PageHostTest {
         view.say("hello")
         assertEquals("the page shows at once what the app remembers", listOf("""{"t":"states"}"""), heard(1))
         desk("on")
-        assertEquals(states("on"), heard(2).last())
+        assertEquals(states("on", first = true), heard(2).last())
     }
 
     @Test

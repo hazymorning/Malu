@@ -45,6 +45,7 @@ class ExamplesTest {
             "media_player.living_room_tv", "on", "friendly_name" to "Living Room TV", "device_class" to "tv", "app_name" to "Netflix",
             "supported_features" to 21437, "volume_level" to 0.2,
         ),
+        entity("remote.living_room_tv", "on", "friendly_name" to "Living Room TV", "supported_features" to 4),
         entity(
             "media_player.living_room_speaker", "playing", "friendly_name" to "Living Room Speaker", "media_title" to "Slow Morning",
             "media_artist" to "The Quiet Rooms", "entity_picture" to "/api/media_player_proxy/media_player.living_room_speaker?token=abc",
@@ -95,6 +96,7 @@ class ExamplesTest {
             "wind_speed" to 14.4, "wind_speed_unit" to "km/h", "pressure" to 1016, "pressure_unit" to "hPa", "cloud_coverage" to 75,
             "supported_features" to 3,
         ),
+        entity("sensor.weather_warnings", "0", "friendly_name" to "Current warning level", "warning_count" to 0),
         entity("person.alex", "home", "friendly_name" to "Alex"),
         entity("person.sam", "not_home", "friendly_name" to "Sam"),
         entity("calendar.family", "off", "friendly_name" to "Family", "message" to "Dentist", "start_time" to "2026-12-14 10:00:00", "end_time" to "2026-12-14 11:00:00"),
@@ -109,6 +111,7 @@ class ExamplesTest {
         entity("image.robot_map", "2026-12-18T15:00:00+00:00", "friendly_name" to "Robot Map"),
         entity("lock.front_door", "locked", "friendly_name" to "Front Door", "supported_features" to 0),
         temperature("sensor.outdoor_temperature", "Outdoor Temperature", "7.4"),
+        humidity("sensor.outdoor_humidity", "Outdoor Humidity", "81"),
         entity("script.good_night", "off", "friendly_name" to "Good Night", "last_triggered" to null),
         entity("camera.front_door", "idle", "friendly_name" to "Front Door Camera", "entity_picture" to "/api/camera_proxy/camera.front_door?token=abc"),
         entity("automation.morning", "on", "friendly_name" to "Morning"),
@@ -131,6 +134,7 @@ class ExamplesTest {
             add(buildJsonObject { put("id", "climate_sensor"); put("area_id", "kitchen") })
             add(buildJsonObject { put("id", "kitchen_speaker"); put("area_id", "kitchen") })
             add(buildJsonObject { put("id", "robot"); put("area_id", null as String?) })
+            add(buildJsonObject { put("id", "outdoors"); put("area_id", null as String?) })
             add(buildJsonObject { put("id", "plug"); put("area_id", "kitchen") })
         },
         buildJsonObject {
@@ -148,7 +152,8 @@ class ExamplesTest {
                     ),
                 )
                 for ((area, ids) in own) for (id in ids) add(entry(id, area = area))
-                add(entry("media_player.living_room_tv", device = "tv"))
+                add(entry("media_player.living_room_tv", device = "tv", platform = "androidtv_remote"))
+                add(entry("remote.living_room_tv", device = "tv", platform = "androidtv_remote"))
                 add(entry("sensor.kitchen_temperature", device = "climate_sensor"))
                 add(entry("sensor.kitchen_humidity", device = "climate_sensor"))
                 add(entry("media_player.kitchen_speaker", device = "kitchen_speaker", platform = "linkplay"))
@@ -161,6 +166,9 @@ class ExamplesTest {
                     add(entry(id, device = "robot", category = 1))
                 }
                 add(entry("image.robot_map", device = "robot"))
+                add(entry("sensor.outdoor_temperature", device = "outdoors"))
+                add(entry("sensor.outdoor_humidity", device = "outdoors"))
+                add(entry("sensor.weather_warnings", platform = "dwd_weather_warnings"))
                 add(entry("light.all_lamps", platform = "group"))
                 add(entry("light.helper", area = "living_room", hidden = true))
                 add(entry("sensor.living_room_signal", area = "living_room", category = 1))
@@ -194,12 +202,14 @@ class ExamplesTest {
 
     private fun values(html: String, attribute: String) = Regex("""\s$attribute="([^"]*)"""").findAll(html).map { it.groupValues[1] }.toList()
 
+    private fun tile(html: String, id: String) = Regex("""<(\w+) class="tile[^"]*" data-entity="${Regex.escape(id)}".*?</\1>""").find(html)?.value.orEmpty()
+
     private fun named(html: String): Set<String> {
         val lists = listOf(
             "data-entity", "data-fav", "data-favorites", "data-count", "data-info", "data-speakers", "data-speaker", "data-twin", "data-person",
             "data-camera", "data-today", "data-forecast", "data-temperature", "data-humidity", "data-windows", "data-vacuums", "data-people",
-            "data-outside", "data-weather", "data-todo",
-        ).flatMap { values(html, it) }.flatMap { it.split(' ') }.map { it.substringBefore('>') }
+            "data-outside", "data-weather",
+        ).flatMap { values(html, it) }.flatMap { it.split(' ') }.map { it.substringBefore('>') } + values(html, "data-remote").map { it.substringBefore(' ') }
         val shown = values(html, "data-show").flatMap { it.substringBefore(' ').substringBefore(':').split(',') }
         return (lists + shown).filter { it.isNotEmpty() }.toSet()
     }
@@ -274,7 +284,7 @@ class ExamplesTest {
     @Test
     fun whatLiesInNoRoomShowsInMoreAndWhatHomeAssistantHidesNowhere() {
         val more = modules(blocks).filter { Examples.MORE in Cards.viewsOf(it.content) }.joinToString("\n") { it.content }
-        for (id in listOf("weather.home", "person.alex", "calendar.family", "vacuum.robot", "lock.front_door", "sensor.outdoor_temperature", "script.good_night", "camera.front_door")) {
+        for (id in listOf("weather.home", "calendar.family", "todo.ideas", "vacuum.robot", "lock.front_door", "sensor.outdoor_temperature", "script.good_night", "camera.front_door")) {
             assertTrue(id, more.contains("\"$id"))
         }
         assertEquals(listOf("More · Climate", "More · Devices", "More · Cameras"), modules(blocks).map { it.name }.filter { it.startsWith("More · ") && it != "More · Header" })
@@ -283,12 +293,92 @@ class ExamplesTest {
     }
 
     @Test
-    fun moreSaysWhatTheDayBringsThenHowTheHomeIsThenWhoIsThereAndThenTheRest() {
+    fun moreSaysWhatTheDayBringsThenHowTheHomeIsAndThenTheRest() {
         val names = modules(blocks).map { it.name }
         assertEquals(
-            listOf("More · Header", "Weather", "Calendar", "Ideas", "Shopping List", "More · Climate", "People · Header", "People", "More · Devices", "More · Cameras"),
+            listOf("More · Header", "Weather", "Calendar", "Lists", "More · Climate", "More · Devices", "More · Cameras", "People · Header", "People"),
             names.subList(names.indexOf("More · Header"), names.indexOf("More info")),
         )
+        assertFalse("the people have a view of their own", modules(blocks).filter { Examples.MORE in Cards.viewsOf(it.content) }.any { it.content.contains("person.") })
+    }
+
+    @Test
+    fun theWeatherShowsItsNextDaysWhereItsServiceForetellsThem() {
+        val days = """<div class="days" data-forecast="weather.home" data-info="weather.home"></div>"""
+        val weather = module(blocks, "Weather")
+        assertTrue(weather, weather.endsWith("\n    $days\n  </div>\n</section>"))
+
+        val second = entity("weather.lake", "sunny", "friendly_name" to "Lake", "supported_features" to 1)
+        val both = module(dashboard(home + second), "Weather")
+        assertTrue(both, both.contains(days) && both.contains("""data-entity="weather.lake""""))
+
+        val now = entity("weather.home", "cloudy", "friendly_name" to "Forecast Home", "temperature" to 7.5)
+        val tile = module(dashboard(home.filter { it.entityId != now.entityId } + now), "Weather")
+        assertTrue(tile, tile.contains("""data-weather="weather.home"""") && !tile.contains("data-forecast"))
+    }
+
+    @Test
+    fun aWarningOfTheWeatherShowsOnlyWhileThereIsOneAndTheKeyToMoreCountsIt() {
+        val weather = module(blocks, "Weather")
+        assertEquals(
+            """<button class="tile heat wide when-on" data-entity="sensor.weather_warnings" data-name="Weather warning" data-count="sensor.weather_warnings>0" data-mark data-info>""" +
+                """<svg class="icon"><use href="#warning"/></svg><span class="text"><span class="name"><span data-show="sensor.weather_warnings warning"></span></span>""" +
+                """<span class="status"><span data-show="sensor.weather_warnings warned"></span></span></span></button>""",
+            tile(weather, "sensor.weather_warnings"),
+        )
+        assertTrue("it stands above the days", weather.indexOf("when-on") < weather.indexOf("data-forecast"))
+        assertTrue(module(blocks, "Top bar").contains("""<svg class="icon"><use href="#menu"/></svg><span class="badge" data-count="sensor.weather_warnings>0"></span></a>"""))
+        assertFalse("it has no tile elsewhere", modules(blocks).any { it.name != "Weather" && it.content.contains("data-entity=\"sensor.weather_warnings\"") })
+
+        val calm = home.filter { it.entityId != "sensor.weather_warnings" }
+        assertFalse(page(dashboard(calm)).contains("when-on"))
+        assertTrue(module(dashboard(calm), "Top bar").contains("""<use href="#menu"/></svg></a>"""))
+    }
+
+    @Test
+    fun aTvWithARemoteGetsItsKeys() {
+        val keys = """ data-info data-remote="remote.living_room_tv DPAD_UP DPAD_LEFT DPAD_CENTER DPAD_RIGHT DPAD_DOWN BACK HOME" """
+        assertTrue(tile(module(blocks, "Living Room · Media"), "media_player.living_room_tv").contains(keys.trimEnd()))
+        assertTrue("also as a favorite", module(blocks, "Favorites").contains("""data-entity="media_player.living_room_tv"${keys.trimEnd()}"""))
+        assertEquals("no other player has any", 2, values(html, "data-remote").size)
+
+        // The commands go by the integration of the remote; without knowing them there are no keys.
+        fun by(platform: String) = page(dashboard(home, registry.copy(platformOf = registry.platformOf + ("remote.living_room_tv" to platform))))
+        assertTrue(by("samsungtv").contains("""data-remote="remote.living_room_tv KEY_UP KEY_LEFT KEY_ENTER KEY_RIGHT KEY_DOWN KEY_RETURN KEY_HOME""""))
+        assertFalse(by("webostv").contains("data-remote"))
+        assertFalse(page(dashboard(home, registry.copy(deviceOf = registry.deviceOf - "remote.living_room_tv"))).contains("data-remote"))
+    }
+
+    @Test
+    fun howWarmAndHowHumidItIsAtOneSensorStandsOnOneTile() {
+        val climate = module(blocks, "More · Climate")
+        assertEquals(
+            """<button class="tile air" data-entity="sensor.outdoor_temperature" data-info="sensor.outdoor_humidity"><svg class="icon"><use href="#heat"/></svg>""" +
+                """<span class="text"><span class="name">Outdoor</span><span class="status"><span data-show="sensor.outdoor_temperature temp"></span> · """ +
+                """<span data-show="sensor.outdoor_humidity pct"></span></span></span></button>""",
+            tile(climate, "sensor.outdoor_temperature"),
+        )
+        assertFalse(climate, climate.contains("""data-entity="sensor.outdoor_humidity""""))
+        assertEquals("Balcony", Examples.sharedName("Balcony temperature", "Balcony humidity"))
+        assertEquals("", Examples.sharedName("Temperature outdoors", "Humidity outdoors"))
+
+        // Two names without a word in common, and two sensors on different devices, keep a tile each.
+        val odd = home.map { if (it.entityId == "sensor.outdoor_humidity") humidity(it.entityId, "Rain gauge", "81") else it }
+        assertTrue(module(dashboard(odd), "More · Climate").contains("""data-entity="sensor.outdoor_humidity""""))
+        val apart = registry.copy(deviceOf = registry.deviceOf + ("sensor.outdoor_humidity" to "another"))
+        assertTrue(module(dashboard(home, apart), "More · Climate").contains("""data-entity="sensor.outdoor_humidity""""))
+    }
+
+    @Test
+    fun aWindowTellsHowWarmItIsInItsRoom() {
+        assertTrue(tile(module(blocks, "Living Room · Climate"), "binary_sensor.living_room_window").contains("""data-info="sensor.living_room_temperature""""))
+        assertTrue("outside the rooms no sensor stands for it", tile(module(dashboard(home, Rooms.NONE), "Our Home · Climate"), "binary_sensor.living_room_window").contains(" data-info>"))
+        // Many contacts call every window a door.
+        val door = home.map { if (it.entityId == "binary_sensor.kitchen_window") entity(it.entityId, "on", "friendly_name" to "Kitchen Window", "device_class" to "door") else it }
+        assertEquals("binary_sensor.kitchen_window", values(module(dashboard(door), "Kitchen · Header"), "data-count").single().split(' ').last())
+        val gate = door.map { if (it.entityId == "binary_sensor.kitchen_window") entity("binary_sensor.kitchen_entrance", "on", "friendly_name" to "Kitchen Entrance", "device_class" to "door") else it }
+        val rooms = registry.copy(areaOf = registry.areaOf + ("binary_sensor.kitchen_entrance" to "kitchen"))
+        assertFalse(values(module(dashboard(gate, rooms), "Kitchen · Header"), "data-count").single().contains("binary_sensor"))
     }
 
     @Test
@@ -469,14 +559,11 @@ class ExamplesTest {
     }
 
     @Test
-    fun eachToDoListHasItsPartInMore() {
-        val lists = modules(blocks).filter { it.content.contains("data-todo") }
-        assertEquals(listOf("Ideas", "Shopping List"), lists.map { it.name })
-        assertEquals(
-            "<section data-view=\"more\" data-where=\"To-do list\">\n  <div class=\"section-head\"><h2>Shopping List</h2></div>\n" +
-                "  <div class=\"todo\" data-todo=\"todo.shopping_list\" data-most=\"8\"></div>\n</section>",
-            lists.last().content,
-        )
+    fun theToDoListsStandSideBySideInMore() {
+        val lists = module(blocks, "Lists")
+        assertTrue(lists, lists.startsWith("<section data-view=\"more\" data-where=\"To-do list\">\n  <div class=\"section-head\"><h2>Lists</h2></div>\n  <div class=\"grid\">\n"))
+        assertEquals(listOf("todo.ideas", "todo.shopping_list"), values(lists, "data-entity"))
+        assertFalse("each opens its items", lists.contains("wide") || lists.contains("data-action"))
         checkViews(blocks)
     }
 
@@ -540,13 +627,24 @@ class ExamplesTest {
                 "</span></p>\n  <h1>People</h1>\n</header>",
             module(blocks, "People · Header"),
         )
-        val people = module(blocks, "People")
-        assertTrue(people, people.startsWith("""<section data-view="more people">""" + "\n" + """  <div class="section-head" data-in="more"><h2>People</h2></div>"""))
+        assertEquals(
+            "<section data-view=\"people\">\n  <div class=\"grid\">\n" + listOf("alex" to "Alex", "sam" to "Sam").joinToString("") { (id, name) ->
+                """    <button class="tile wide life" data-entity="person.$id" data-info><svg class="icon"><use href="#person"/></svg>""" +
+                    """<span class="text"><span class="name">$name</span><span class="status"><span data-show="person.$id stays"></span></span></span></button>""" + "\n"
+            } + "  </div>\n</section>",
+            module(blocks, "People"),
+        )
         assertTrue(Examples.PEOPLE in Cards.viewsOf(module(blocks, "Back")))
         val de = texts("values-de")
         val german = page(dashboard(home, texts = de))
         assertTrue(german.contains("data-none=\"${de.string(R.string.example_nobody_home)}\""))
         checkViews(blocks)
+
+        // Where people are all there is outside the rooms, the faces stand alone and nothing leads to an empty view.
+        val few = home.filter { it.entityId in setOf("light.kitchen_ceiling", "person.alex") }
+        val quiet = dashboard(few)
+        assertEquals(listOf("people"), values(module(quiet, "Top bar"), "data-view-link"))
+        checkViews(quiet, entities = few)
     }
 
     @Test
@@ -567,7 +665,7 @@ class ExamplesTest {
             assertTrue(html.contains("""<span class="name">Our Home</span>"""))
             val names = modules(blocks).map { it.name }
             assertTrue(names.toString(), "Our Home · Lights" in names && "Our Home · Media" in names && "Our Home · Climate" in names)
-            assertEquals(listOf("More · Header", "Weather", "Calendar", "People"), names.filter { it.startsWith("More · ") || it in listOf("Weather", "People", "Calendar") })
+            assertEquals(listOf("More · Header", "Weather", "Calendar", "Lists", "People"), names.filter { it.startsWith("More · ") || it in listOf("Weather", "People", "Calendar", "Lists") })
             assertTrue(html.contains("light.kitchen_counter") && html.contains("cover.bedroom_blinds"))
             checkViews(blocks, rooms.leftOut)
         }

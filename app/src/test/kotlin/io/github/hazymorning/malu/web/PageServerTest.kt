@@ -6,8 +6,11 @@ import android.widget.FrameLayout
 import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.data.Server
 import io.github.hazymorning.malu.end
+import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.ha.ServerTrust
 import io.github.hazymorning.malu.ha.TrustedCertificate
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.tls.HandshakeCertificates
@@ -64,6 +67,41 @@ class PageServerTest {
         assertEquals("photo", fetch("/api/image/serve/bath/512x512"))
         assertEquals("now", fetch("/api/camera_proxy/camera.door?token=a"))
         assertEquals("later", fetch("/api/camera_proxy/camera.door?token=a"))
+    }
+
+    @Test
+    fun aCoverIsKeptWhileAPlayerShowsItAndThenServedWithoutItsToken() {
+        val cover = "/api/media_player_proxy/media_player.hall"
+        fun plays(cache: String) = graph.entities.announce(
+            setOf("media_player.hall"),
+            HaJson.parseToJsonElement("""{"a":{"media_player.hall":{"s":"playing","a":{"entity_picture":"$cover?token=a&cache=$cache"}}}}""").jsonObject,
+        )
+        plays("1")
+        answers("first")
+        assertEquals("first", fetch("$cover?token=a&cache=1"))
+        assertEquals("as the states of the last run name it", "first", fetch("$cover?cache=1"))
+        assertEquals("after a restart of Home Assistant", "first", fetch("$cover?token=b&cache=1"))
+        assertEquals("one that the phone lacks is not asked for without its token", 504, view.request("${PageBuilder.ORIGIN}$cover?cache=2")!!.statusCode)
+        // Home Assistant answers with what plays now, whatever the address names.
+        answers("late")
+        answers("second")
+        assertEquals("late", fetch("$cover?token=a&cache=2"))
+        plays("2")
+        assertEquals("second", fetch("$cover?token=a&cache=2"))
+        assertEquals("second", fetch("$cover?cache=2"))
+        assertEquals(3, home.requestCount)
+    }
+
+    @Test
+    fun whatPlaysIsThereBeforeThePageAsksForItsCover() {
+        val ahead = PageServer(activity, graph, opening = true)
+        val cover = "/api/media_player_proxy/media_player.hall?token=a&cache=1"
+        answers("song")
+        val state = """{"a":{"media_player.hall":{"s":"playing","a":{"entity_picture":"$cover"}},"light.desk":{"s":"on"}}}"""
+        graph.entities.announce(setOf("media_player.hall", "light.desk"), HaJson.parseToJsonElement(state).jsonObject)
+        runBlocking { ahead.fetchCovers() }
+        assertEquals("song", fetch(cover))
+        assertEquals(1, home.requestCount)
     }
 
     @Test

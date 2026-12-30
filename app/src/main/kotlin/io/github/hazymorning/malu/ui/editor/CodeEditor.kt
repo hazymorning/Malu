@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 @Composable
-fun CodeEditor(field: CodeField, kind: BlockKind, checked: Checked, placeholder: String, modifier: Modifier = Modifier) {
+internal fun CodeEditor(field: CodeField, kind: BlockKind, checked: Checked, found: Found?, placeholder: String, modifier: Modifier = Modifier) {
     val palette = MaluTheme.palette
     val highlighted by produceState<Highlighted?>(null, field, kind) {
         snapshotFlow { field.code }.collectLatest { code ->
@@ -25,13 +25,16 @@ fun CodeEditor(field: CodeField, kind: BlockKind, checked: Checked, placeholder:
         }
     }
     AndroidView(
-        // The field outlives its place, which changes as the window turns wide or narrow.
-        factory = { field.apply { (parent as? ViewGroup)?.removeView(this) } },
-        modifier = modifier.testTag("code"),
-        update = {
-            it.hint = placeholder
-            it.show(highlighted, checked, palette)
+        // The field outlives its place, which the preview takes and gives back.
+        factory = {
+            field.apply {
+                (parent as? ViewGroup)?.removeView(this)
+                // A field lays out all of its text again whenever its hint is set.
+                if (hint != placeholder) hint = placeholder
+            }
         },
+        modifier = modifier.testTag("code"),
+        update = { it.show(highlighted, checked, found, palette) },
     )
 }
 
@@ -58,7 +61,7 @@ internal object CodeInput {
         return name.firstOrNull()?.isLetter() == true && name !in Syntax.voidElements
     }
 
-    private const val INDENT = "  "
+    const val INDENT = "  "
 }
 
 private const val HIGHLIGHT_DELAY = 100L
