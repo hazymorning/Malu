@@ -74,8 +74,13 @@ class ToolsTest {
         assertEquals(listOf(0, 5, 10, 14), placesOf("tile", code, exact = false))
         assertEquals(listOf(5, 10, 14), placesOf("tile", code, exact = true))
         assertEquals(emptyList<Int>(), placesOf("", code, exact = false))
-        val rewrite = replaceAll(code, listOf(5, 10, 14), 4, "card-")
-        assertEquals("Tile card- card-card-", code.replaceRange(rewrite.from, rewrite.to, rewrite.with))
-        assertEquals(TextRange(21), rewrite.selected)
+        fun replaced(with: String, caret: Int) = replaceAll(code, listOf(5, 10, 14), 4, with, caret).let {
+            val now = code.replaceRange(it.from, it.to, it.with)
+            now.substring(0, it.selected.start) + "|" + now.substring(it.selected.end)
+        }
+        assertEquals("Ti|le card- card-card-", replaced("card-", caret = 2))
+        assertEquals("Tile card- card-|card-", replaced("card-", caret = 14))
+        assertEquals("Tile card- card-card-|", replaced("card-", caret = 18))
+        assertEquals("Tile  |", replaced("", caret = 17))
     }
 }

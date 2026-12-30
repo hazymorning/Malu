@@ -77,7 +77,7 @@ internal class Search(private val field: CodeField, val query: TextFieldState, v
     /** Returns how many there were. */
     fun replaceAll(): Int {
         val found = found?.takeIf { it.places.isNotEmpty() } ?: return 0
-        field.apply(replaceAll(found.text, found.places, found.length, with.text.toString()))
+        field.apply(replaceAll(found.text, found.places, found.length, with.text.toString(), caret = field.selected.max))
         return found.places.size
     }
 

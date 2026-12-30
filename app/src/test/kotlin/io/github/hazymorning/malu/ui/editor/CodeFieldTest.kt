@@ -12,6 +12,8 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View.MeasureSpec.EXACTLY
 import android.view.View.MeasureSpec.makeMeasureSpec
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
@@ -45,10 +47,11 @@ class CodeFieldTest {
         return CodeField(activity, code, selection).also { activity.setContentView(it) }.draw()
     }
 
-    private fun CodeField.draw() = apply {
+    private fun CodeField.draw(height: Int = HEIGHT) = apply {
         val window = rootView
-        window.measure(makeMeasureSpec(WIDTH, EXACTLY), makeMeasureSpec(HEIGHT, EXACTLY))
-        window.layout(0, 0, WIDTH, HEIGHT)
+        window.measure(makeMeasureSpec(WIDTH, EXACTLY), makeMeasureSpec(height, EXACTLY))
+        window.layout(0, 0, WIDTH, height)
+        window.viewTreeObserver.dispatchOnPreDraw()
         window.draw(canvas)
     }
 
@@ -109,6 +112,29 @@ class CodeFieldTest {
         repeat(3) { field.undo() }
         assertEquals("", field.code)
         assertFalse(field.canUndo)
+    }
+
+    /** Some keyboards commit letter by letter, others send the word at the caret again with each, or rewrite the one they stand in. */
+    @Test
+    fun theCaretStaysBehindWhatAKeyboardTypes() {
+        val field = field("ab cd {\n}", TextRange(7))
+        val keyboard = checkNotNull(field.onCreateInputConnection(EditorInfo()))
+        fun shows(expected: String) = assertEquals(expected, field.code.substring(0, field.selected.start) + "|" + field.code.substring(field.selected.end))
+        keyboard.commitText("\n", 1)
+        shows("ab cd {\n  |\n}")
+        for (word in listOf("l", "le", "let")) keyboard.setComposingText(word, 1)
+        shows("ab cd {\n  let|\n}")
+        keyboard.finishComposingText()
+        keyboard.commitText(" ", 1)
+        keyboard.deleteSurroundingText(1, 0)
+        shows("ab cd {\n  let|\n}")
+        field.setSelection(1)
+        keyboard.setComposingRegion(0, 2)
+        keyboard.setComposingText("axb", 1)
+        keyboard.finishComposingText()
+        shows("axb| cd {\n  let\n}")
+        field.undo()
+        shows("a|b cd {\n  let\n}")
     }
 
     @Test
@@ -205,6 +231,50 @@ class CodeFieldTest {
         assertEquals(40, field.drag(*way(200f, 600f, 900f, 620f)).first)
     }
 
+    /** How far below the upper edge the line of the caret ends. */
+    private fun CodeField.placeOfCaret() = paddingTop + layout.getLineBottom(layout.getLineForOffset(selectionEnd)) - scrollY
+
+    /** The keyboard comes or goes. */
+    private fun CodeField.resize(height: Int) {
+        draw(height)
+        shadowOf(Looper.getMainLooper()).idle()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        draw(height)
+    }
+
+    @Test
+    fun theCodeStaysWhereSomeoneReadsAsTheKeyboardComesAndGoes() {
+        val field = field("const lamp = ha.state('light.desk');\n".repeat(400), TextRange(40)).color()
+        field.requestFocus()
+        repeat(3) { field.drag(*way(500f, 1300f, 500f, 100f), lift = false) }
+        field.draw()
+        val there = field.scrollY
+        assertTrue("$there", there > HEIGHT)
+        for (height in listOf(HEIGHT / 2, HEIGHT)) {
+            field.resize(height)
+            assertEquals(there, field.scrollY)
+        }
+        // The preview takes the place of the code and gives it back.
+        val place = field.parent as ViewGroup
+        place.removeView(field)
+        place.addView(field)
+        field.resize(HEIGHT)
+        assertEquals(there, field.scrollY)
+        field.setSelection(41)
+        field.resize(HEIGHT)
+        assertTrue("a new caret is followed", field.placeOfCaret() in 0..HEIGHT)
+    }
+
+    @Test
+    fun aCaretInSightStaysInSightAsTheKeyboardTakesItsRoom() {
+        val code = "const lamp = ha.state('light.desk');\n".repeat(400)
+        val field = field(code, TextRange(37 * 20)).color()
+        field.requestFocus()
+        assertTrue(field.placeOfCaret() in HEIGHT / 2..HEIGHT)
+        field.resize(HEIGHT / 2)
+        assertTrue("${field.placeOfCaret()}", field.placeOfCaret() in 0..HEIGHT / 2)
+    }
+
     @Test
     fun aFingerThatStopsTheCodeDoesNotTapOnIt() {
         val field = field("const lamp = ha.state('light.desk');\n".repeat(4_000), TextRange(40)).color()
@@ -240,6 +310,7 @@ class CodeFieldTest {
         assertEquals(0, search.found?.current)
         assertEquals(2, search.replaceAll())
         assertEquals("xyz b xyz b xyz", field.code)
+        assertEquals("the caret stays where it stood", TextRange(3), field.selected)
         field.undo()
         assertEquals("a b a b xyz", field.code)
         exact.value = true

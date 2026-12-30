@@ -84,6 +84,9 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
 
     /** What the app selected, until someone selects or types something else. */
     private var revealed: TextRange? = null
+
+    /** Whether someone scrolled on from what is selected. The code then stays there, also as the keyboard or the preview comes and goes. */
+    private var away = false
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onScroll(from: MotionEvent?, to: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             // The first step holds the way a finger takes before it counts as moving.
@@ -175,13 +178,18 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
         revealed = null
         setSelection(range.min.coerceAtMost(length()), range.max.coerceAtMost(length()))
         revealed = selected
+        away = false
         post { revealed?.let(::bringIntoSight) }
     }
 
+    private fun topOf(range: TextRange, lines: Layout): Int = paddingTop + lines.getLineTop(lines.getLineForOffset(range.min))
+
+    private fun bottomOf(range: TextRange, lines: Layout): Int = paddingTop + lines.getLineBottom(lines.getLineForOffset(range.max))
+
     private fun bringIntoSight(range: TextRange) {
         val lines = layout ?: return
-        val top = paddingTop + lines.getLineTop(lines.getLineForOffset(range.min))
-        val bottom = paddingTop + lines.getLineBottom(lines.getLineForOffset(range.max))
+        val top = topOf(range, lines)
+        val bottom = bottomOf(range, lines)
         val inSight = top < scrollY + height && bottom > scrollY
         val to = when {
             inSight && (bottom - top > height || (top >= scrollY && bottom <= scrollY + height)) -> return
@@ -194,8 +202,9 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
         scrollTo(0, to.coerceIn(0, furthest()))
     }
 
-    /** Android would go to the end of a selection, which can lie far from where it starts. */
+    /** Android calls this whenever it measures the field, and would go to the end of a selection, which can lie far from where it starts. */
     override fun bringPointIntoView(offset: Int): Boolean {
+        if (away) return false
         val range = revealed ?: return super.bringPointIntoView(offset)
         bringIntoSight(range)
         return true
@@ -229,6 +238,7 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
         if (!listening) return
         selected = TextRange(start, end)
         if (selected != revealed) revealed = null
+        away = false
     }
 
     /** The keyboard's own undo and redo take the same steps as those of the screen, and code is pasted without its looks. */
@@ -258,15 +268,25 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
         return super.onTouchEvent(event)
     }
 
-    /** The caret stays in sight as the keyboard takes its room. */
+    /** What is in sight of the selection stays in sight as the keyboard takes its room. */
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
-        if (isFocused || found != null) post { bringPointIntoView(selectionEnd) }
+        when {
+            away -> scrollTo(0, scrollY.coerceAtMost(furthest()))
+            isFocused || found != null -> post {
+                away = false
+                bringPointIntoView(selectionEnd)
+            }
+        }
     }
 
     override fun computeScroll() {
         super.computeScroll()
-        if (listening) color()
+        if (!listening) return
+        color()
+        val lines = layout ?: return
+        val range = revealed ?: TextRange(selectionEnd)
+        away = topOf(range, lines) >= scrollY + height || bottomOf(range, lines) <= scrollY
     }
 
     private fun color() {

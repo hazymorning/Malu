@@ -3,7 +3,7 @@ package io.github.hazymorning.malu.ui.editor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +25,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +65,8 @@ import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -275,24 +279,30 @@ internal fun PickBar(picking: Boolean, onPicking: (Boolean) -> Unit) {
     }
 }
 
-/** One that [repeats] goes on for as long as it is held. */
+/** One that [repeats] goes on for as long as it is held, and no step further as it is let go. */
 @Composable
 private fun Key(glyph: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean = true, repeats: Boolean = false) {
     val palette = MaluTheme.palette
     val touches = remember { MutableInteractionSource() }
+    val act by rememberUpdatedState(onClick)
+    var went by remember { mutableStateOf(false) }
     if (repeats) {
-        val held by touches.collectIsPressedAsState()
-        val act by rememberUpdatedState(onClick)
-        LaunchedEffect(held) {
-            if (held) delay(HOLD)
-            while (held) {
-                act()
-                delay(REPEAT)
+        LaunchedEffect(touches) {
+            touches.interactions.filterIsInstance<PressInteraction>().collectLatest { touch ->
+                if (touch is PressInteraction.Release) return@collectLatest
+                went = false
+                if (touch is PressInteraction.Cancel) return@collectLatest
+                delay(HOLD)
+                went = true
+                while (true) {
+                    act()
+                    delay(REPEAT)
+                }
             }
         }
     }
     Pill(
-        onClick = onClick,
+        onClick = { if (went) went = false else act() },
         color = palette.sunken,
         contentColor = if (enabled) palette.ink else palette.inkFaint,
         enabled = enabled,

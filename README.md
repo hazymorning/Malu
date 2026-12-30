@@ -32,7 +32,7 @@ The dashboard itself is made of small modules that can be edited or shared, kind
 - A complete dashboard, built from your areas and devices, if you don't want to start from scratch
 - Ready-made modules for lights, climate, media, cameras and more
 - Rearrange, hide or edit modules right on the dashboard
-- Code editor with a live preview and suggestions for your entities
+- Code editor with search and replace, a live preview and suggestions for your entities
 - Share and import modules as files, or back up everything at once
 - Works with a local address at home and a remote one when you're out
 - Light and dark mode, your own fonts, English and German

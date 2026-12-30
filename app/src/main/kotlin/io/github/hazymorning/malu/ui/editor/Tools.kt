@@ -107,8 +107,8 @@ internal fun placesOf(query: String, text: String, exact: Boolean): List<Int> {
     return places
 }
 
-/** All [places], each [length] long, become [with], in one step that one undo takes back. */
-internal fun replaceAll(text: String, places: List<Int>, length: Int, with: String): Rewrite {
+/** All [places], each [length] long, become [with], in one step that one undo takes back. The caret keeps its place in the code. */
+internal fun replaceAll(text: String, places: List<Int>, length: Int, with: String, caret: Int): Rewrite {
     val from = places.first()
     val to = places.last() + length
     val code = buildString {
@@ -118,5 +118,6 @@ internal fun replaceAll(text: String, places: List<Int>, length: Int, with: Stri
             at = place + length
         }
     }
-    return Rewrite(from, to, code, TextRange(from + code.length))
+    val then = caret + places.count { it + length <= caret } * (with.length - length)
+    return Rewrite(from, to, code, TextRange(then.coerceIn(0, text.length + code.length - (to - from))))
 }

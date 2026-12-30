@@ -8,10 +8,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextRange
 import androidx.core.view.children
+import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.signedIn
 import io.github.hazymorning.malu.ui.theme.MaluTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -44,17 +50,39 @@ class EditorScreenTest {
             rule.waitForIdle()
         }
 
-        fun usual(id: String): Long {
+        // What else the machine does only ever slows a key down, so the fastest one tells what it takes.
+        fun fastest(id: String): Long {
             rule.runOnUiThread { open = id }
             rule.waitForIdle()
             repeat(10) { key() }
-            return List(15) { measureNanoTime { key() } }.sorted()[7]
+            return List(25) { measureNanoTime { key() } }.min()
         }
 
-        usual(short)
-        val inShort = usual(short)
-        val inLong = usual(long)
+        fastest(short)
+        val inShort = fastest(short)
+        val inLong = fastest(long)
         assertTrue("${inLong / 1_000_000} ms in the long one, ${inShort / 1_000_000} ms in the short one", inLong < 4 * inShort)
+    }
+
+    @Test
+    fun aKeyThatIsHeldGoesOnAndStopsWhereItIsLetGo() {
+        val field = CodeField(rule.activity, "x".repeat(100), TextRange(80))
+        rule.setContent { MaluTheme { KeyBar(field, BlockKind.SCRIPT, catalog = null) } }
+        val left = rule.onNodeWithContentDescription(rule.activity.getString(R.string.editor_left))
+        left.performClick()
+        rule.waitForIdle()
+        assertEquals(TextRange(79), field.selected)
+        rule.mainClock.autoAdvance = false
+        left.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(1_000)
+        val held = field.selected
+        assertTrue("$held", held.start in 60..74)
+        left.performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals(held, field.selected)
+        left.performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals(TextRange(held.start - 1), field.selected)
     }
 
     private fun View.field(): CodeField? =
