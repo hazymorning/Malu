@@ -115,7 +115,7 @@ sleep 4
 "$adb" wait-for-device
 if [ "$MODE" != variants ]; then
   plain old 9
-  filmed old 7
+  filmed old 9
   traced old
   shot old
 fi
@@ -124,7 +124,7 @@ open
 sleep 15
 if [ "$MODE" != variants ]; then
   plain new 9
-  filmed new 7
+  filmed new 9
   traced new
   shot new
 else

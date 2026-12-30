@@ -151,6 +151,29 @@ class AppGraphTest {
     }
 
     @Test
+    fun theHomeIsAskedForTheStatesWhileTheRestStillLoads() {
+        signIn()
+        graph.following.pageUses("page", setOf("light.kitchen"), replace = true)
+        waitUntil("the state") { "light.kitchen" in graph.entities.snapshot.value.entities }
+        graph.save()
+        graph.end()
+        home.subscriptions.clear()
+        // Whoever opens a pipe to read it waits until someone opens it to write.
+        val library = File(app.filesDir, "${LegacyData.OWN}/library.json")
+        library.parentFile?.mkdirs()
+        library.delete()
+        assertEquals(0, ProcessBuilder("mkfifo", library.path).start().waitFor())
+        val next = AppGraph(app).also { it.load() }
+        try {
+            waitUntil("the question") { home.subscriptions.firstOrNull() == listOf("light.kitchen") }
+            assertFalse(next.ready.value)
+        } finally {
+            library.outputStream().use { library.delete() }
+            next.end()
+        }
+    }
+
+    @Test
     fun aRenewedLoginIsUsedThoughItCannotBeStored() {
         home.lasts = 1
         val stored = AtomicInteger()

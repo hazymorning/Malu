@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
     private var lightBars = true
     private var cover: View? = null
     private var open = false
-    // Made ahead of the first dashboard screen, which takes it.
+    // Made with the activity, for its first dashboard screen.
     private var dashboard: DashboardPage? = null
     // Settings asked for by the launcher's shortcut while signed in, until the screens open them: a way there that no page
     // can hide.
@@ -68,14 +68,10 @@ io.github.hazymorning.malu.StartLog.mark("activity")
         if (signedIn) savedBackground?.let { window.setBackgroundDrawable(it.toDrawable()) }
         lightBars = lightBarsOn(savedBackground, night)
         applyBars()
-io.github.hazymorning.malu.StartLog.mark("activity ready")
-        if (picture != null) {
-            if (StartLog.variant == "early") prepare()
-            cover(picture)
-        } else {
-            prepare()
-            open()
-        }
+io.github.hazymorning.malu.StartLog.mark("prepares")
+        if (signedIn) dashboard = DashboardPage(this, graph, opening = true)
+io.github.hazymorning.malu.StartLog.mark("prepared")
+        if (picture != null) cover(picture) else open()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { splash ->
             StartLog.mark("splash handed over")
             splash.remove()
@@ -91,8 +87,8 @@ io.github.hazymorning.malu.StartLog.mark("activity ready")
     }
 
     /**
-     * Covers the window with the [picture] of the dashboard until that itself is drawn. Nothing else begins before the picture
-     * is there, and what keeps the main thread busy, as a WebView does while it starts, only without a splash screen over it.
+     * Covers the window with the [picture] of the dashboard until that itself is drawn. The page and the screens open only
+     * once the picture shows, without the splash over it, as the WebView keeps the main thread busy for a while as it starts.
      */
     private fun cover(picture: CompletableFuture<Bitmap?>) {
         // From Android 12 on, one lies there unless Android makes the activity anew, as for another night mode.
@@ -105,19 +101,11 @@ io.github.hazymorning.malu.StartLog.mark("activity ready")
             StartLog.mark("before the first draw")
             cover.background = attempt { picture.get(PICTURE_LIMIT, TimeUnit.MILLISECONDS) }.getOrNull()?.toDrawable(resources)
             StartLog.mark("picture there: ${cover.background != null}")
-            if (StartLog.variant != "commit" && StartLog.variant != "early") cover.post(::prepare)
             cover.viewTreeObserver.registerFrameCommitCallback {
                 StartLog.mark("first frame committed")
-                if (StartLog.variant == "commit") prepare()
                 cover.postDelayed(::open, if (splash) SPLASH_LIMIT else 0)
             }
         }
-    }
-
-    private fun prepare() {
-        StartLog.mark("prepares")
-        if (graph.signedIn.value && !isDestroyed) dashboard = DashboardPage(this, graph, opening = true)
-        StartLog.mark("prepared")
     }
 
     private fun open() {
