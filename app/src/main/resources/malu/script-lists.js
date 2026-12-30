@@ -1,53 +1,96 @@
-// Malu script: lists. Forecasts, events and to-do lists.
+// Malu script: lists. Forecasts and warnings of the weather, events and to-do lists.
 (window.maluStyle ??= []).push((style) => {
   const {
     all, refuse, valid, friendly, fill, esc, svg, lessMotion, MOVE, readJSON, failed, waiting, recovered, answers, formatter,
-    decimal, whole, WEATHER, number, temp, percent, word, isDate, moment, dayOf, when, draw, supports, live, grid,
-    tile: tileMarkup, block, head, BUILDERS, T, texts,
+    clock, capital, decimal, whole, WEATHER, number, temp, percent, word, isDate, moment, isDay, dayOf, when, FORMATS, draw,
+    supports, live, grid, tile: tileMarkup, block, head, BUILDERS, T, texts,
   } = style;
 
   texts({
     de: {
       nextDays: "Die nächsten Tage", wind: "Wind", clouds: "Bewölkung", nextWeeks: "Die nächsten zwei Wochen",
-      event: "Termin", allDay: "ganztägig", rainChance: "Regenwahrscheinlichkeit",
+      event: "Termin", allDay: "ganztägig", rainChance: "Regenwahrscheinlichkeit", rain: "Regen",
       moreItems: (n) => (n === 1 ? "1 weiterer" : `${n} weitere`), addItem: "Hinzufügen", finished: "Erledigt",
-      removeItem: "Löschen",
+      removeItem: "Löschen", noWarning: "Keine Warnung", warns: "Warnung", warnsFrom: (at) => `Vorwarnung ab ${at}`,
+      warnsUntil: (at) => `Warnung bis ${at}`,
     },
     en: {
       nextDays: "Next few days", wind: "Wind", clouds: "Cloud cover", nextWeeks: "Next two weeks", event: "Event",
-      allDay: "all day", rainChance: "Chance of rain", moreItems: (n) => `${n} more`, addItem: "Add item",
-      finished: "Completed", removeItem: "Delete",
+      allDay: "all day", rainChance: "Chance of rain", rain: "Rain", moreItems: (n) => `${n} more`, addItem: "Add item",
+      finished: "Completed", removeItem: "Delete", noWarning: "No warning", warns: "Warning", warnsFrom: (at) => `Warning from ${at}`,
+      warnsUntil: (at) => `Warning until ${at}`,
     },
   });
 
   const listKept = (list) => (Array.isArray(list) ? list : undefined);
-
-  const DAYS = 10;
   const day = formatter(Intl.DateTimeFormat, { weekday: "short" });
-  const windSpeed = (value, unit) => `${(unit === "m/s" ? decimal : whole).format(value)} ${unit}`;
   const forecastOf = answers("malu.forecasts", (id) => ha.call("weather.get_forecasts", { type: "daily" }, { entity_id: id })
     .then((answer) => answer?.[id]?.forecast ?? []), { kept: listKept });
-  draw("[data-forecast]", (row) => {
-    const id = row.dataset.forecast;
+
+  // The rain of a day as a share, in words, and what they are about. Some services tell only how much falls: this much is all.
+  const DOWNPOUR = { mm: 10, in: 0.4 };
+  function rainOf({ precipitation_probability: chance, precipitation: amount }, unit) {
+    if (number(chance) !== null) return [Math.min(chance / 100, 1), chance >= 10 && percent(chance), T.rainChance];
+    const share = Math.min((number(amount) ?? 0) / (DOWNPOUR[unit] ?? DOWNPOUR.mm), 1);
+    return [share, share >= 0.05 && `${(amount < 10 ? decimal : whole).format(amount)} ${unit}`, T.rain];
+  }
+
+  // A curve through heights a unit apart, which never rises above or falls below two neighbors on its way between them.
+  function curve(heights, back = false) {
+    const steps = heights.slice(1).map((height, i) => height - heights[i]);
+    const slope = (i) => {
+      const [before, after] = [steps[i - 1], steps[i]];
+      return before * after > 0 ? Math.sign(after) * Math.min(2 * Math.abs(before), 2 * Math.abs(after), Math.abs(before + after) / 2) : 0;
+    };
+    const point = (at, height) => `${(back ? steps.length - at : at).toFixed(2)} ${height.toFixed(1)}`;
+    return point(0, heights[0]) + steps.map((_, i) => `C${point(i + 1 / 3, heights[i] + slope(i) / 3)} `
+      + `${point(i + 2 / 3, heights[i + 1] - slope(i + 1) / 3)} ${point(i + 1, heights[i + 1])}`).join("");
+  }
+
+  // The rain colors what lies between the lines, and goes softly from one day to the next.
+  const PARTS = 4;
+  const wash = (shares) => Array.from({ length: (shares.length - 1) * PARTS + 1 }, (_, i) => {
+    const [at, part] = [Math.floor(i / PARTS), (i % PARTS) / PARTS];
+    const share = shares[at] + ((shares[at + 1] ?? 0) - shares[at]) * part * part * (3 - 2 * part);
+    return `<stop offset="${(i / PARTS / (shares.length - 1)).toFixed(3)}" stop-opacity="${(0.06 + 0.56 * share).toFixed(2)}"/>`;
+  }).join("");
+
+  // The days to come in one card, which scrolls where they do not fit: a line through their highest temperatures, one through
+  // their lowest, and the rain between the two.
+  const DAYS = 10;
+  const washes = new WeakMap();
+  let made = 0;
+  draw("[data-forecast]", (card) => {
+    const id = card.dataset.forecast;
     if (!valid(id)) return;
-    const unit = ha.attr(id, "wind_speed_unit") || "km/h";
     const midnight = new Date().setHours(0, 0, 0, 0);
-    const days = forecastOf(id, ha.state(id) !== "unavailable" && supports(id, "daily")) ?? [];
-    fill(row, days.filter((entry) => moment(entry.datetime) >= midnight).slice(0, DAYS).map((entry) => {
-      const name = dayOf(moment(entry.datetime), day);
-      const temps = [entry.temperature, entry.templow].filter((value) => number(value) !== null).map((value) => temp(Math.round(value) + 0));
-      const facts = [
-        ["umbrella", entry.precipitation_probability, percent, T.rainChance],
-        ["wind", entry.wind_speed, (value) => windSpeed(value, unit), T.wind],
-        ["drop", entry.humidity, percent, T.classes.humidity],
-      ].filter(([, value]) => number(value) !== null);
-      const said = [name, word(entry.condition), temps.length > 1 ? T.range(temps[1], temps[0]) : temps[0],
-        ...facts.map(([, value, format, label]) => `${label} ${format(value)}`)].filter(Boolean).join(", ");
-      return `<div class="day" role="img" aria-label="${esc(said)}"><span class="label">${esc(name)}</span>${svg(WEATHER[entry.condition] || "cloud")}`
-        + `<span class="temps">${temps.map((text) => `<span>${esc(text)}</span>`).join("")}</span>`
-        + (facts.length ? `<span class="facts">${facts.map(([icon, value, format]) => `<span>${svg(icon)}${esc(format(value))}</span>`).join("")}</span>` : "")
-        + "</div>";
-    }).join(""));
+    const days = (forecastOf(id, ha.state(id) !== "unavailable" && supports(id, "daily")) ?? [])
+      .filter(({ datetime, temperature }) => moment(datetime) >= midnight && number(temperature) !== null).slice(0, DAYS);
+    const names = days.map(({ datetime }) => dayOf(moment(datetime), day));
+    const rain = days.map((entry) => rainOf(entry, ha.attr(id, "precipitation_unit") ?? "mm"));
+    const highs = days.map(({ temperature }) => Number(temperature));
+    const lows = days.some(({ templow }) => number(templow) === null) ? [] : days.map(({ templow }) => Number(templow));
+    const [least, most] = [Math.min(...highs, ...lows), Math.max(...highs, ...lows)];
+    const [above, below] = [highs, lows].map((values) => values.map((value) => (most > least ? ((most - value) / (most - least)) * 100 : 50)));
+    const line = (look, heights) => `<path class="${look}" d="M${curve(heights)}"/>`
+      + `<path class="${look} dots" d="${heights.map((height, i) => `M${i} ${height.toFixed(1)}h0`).join("")}"/>`;
+    const last = days.length - 1;
+    const between = () => {
+      const area = `M${curve(above)}L${curve(below.toReversed(), true)}Z`;
+      if (!washes.has(card)) washes.set(card, `wash-${++made}`);
+      return `<linearGradient id="${washes.get(card)}" gradientUnits="userSpaceOnUse" x2="${last}">${wash(rain.map(([share]) => share))}</linearGradient>`
+        + `<path class="between" d="${area}"/><path fill="url(#${washes.get(card)})" d="${area}"/>${line("lows", below)}`;
+    };
+    card.style.setProperty("--days", last);
+    card.style.setProperty("--longest", Math.max(...names.map(({ length }) => length)));
+    fill(card, (last > 0 ? `<svg class="course" viewBox="0 0 ${last} 100" preserveAspectRatio="none" aria-hidden="true">${lows.length ? between() : ""}${line("highs", above)}</svg>` : "")
+      + days.map(({ condition }, i) => {
+        const [high, low] = [highs[i], lows[i]].map((value) => value !== undefined && temp(Math.round(value) + 0));
+        const [, wet, wetness] = rain[i];
+        const said = [names[i], word(condition), low ? T.range(low, high) : high, wet && `${wetness} ${wet}`].filter(Boolean).join(", ");
+        return `<div class="day" role="img" aria-label="${esc(said)}"><span class="name">${esc(names[i])}</span>${svg(WEATHER[condition] || "cloud")}`
+          + `<span class="high">${high}</span>${low ? `<span class="low">${low}</span>` : ""}${wet ? `<span class="wet">${svg("umbrella")}${esc(wet)}</span>` : ""}</div>`;
+      }).join(""));
   });
 
   function weatherBlocks(state) {
@@ -63,6 +106,34 @@
       ]), "now"),
     ];
   }
+
+  // A sensor of Germany's weather service numbers what it warns of from 1; the highest level goes first.
+  function warningsOf({ attributes: a }) {
+    const found = [];
+    for (let i = 1; a[`warning_${i}_name`]; i += 1) {
+      const [name, level, start, end, ...about] = ["name", "level", "start", "end", "description", "instruction"].map((key) => a[`warning_${i}_${key}`]);
+      found.push({ name, level: number(level) ?? 0, start: moment(start), end: moment(end), about: about.filter(Boolean) });
+    }
+    return found.sort((one, other) => other.level - one.level);
+  }
+  // It writes an event in capitals. Written normally only its nouns keep one: Schweres Gewitter mit Orkanböen.
+  const SMALL = /^(?:mit|und|oder|vor|(?:ergiebig|erhöht|extrem|heftig|leicht|markant|orkanartig|schwer|stark|streng)(?:e[mnrs]?)?)$/;
+  const written = (name) => capital(name.toLowerCase().replace(/\p{L}+/gu, (each) => (each === "uv" ? "UV" : SMALL.test(each) ? each : capital(each))));
+  const warned = ({ start, end }) => {
+    const [ahead, at] = start > Date.now() ? [T.warnsFrom, start] : [T.warnsUntil, end];
+    return isNaN(at) ? T.warns : ahead(`${isDay(at) ? "" : `${day.format(at)} `}${clock.format(at)}`);
+  };
+  Object.assign(FORMATS, {
+    warning: (entity, value) => {
+      const [worst] = warningsOf(entity);
+      return worst ? written(worst.name) : number(value) > 0 ? T.warns : number(value) === null ? word(value) : T.noWarning;
+    },
+    warned: (entity) => warningsOf(entity).slice(0, 1).map(warned).join(""),
+  });
+  const { sensor: sensorBlocks } = BUILDERS;
+  const warningBlocks = (state, entity) => (entity.attributes.warning_count === undefined ? sensorBlocks(state, entity)
+    : warningsOf(entity).map((each) => block("", `<div class="chart heat"><div class="head"><span class="value">${esc(written(each.name))}</span></div>`
+      + `${[warned(each), ...each.about].map((text) => `<p class="said">${esc(text)}</p>`).join("")}</div>`, "warning")));
 
   const eventsOf = answers("malu.events", (id) => ha.call("calendar.get_events", { duration: { days: 14 } }, { entity_id: id })
     .then((answer) => answer?.[id]?.events ?? []), { fresh: 5 * 6e4, kept: listKept });
@@ -82,7 +153,7 @@
     return [block("", `<div class="todo" data-todo="${esc(state.ids[0])}" data-done></div>`, "list")];
   }
 
-  Object.assign(BUILDERS, { weather: weatherBlocks, calendar: calendarBlocks, todo: todoBlocks });
+  Object.assign(BUILDERS, { weather: weatherBlocks, sensor: warningBlocks, calendar: calendarBlocks, todo: todoBlocks });
 
   // A change to an item shows at once and holds until a read that began after its call came back; a tick holds at least
   // SHOWN long, so that it shows where it was tapped before its row moves. A change Home Assistant refuses goes at once

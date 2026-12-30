@@ -24,9 +24,16 @@ import io.github.hazymorning.malu.web.PageHost
 @Composable
 fun rememberPageHost(graph: AppGraph, listener: PageHost.Listener): PageHost {
     val context = LocalContext.current
-    val host = remember { PageHost(context, graph, listener) }
-    DisposableEffect(host) { onDispose(host::destroy) }
-    return host
+    return remember { PageHost(context, graph) }.also { PageHostEffect(it, listener) }
+}
+
+/** The [host] ends with the screen that shows it. */
+@Composable
+fun PageHostEffect(host: PageHost, listener: PageHost.Listener) {
+    DisposableEffect(host) {
+        host.listen(listener)
+        onDispose(host::destroy)
+    }
 }
 
 /** The first WebView of a process takes a while to build, so the window draws once before it does. */

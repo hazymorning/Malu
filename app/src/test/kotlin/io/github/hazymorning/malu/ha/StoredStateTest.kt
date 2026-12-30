@@ -74,14 +74,14 @@ class StoredStateTest {
     }
 
     @Test
-    fun aPictureAddressWithATokenIsNeverStored() {
+    fun aCoversAddressIsStoredWithoutItsTokenAndNotAtAllIfItSaysNotWhatItShows() {
         val player = entity(
             "media_player.living_room", "playing", "friendly_name" to "Living Room", "media_title" to "Song",
             "entity_picture" to "/api/media_player_proxy/media_player.living_room?token=secret&cache=1",
             "entity_picture_local" to "/api/media_player_proxy/media_player.living_room?token=secret",
         )
         val stored = player.forStorage()
-        assertEquals(JsonNull, stored.attributes["entity_picture"])
+        assertEquals("/api/media_player_proxy/media_player.living_room?cache=1", text(stored, "entity_picture"))
         assertEquals(JsonNull, stored.attributes["entity_picture_local"])
         assertEquals("Song", text(stored, "media_title"))
         assertEquals("playing", stored.state)

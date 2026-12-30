@@ -37,6 +37,7 @@ import io.github.hazymorning.malu.ui.cards.AddCardScreen
 import io.github.hazymorning.malu.ui.dashboard.AddBar
 import io.github.hazymorning.malu.ui.dashboard.EditBar
 import io.github.hazymorning.malu.ui.dashboard.ModuleSheet
+import io.github.hazymorning.malu.ui.editor.EditorScreen
 import io.github.hazymorning.malu.ui.onboarding.SetupScreen
 import io.github.hazymorning.malu.ui.onboarding.WelcomeScreen
 import io.github.hazymorning.malu.ui.settings.BackupScreen
@@ -73,7 +74,9 @@ class ScreensTest {
             "backup" to { BackupScreen(graph, nothing) },
             "fonts" to { FontsScreen(graph, nothing) },
             "licences" to { LicencesScreen(nothing) },
-            "styles" to { BlocksScreen(graph, BlockKind.STYLE, nothing, {}, nothing) },
+            "styles" to { BlocksScreen(graph, BlockKind.STYLE, nothing, { _, _ -> }, nothing) },
+            "the editor" to { EditorScreen(graph, graph.library.library.value.of(BlockKind.STYLE).first().id, onBack = nothing) },
+            "a search in the editor" to { EditorScreen(graph, graph.library.library.value.of(BlockKind.STYLE).first().id, find = "color", onBack = nothing) },
             "add a card" to { AddCardScreen(graph, null, nothing, {}, {}) },
             "start" to { SetupScreen(graph, Setup.Choose) },
             "welcome" to { WelcomeScreen(graph) {} },

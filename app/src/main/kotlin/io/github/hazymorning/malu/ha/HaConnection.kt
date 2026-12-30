@@ -15,7 +15,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -55,20 +54,6 @@ sealed interface ConnectionStatus {
     data class CertificateChanged(val host: String, val port: Int, val certificate: X509Certificate) : ConnectionStatus
 }
 
-/** How the app stands with the home, which decides what it may show of it. */
-enum class Contact {
-    NONE,
-
-    /** Just opened, the app has yet to hear how the home is, and only remembers how it was. */
-    SOUGHT,
-
-    /** What the app knows is how the home is, or was a moment ago: a connection that comes back at once was never lost. */
-    MADE,
-
-    /** The home stays silent, so what the app remembers has to do. */
-    LOST,
-}
-
 fun interface Credentials {
     suspend fun accessToken(base: HttpUrl, refresh: Boolean): String
 
@@ -97,32 +82,20 @@ class HaConnection(
     val status: StateFlow<ConnectionStatus>
         field = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Idle)
 
-    val contact: StateFlow<Contact>
-        field = MutableStateFlow(Contact.NONE)
-
     private val followed = MutableStateFlow<Set<String>?>(null)
     private val session = MutableStateFlow<Session?>(null)
     private val turn = Mutex()
     private var loop: Job? = null
-    private var watch: Job? = null
 
     @Synchronized
     fun start() {
-        if (status.value == ConnectionStatus.Connecting || status.value is ConnectionStatus.Connected) return
-        if (status.value == ConnectionStatus.Idle) {
-            contact.value = Contact.SOUGHT
-            watch = scope.launch { watchContact() }
-        }
-        begin()
+        if (status.value != ConnectionStatus.Connecting && status.value !is ConnectionStatus.Connected) begin()
     }
 
     @Synchronized
     fun stop() {
         loop?.cancel()
-        watch?.cancel()
         status.value = ConnectionStatus.Idle
-        contact.value = Contact.NONE
-        entities.offline()
     }
 
     /** Stops, and returns once nothing of the last session can reach the entities any more. */
@@ -187,28 +160,9 @@ class HaConnection(
         return live.request(command, timeout)
     }
 
-    /** What a job still says after its end counts no more. */
-    private suspend fun report(change: () -> Unit) {
+    private suspend fun report(next: ConnectionStatus) {
         val job = currentCoroutineContext().job
-        synchronized(this) { if (job.isActive) change() }
-    }
-
-    private suspend fun report(next: ConnectionStatus) = report {
-        status.value = next
-        // Only the user mends these, so nothing is left to wait for. The status comes first, as the note takes its words from it.
-        if (next is ConnectionStatus.LoginRequired || next is ConnectionStatus.CertificateChanged) contact.value = Contact.LOST
-    }
-
-    private suspend fun watchContact() {
-        val live = entities.snapshot.map { it.live }
-        while (true) {
-            if (withTimeoutOrNull(PATIENCE) { live.first { it } } == null) {
-                report { contact.value = Contact.LOST }
-                live.first { it }
-            }
-            report { contact.value = Contact.MADE }
-            live.first { !it }
-        }
+        synchronized(this) { if (job.isActive) status.value = next }
     }
 
     private suspend fun run() {
@@ -226,8 +180,10 @@ class HaConnection(
             refreshToken = end == End.TOKEN_REFUSED
             if (refreshToken) continue
             failures = if (end == End.CLOSED) 0 else failures + 1
-            report(ConnectionStatus.Offline)
-            delay(if (failures == 0) RECONNECT_PAUSE else backoff(failures))
+            // The next attempt follows at once as long as one failure may be all there is: a session that ends while the
+            // phone is put away, or Android keeping an app out of the network for a moment as it starts.
+            if (failures > SHORT_PAUSES) report(ConnectionStatus.Offline)
+            delay(PAUSES[failures.coerceAtMost(PAUSES.lastIndex)])
         }
     }
 
@@ -465,17 +421,15 @@ class HaConnection(
     }
 
     private companion object {
-        const val HEAD_START = 400L
-        const val RECONNECT_PAUSE = 250L
+        const val HEAD_START = 150L
         const val HANDSHAKE_TIMEOUT = 10_000L
         const val REQUEST_TIMEOUT = 15_000L
         const val CONNECT_WAIT = 5_000L
         const val STARTUP_CHECK = 2_000L
-        const val PATIENCE = 2_000L
         val STEADY = 30.seconds
-        val BACKOFF = longArrayOf(500, 1_000, 2_000, 4_000, 7_000, 10_000)
-
-        fun backoff(failures: Int): Long = BACKOFF[(failures - 1).coerceIn(0, BACKOFF.lastIndex)]
+        /** By the failures in a row. */
+        val PAUSES = longArrayOf(0, 50, 150, 400, 1_000, 2_000, 4_000, 7_000, 10_000)
+        const val SHORT_PAUSES = 2
     }
 }
 

@@ -6,10 +6,21 @@ import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import io.github.hazymorning.malu.AppGraph
+import io.github.hazymorning.malu.ha.COVERS
+import io.github.hazymorning.malu.ha.EntitySnapshot
+import io.github.hazymorning.malu.ha.withoutToken
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okhttp3.Cache
+import okhttp3.CacheControl
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.blackholeSink
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -22,21 +33,38 @@ internal class Loaded(val page: Page, val number: Int)
  * and the pictures of other servers that Home Assistant names, all fetched without credentials. Everything else there
  * is refused.
  */
-internal class PageServer(private val context: Context, private val graph: AppGraph, private val opening: () -> Boolean) {
+internal class PageServer(private val context: Context, private val graph: AppGraph, private val opening: Boolean) {
     @Volatile var page: Page? = null
+        private set
 
     @Volatile var loaded: Loaded? = null
         private set
 
+    private val first = Job()
     private var loads = 0
     private val forwardHttp by lazy { graph.pageHttp.newBuilder().followRedirects(false).followSslRedirects(false).build() }
     private val pictures = PictureProxy(lazy { offDeviceClient(graph.pageHttp) }) { graph.entities.snapshot.value.addresses }
+
+    /** Answers with [next] from now on, and tells whether another page went out already. */
+    fun show(next: Page): Boolean = synchronized(this) {
+        page = next
+        first.complete()
+        loaded != null
+    }
+
+    /** Reads what every page needs, before one asks for it. */
+    fun prepare() {
+        appFiles(context.assets)
+        graph.pageHttp.cache?.initialize()
+    }
+
+    fun close() = first.cancel()
 
     fun respond(request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
         val reads = request.method == "GET"
         // Only the page is ever shown, whatever address a script gave it. A form that a script sends leaves it as it is.
-        if (request.isForMainFrame) return page?.takeIf { url.isPage() && reads }?.let(::serve) ?: status(204, "No Content")
+        if (request.isForMainFrame) return (if (url.isPage() && reads) load() else null)?.let(::serve) ?: status(204, "No Content")
         if (!url.isPage()) return null
         if (!reads) return status(405, "Method Not Allowed")
         val path = url.path.orEmpty()
@@ -59,11 +87,16 @@ internal class PageServer(private val context: Context, private val graph: AppGr
         }
     }
 
-    private fun serve(page: Page): WebResourceResponse {
+    /** As the app opens, the WebView asks for the page while that is still made, and waits for it here, on a thread of its own. */
+    private fun load(): Loaded? {
+        if (page == null) runBlocking { first.join() }
+        return synchronized(this) { page?.let { Loaded(it, ++loads) }?.also { loaded = it } }
+    }
+
+    private fun serve(load: Loaded): WebResourceResponse {
         val files = appFiles(context.assets)
-        val number = synchronized(this) { (++loads).also { loaded = Loaded(page, it) } }
-        val html = page.html(number, opening(), files.runtime.path, files.base.path)
-        return bytes("text/html", html.encodeToByteArray(), if (page.preview) PREVIEW_HEADERS else NO_STORE)
+        val html = load.page.html(load.number, opening && load.number == 1, files.runtime.path, files.base.path)
+        return bytes("text/html", html.encodeToByteArray(), if (load.page.preview) PREVIEW_HEADERS else NO_STORE)
     }
 
     private fun font(path: String): WebResourceResponse {
@@ -78,7 +111,7 @@ internal class PageServer(private val context: Context, private val graph: AppGr
     private fun forward(request: WebResourceRequest): WebResourceResponse {
         val base = graph.routing.baseUrl() ?: return status(404, "Not Found")
         val target = base.withPathOf(request.url)
-        val builder = Request.Builder().url(target)
+        val builder = requestOf(target)
         for (name in FORWARDED_REQUEST_HEADERS) {
             // A script may ask with any text, and OkHttp throws at one that no server takes.
             request.requestHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) && it.value.all { char -> char in ' '..'~' } }
@@ -110,6 +143,31 @@ internal class PageServer(private val context: Context, private val graph: AppGr
             )
         } catch (e: IOException) {
             status(502, "Bad Gateway")
+        }
+    }
+
+    /**
+     * A cover goes by its address without the token. One that is asked for without, as the states of the last run name it, is
+     * there only if the phone kept it.
+     */
+    private fun requestOf(target: HttpUrl): Request.Builder {
+        val builder = Request.Builder().url(target)
+        if (!target.encodedPath.startsWith(COVERS)) return builder
+        val name = target.newBuilder().removeAllQueryParameters("token").build()
+        return if (name == target) builder.cacheControl(CacheControl.FORCE_CACHE) else builder.cacheUrlOverride(name)
+    }
+
+    /** Gets the covers of what plays as soon as the home tells of them, which is mostly before the page can ask. */
+    suspend fun fetchCovers() = coroutineScope {
+        val covers = graph.entities.snapshot.first { it.live }.covers.values
+        val base = graph.routing.baseUrl() ?: return@coroutineScope
+        for (cover in covers) launch(Dispatchers.IO) {
+            val target = base.resolve(cover) ?: return@launch
+            try {
+                forwardHttp.newCall(requestOf(target).build()).execute().use { it.body.source().readAll(blackholeSink()) }
+            } catch (e: IOException) {
+                // The page asks for it again.
+            }
         }
     }
 
@@ -181,14 +239,18 @@ private val FORWARDED = listOf(
 /** Whether a [path] is forwarded to Home Assistant: pictures and static files only, as others, such as webhooks, may act. */
 internal fun forwarded(path: String): Boolean = FORWARDED.any(path::startsWith)
 
-/** The client for what pages fetch, which keeps of the [home]'s answers only files that stay the same in [cache]. */
-internal fun pageClient(base: OkHttpClient, cache: File, home: () -> List<HttpUrl>): OkHttpClient = base.newBuilder()
+/**
+ * The client for what pages fetch, which keeps of the [home]'s answers only files that stay the same in [cache], and covers.
+ * Home Assistant answers with what plays, whatever the address names, so a cover is kept only while the [states] still name it.
+ */
+internal fun pageClient(base: OkHttpClient, cache: File, states: () -> EntitySnapshot, home: () -> List<HttpUrl>): OkHttpClient = base.newBuilder()
     .pingInterval(0, TimeUnit.MILLISECONDS)
     .cache(Cache(cache, PAGE_CACHE_SIZE))
     .addNetworkInterceptor { chain ->
         val url = chain.request().url
         val response = chain.proceed(chain.request())
-        val kept = home().none { it.host == url.host && it.port == url.port } || STATIC_PATHS.any(url.encodedPath::startsWith)
+        val kept = home().none { it.host == url.host && it.port == url.port } || STATIC_PATHS.any(url.encodedPath::startsWith) ||
+            states().let { it.live && withoutToken("${url.encodedPath}?${url.encodedQuery}") in it.covers }
         if (kept) response else response.newBuilder().header("Cache-Control", "no-store").build()
     }
     .build()

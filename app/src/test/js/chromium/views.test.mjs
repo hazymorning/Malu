@@ -126,25 +126,27 @@ test("the first frame that shows the page has the states the app answered with, 
   assert.ok(gliding > 0.5 && gliding < 1, `the card jumped to ${gliding}`);
 });
 
-test("a page comes back into focus with the new states in place, and what lies fixed over it never moves", async () => {
-  const board = await dashboard([`<div id="card" data-entity="light.desk">Desk</div><nav id="bar">Bar</nav><p id="menu" popover="manual">Menu</p>`], {
-    states: desk("off"), styles: `${lit} #bar { position: fixed; bottom: 0; }`,
-  });
-  await board.page.evaluate(() => document.getElementById("menu").showPopover());
-  const look = () => board.page.evaluate(() => [
-    ...[document.documentElement, document.getElementById("menu")].map((element) => getComputedStyle(element).filter),
-    document.getElementById("bar").getBoundingClientRect().bottom,
-  ]);
-  const focused = await look();
-  assert.deepEqual(focused.slice(0, 2), ["none", "none"]);
-  await board.native({ t: "states", waiting: true });
-  await board.page.waitForFunction(() => getComputedStyle(document.documentElement).filter === "blur(10px)");
-  assert.deepEqual(await look(), ["blur(10px)", "blur(10px)", focused[2]]);
-
+test("a page the user comes back to shows at once how things are by now", async () => {
+  const board = await dashboard([`<div id="card" data-entity="light.desk">Desk</div>`], { states: desk("off"), styles: lit });
+  const opacity = () => board.page.evaluate(() => Number(getComputedStyle(document.getElementById("card")).opacity));
   await board.native({ t: "states", changed: desk("on") });
-  assert.equal(await board.page.evaluate(() => getComputedStyle(document.getElementById("card")).opacity), "1", "nothing glides out of the old states");
-  await board.page.waitForFunction(() => getComputedStyle(document.documentElement).filter === "none");
-  assert.deepEqual(await look(), focused);
+  assert.ok((await opacity()) < 1, "a change in sight glides");
+  await board.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  assert.equal(await opacity(), 1);
+  await board.native({ t: "states", changed: desk("off") });
+  assert.equal(await opacity(), 0.2, "also what the app hears of right after");
+});
+
+test("a view stands still as it opens, also where a script draws in it only then", async () => {
+  const draws = `addEventListener("malu-view", () => {
+    const card = document.getElementById("card");
+    card.toggleAttribute("data-active", card.getBoundingClientRect().height > 0);
+  });`;
+  const board = await dashboard([...modules, `<section data-view="music"><div id="card">Desk</div></section>`], { states: kitchen, styles: lit, parts: [draws] });
+  await board.page.evaluate(() => (location.hash = "#music"));
+  await board.page.waitForFunction(() => document.getElementById("card")?.hasAttribute("data-active"));
+  await board.frames(1);
+  assert.equal(await board.page.evaluate(() => getComputedStyle(document.getElementById("card")).opacity), "1");
 });
 
 test("a page that is loaded anew shows where it was scrolled to from its first frame on", async () => {

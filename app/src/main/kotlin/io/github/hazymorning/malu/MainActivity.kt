@@ -21,15 +21,25 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
+import androidx.core.view.doOnPreDraw
+import androidx.core.view.postDelayed
+import io.github.hazymorning.malu.ui.dashboard.DashboardPage
 import io.github.hazymorning.malu.ui.navigation.MaluUi
 import io.github.hazymorning.malu.ui.theme.Appearance
 import io.github.hazymorning.malu.ui.theme.MaluTheme
+import io.github.hazymorning.malu.util.attempt
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
-    private var opening by mutableStateOf(true)
     private var dashboardVisible by mutableStateOf(false)
+    private var savedBackground: Int? = null
+    private var lightBars = true
     private var cover: View? = null
+    private var open = false
+    // Made with the activity, for its first dashboard screen.
+    private var dashboard: DashboardPage? = null
     // Settings asked for by the launcher's shortcut while signed in, until the screens open them: a way there that no page
     // can hide.
     private val settingsAsked = MutableStateFlow(false)
@@ -40,37 +50,77 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val graph = graph
+        val signedIn = graph.signedIn.value
+        val openSettings = savedInstanceState == null && asksForSettings(intent)
+        settingsAsked.value = openSettings && signedIn
+        // Android brings the app back to where it was, also hours after it ended the process.
+        val atDashboard = savedInstanceState?.getBoolean(DASHBOARD_VISIBLE) ?: !openSettings
+        // Before anything else, as the first frame waits for it.
+        val picture = if (atDashboard && signedIn) graph.startPicture.load(this) else null
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
-        val graph = graph
         Appearance.handOver(this, graph.settings.settings.value)
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val savedBackground = graph.settings.settings.value.dashboardLook(night)?.page
-        if (graph.signedIn.value && savedBackground != null) window.setBackgroundDrawable(savedBackground.toDrawable())
-        val openSettings = savedInstanceState == null && asksForSettings(intent)
-        settingsAsked.value = openSettings && graph.signedIn.value
-        // Android brings the app back to where it was, also hours after it ended the process.
-        val atDashboard = savedInstanceState?.getBoolean(DASHBOARD_VISIBLE) ?: !openSettings
-        val picture = if (atDashboard && graph.signedIn.value) graph.startPicture.load(this) else null
+        savedBackground = graph.settings.settings.value.dashboardLook(night)?.page
+        if (signedIn) savedBackground?.let { window.setBackgroundDrawable(it.toDrawable()) }
+        lightBars = lightBarsOn(savedBackground, night)
+        applyBars()
+        if (signedIn) dashboard = DashboardPage(this, graph, opening = true)
+        if (picture != null) cover(picture) else open()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { splash ->
+            splash.remove()
+            // Android 12 then puts the bars back as the splash found them.
+            applyBars()
+            window.decorView.doOnPreDraw { it.post(::open) }
+        }
+        window.decorView.postDelayed(START_LIMIT) {
+            open()
+            uncover()
+        }
+    }
+
+    /**
+     * Covers the window with the [picture] of the dashboard until that itself is drawn. The page and the screens open only
+     * once the picture shows, without the splash over it, as the WebView keeps the main thread busy for a while as it starts.
+     */
+    private fun cover(picture: CompletableFuture<Bitmap?>) {
+        // From Android 12 on, one lies there unless Android makes the activity anew, as for another night mode.
+        val splash = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lastNonConfigurationInstance == null
+        val cover = View(this)
+        cover.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        (window.decorView as ViewGroup).addView(cover, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        this.cover = cover
+        cover.doOnPreDraw {
+            cover.background = attempt { picture.get(PICTURE_LIMIT, TimeUnit.MILLISECONDS) }.getOrNull()?.toDrawable(resources)
+            cover.viewTreeObserver.registerFrameCommitCallback { cover.postDelayed(::open, if (splash) SPLASH_LIMIT else 0) }
+        }
+    }
+
+    private fun open() {
+        if (open || isDestroyed) return
+        open = true
+        dashboard?.open()
         setContent {
             MaluTheme {
                 val palette = MaluTheme.palette
                 val dark = isSystemInDarkTheme()
                 var pageBackground by remember { mutableStateOf(savedBackground) }
                 var screenBackground by remember { mutableStateOf<Int?>(null) }
-                val barsBackground = if (dashboardVisible) pageBackground else screenBackground
-                val lightBars = barsBackground?.let { ColorUtils.calculateLuminance(it) > 0.5 } ?: !dark
+                val light = lightBarsOn(if (dashboardVisible) pageBackground else screenBackground, dark)
                 SideEffect {
-                    val controller = WindowCompat.getInsetsController(window, window.decorView)
-                    controller.isAppearanceLightStatusBars = lightBars
-                    controller.isAppearanceLightNavigationBars = lightBars
+                    lightBars = light
+                    applyBars()
                 }
                 MaluUi(
                     graph = graph,
                     settingsAsked = settingsAsked,
-                    opening = { opening },
-                    onShown = ::shown,
+                    dashboard = { dashboard?.also { dashboard = null } ?: DashboardPage(this, graph, opening = false) },
+                    onShown = {
+                        uncover()
+                        reportFullyDrawn()
+                    },
                     onDashboardBackground = { color ->
                         pageBackground = color
                         window.setBackgroundDrawable((color ?: palette.canvas.toArgb()).toDrawable())
@@ -80,7 +130,21 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        cover(picture)
+    }
+
+    /** Also after a while without a page, as an update may be what mends it. */
+    private fun uncover() {
+        cover?.let { it.animate().alpha(0f).setDuration(UNCOVER).withEndAction { (it.parent as? ViewGroup)?.removeView(it) }.start() }
+        cover = null
+        graph.updates.checkAtStart(graph.settings.settings.value.lookForUpdates)
+    }
+
+    private fun lightBarsOn(background: Int?, dark: Boolean) = background?.let { ColorUtils.calculateLuminance(it) > 0.5 } ?: !dark
+
+    private fun applyBars() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = lightBars
+        controller.isAppearanceLightNavigationBars = lightBars
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -108,29 +172,9 @@ class MainActivity : ComponentActivity() {
         graph.save()
     }
 
-    private fun cover(picture: Bitmap?) {
-        val cover = View(this).apply {
-            // Else the splash's colour; before Android 12 it follows the system's night mode rather than the app's.
-            background = picture?.toDrawable(resources) ?: applicationContext.getColor(R.color.page).toDrawable()
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        (window.decorView as ViewGroup).addView(cover, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        this.cover = cover
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { it.remove() }
-        cover.postDelayed(::uncover, FIRST_FRAME_LIMIT)
-    }
-
-    private fun shown() {
-        uncover()
-        reportFullyDrawn()
-    }
-
-    private fun uncover() {
-        val cover = cover ?: return
-        this.cover = null
-        opening = false
-        cover.animate().alpha(0f).setDuration(UNCOVER).withEndAction { (cover.parent as? ViewGroup)?.removeView(cover) }.start()
-        graph.updates.checkAtStart(graph.settings.settings.value.lookForUpdates)
+    override fun onDestroy() {
+        super.onDestroy()
+        dashboard?.host?.destroy()
     }
 
     companion object {
@@ -138,7 +182,9 @@ class MainActivity : ComponentActivity() {
 
         private const val DASHBOARD_VISIBLE = "dashboardVisible"
 
-        private const val FIRST_FRAME_LIMIT = 3_000L
+        private const val PICTURE_LIMIT = 500L
+        private const val SPLASH_LIMIT = 500L
+        private const val START_LIMIT = 3_000L
         private const val UNCOVER = 150L
     }
 }

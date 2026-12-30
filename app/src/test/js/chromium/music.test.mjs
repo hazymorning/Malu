@@ -23,6 +23,10 @@ test("a title too long for its line runs by its transform alone, and rests flush
       .filter((name) => !["offset", "computedOffset", "easing", "composite"].includes(name))));
   await board.page.waitForFunction(() => document.querySelector(".player .title.running"));
   assert.deepEqual(await running(), [["run", "transform"]], "nothing that the page would have to draw anew for every frame");
+  // At rest its first letter stands whole at the edge; once it runs, it fades out there.
+  const fade = () => board.page.evaluate(() => getComputedStyle(document.querySelector(".player .title")).getPropertyValue("--title-fade"));
+  assert.equal(await fade(), "0px");
+  await board.page.waitForFunction(() => getComputedStyle(document.querySelector(".player .title")).getPropertyValue("--title-fade") === "16px", null, { timeout: 6000 });
   const lefts = () => board.page.evaluate(() => {
     const title = document.querySelector(".player .title");
     title.getAnimations({ subtree: true }).forEach((animation) => {

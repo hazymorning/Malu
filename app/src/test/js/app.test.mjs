@@ -273,21 +273,36 @@ test("the page the app opens with appears whole and at once: its board does not 
   assert.ok(finished.includes("main"), "the system's start screen uncovers the page, so its first frame is the whole of it");
 });
 
-test("a page the user comes back to goes out of focus only if the home takes a while to answer", async () => {
-  const page = await dashboard([`<p id="desk">{{ light.kitchen }}</p>`], { states: { "light.kitchen": light("on") } });
-  const waiting = () => page.document.documentElement.classList.contains("malu-waiting");
-  page.push({ waiting: true });
-  await wait(60);
-  page.push({ changed: { "light.kitchen": light("off") } });
-  await wait(120);
-  assert.equal(waiting(), false, "an answer that comes at once shows nothing else");
-
-  page.push({ waiting: true });
-  assert.equal(waiting(), false);
-  await wait(160);
-  assert.equal(waiting(), true);
-  page.push({ changed: { "light.kitchen": light("on") } });
-  assert.deepEqual([waiting(), page.$("#desk").textContent], [false, "on"], "it is back in focus with the new states");
+test("what changed while the user was away stands still as they come back, and what changes from then on glides", async () => {
+  const finished = [];
+  let hidden = false;
+  const page = await dashboard([`<p id="card">{{ light.kitchen }}</p>`], {
+    states: { "light.kitchen": light("on", 255) },
+    stub: (window) => {
+      transitions(finished)(window);
+      Object.defineProperty(window.document, "hidden", { get: () => hidden });
+    },
+  });
+  await wait(50);
+  const turn = async (away) => {
+    hidden = away;
+    finished.length = 0;
+    page.document.dispatchEvent(new page.window.Event("visibilitychange", { bubbles: true }));
+    await wait(50);
+  };
+  await turn(true);
+  assert.deepEqual(finished, []);
+  await turn(false);
+  assert.ok(finished.includes("card"), "what changed before");
+  finished.length = 0;
+  page.push({ changed: { "light.kitchen": light("off", 0) } });
+  await wait(50);
+  assert.ok(finished.includes("card"), "and what the app hears of right after");
+  await wait(500);
+  finished.length = 0;
+  page.push({ changed: { "light.kitchen": light("on", 255) } });
+  await wait(50);
+  assert.deepEqual(finished, []);
 });
 
 const appeared = (page) => page.document.documentElement.classList.contains("malu-ready");

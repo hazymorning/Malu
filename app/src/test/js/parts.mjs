@@ -30,6 +30,8 @@ function engine(window) {
     return animation;
   };
   window.Element.prototype.getAnimations = () => [];
+  // Pictures come at once, unless a test holds them back.
+  window.HTMLImageElement.prototype.decode = () => window.Promise.resolve();
   const scrolls = [];
   window.scrollTo = (options) => scrolls.push(options);
 

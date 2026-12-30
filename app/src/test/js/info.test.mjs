@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { entity } from "./malu.mjs";
 import { light, native, plain, respond, style } from "./page.mjs";
-import { INFO, NOW, board, showInfo } from "./parts.mjs";
+import { INFO, NOW, board, calls, showInfo } from "./parts.mjs";
 
 const hour = 36e5;
 const seconds = (at) => at / 1000;
@@ -218,11 +218,11 @@ test("a more-info view follows what its entity can do while it shows, and keeps 
   const page = await board(t, [INFO], { states: { "media_player.tv": tv("off") } });
   await showInfo(page, ["media_player.tv"]);
   const blocks = () => [...page.document.querySelectorAll(".info-body > section")].map((block) => block.dataset.block);
-  assert.deepEqual([blocks(), page.$(".info-body .transport")], [["now", "power"], null]);
+  assert.deepEqual([blocks(), page.$(".info-body .transport")], [["now"], null]);
 
   page.push({ changed: { "media_player.tv": tv("playing", awake) } });
   await page.tick(20);
-  assert.deepEqual(blocks(), ["now", "power", "volume"], "a TV that wakes up brings its keys and its volume");
+  assert.deepEqual(blocks(), ["now", "volume"], "a TV that wakes up brings its keys and its volume");
   assert.ok(page.$(".info-body .transport .main"));
   const volume = page.$(".info-body [data-block='volume']");
   page.push({ changed: { "media_player.tv": tv("playing", { ...awake, volume_level: 0.5, media_title: "Film" }) } });
@@ -270,20 +270,22 @@ test("what an entity supports, it names in supported_features; one that names no
       },
     },
   );
-  const does = () => [...page.document.querySelectorAll(".info-body .chip")].filter((key) => !key.dataset.params).map((key) => key.dataset.action);
+  const does = () => [...page.document.querySelectorAll(".info-body :is(.go, .dial-keys .round)")].map((key) => key.dataset.action);
   const suction = () => [...page.document.querySelectorAll(".info-body .chip[data-params]")].map((key) => JSON.parse(key.dataset.params).fan_speed);
-  const home = () => page.$(".info-body [data-action='vacuum.return_to_base']");
   const ring = () => page.$(".info-body [data-vacuum='vacuum.rover']");
-  const status = () => page.$(".info-body .tile .status").textContent;
+  const says = () => [...page.document.querySelectorAll(".info-body .robot :is(.value, .said)")].map((line) => line.textContent);
+  const battery = () => page.$(".info-body .battery");
+  const level = () => [battery().style.getPropertyValue("--level"), battery().classList.contains("low"), battery().getAttribute("aria-label"), battery().textContent];
   await showInfo(page, ["vacuum.robot"]);
   assert.deepEqual(does(), [], "a vacuum that names no features gets no keys");
   assert.deepEqual(suction(), [], "and no suction");
+  assert.ok(battery().hidden, "and one that tells no battery shows none");
 
   await showInfo(page, ["vacuum.rover", "sensor.rover_battery", "sensor.rover_room", "sensor.rover_done"]);
-  assert.deepEqual(does(), ["vacuum.start", "vacuum.return_to_base"]);
-  assert.equal(status(), "Charging · 80 %", "at its dock, a card says that it charges");
+  assert.deepEqual(does(), ["vacuum.start"], "at its dock, it can only be sent out");
+  assert.deepEqual(says(), ["Charging"], "a card says that it charges, and names no room while it rests");
+  assert.deepEqual(level(), ["80", false, "Battery 80 %", ""], "its battery is a bar, which only a screen reader spells out");
   assert.equal(ring(), null, "and no ring is there without anything to show");
-  assert.ok(home().classList.contains("on"), "its station is lit while it is docked");
   assert.deepEqual(suction(), ["quiet", "turbo"]);
   assert.ok(page.$(".info-body .chips [data-params*='quiet']").classList.contains("on"), "the suction it cleans with is lit");
 
@@ -294,14 +296,27 @@ test("what an entity supports, it names in supported_features; one that names no
   assert.deepEqual(does(), ["vacuum.pause", "vacuum.return_to_base"], "while it cleans, a key pauses it");
   assert.equal(ring().querySelector(".dial-value .number").textContent, "40", "and a ring shows how far it got");
   assert.equal(ring().querySelector(".where").textContent, "Kitchen", "in the room it is in");
-  assert.equal(ring().querySelector(".dial-note").textContent, "Battery 80 %");
-  assert.ok(!home().classList.contains("on"));
+  assert.equal(level()[0], "80");
   assert.ok(page.$(".info-body .chips [data-params*='turbo']").classList.contains("on"));
 
   page.push({ changed: { "sensor.rover_done": entity("sensor.rover_done", "unknown", { unit_of_measurement: "%" }) } });
   await page.tick(40);
   assert.equal(ring(), null, "while nobody knows how far it got, the card stands there again");
-  assert.equal(status(), "Cleaning · Battery 80 %");
+  assert.deepEqual(says(), ["Cleaning", "Kitchen"]);
+
+  const suctionKeys = page.$(".info-body [data-block='suction']");
+  for (const [state, charge, keys, low] of [
+    ["paused", "60", ["vacuum.start", "vacuum.return_to_base"], false], ["returning", "19", ["vacuum.pause"], true],
+    ["error", "19", ["vacuum.start", "vacuum.return_to_base"], true], ["unavailable", "unavailable", [], null],
+  ]) {
+    page.push({ changed: {
+      "vacuum.rover": rover(state, { fan_speed: "turbo" }), "sensor.rover_battery": entity("sensor.rover_battery", charge, { device_class: "battery", unit_of_measurement: "%" }),
+    } });
+    await page.tick(40);
+    assert.deepEqual(does(), keys, state);
+    assert.deepEqual(battery().hidden ? null : level()[1], low, `the battery of one that is ${state}`);
+    assert.equal(page.$(".info-body [data-block='suction']"), suctionKeys, "what does not change stands still, a map with its picture");
+  }
 
   await showInfo(page, ["media_player.radio"]);
   assert.equal(page.$(".info-body .transport"), null, "a player that names no features gets no keys");
@@ -338,7 +353,7 @@ test("the blocks of a more-info view carry their keys, by which a part drops the
   const keys = () => [...page.document.querySelectorAll(".info-body > section")].map((block) => block.dataset.block);
   const volume = () => page.$(".info-body [data-block='volume'] [data-drag='volume']");
   await showInfo(page, ["media_player.tv"]);
-  assert.deepEqual(keys(), ["now", "power", "volume", "sources"]);
+  assert.deepEqual(keys(), ["now", "volume", "sources"]);
   assert.equal(volume().dataset.entity, "media_player.bar", "the player its card names sets the volume");
   assert.equal(volume().querySelector(".name").textContent, "Sound bar", "and names it");
   assert.equal(volume().getAttribute("aria-label"), "Volume of Sound bar");
@@ -356,6 +371,32 @@ test("the blocks of a more-info view carry their keys, by which a part drops the
   });`);
   await showInfo(page, ["media_player.tv"]);
   assert.deepEqual(keys(), ["now", "volume"], "a part drops blocks by their keys");
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a TV's power stands beside what plays, and the keys of its remote send the commands its card names, as far as it names them", async (t) => {
+  const card = (id, remote) => `<button class="tile media" data-entity="${id}" data-info data-remote="${remote}"><span class="text"><span class="name">TV</span></span></button>`;
+  const tv = (id) => entity(id, "on", { friendly_name: "TV", device_class: "tv", supported_features: 128 | 256 });
+  const page = await board(t, [INFO, card("media_player.tv", "remote.tv UP LEFT ENTER RIGHT DOWN BACK HOME") + card("media_player.old", "remote.old up left select right down back")
+    + card("media_player.odd", "remote.odd up down") + card("media_player.none", "")],
+  { states: Object.fromEntries(["tv", "old", "odd", "none"].map((name) => [`media_player.${name}`, tv(`media_player.${name}`)])) });
+  await showInfo(page, ["media_player.tv"]);
+  const power = page.$(".info-body .now > .tile.key");
+  assert.deepEqual([power.dataset.action, power.getAttribute("aria-label"), power.getAttribute("aria-pressed")], ["media_player.toggle", "On and off", "true"]);
+  const pad = () => page.$(".info-body [data-block='remote']");
+  const keys = () => [...pad().querySelectorAll("button")].map((key) => [key.getAttribute("aria-label") ?? key.textContent, JSON.parse(key.dataset.params).command]);
+  assert.deepEqual(keys(), [["Back", "BACK"], ["Up", "UP"], ["Left", "LEFT"], ["OK", "ENTER"], ["Right", "RIGHT"], ["Down", "DOWN"], ["Home screen", "HOME"]]);
+  assert.deepEqual([...pad().querySelectorAll(".pad > button")].map((key) => key.classList.contains("main")), [false, false, true, false, false]);
+  pad().querySelector(".pad > .main").click();
+  await page.tick(20);
+  assert.deepEqual(calls(page), [["remote.send_command", { entity_id: "remote.tv", command: "ENTER" }, undefined]]);
+
+  await showInfo(page, ["media_player.old"]);
+  assert.deepEqual(keys().map(([name]) => name), ["Back", "Up", "Left", "OK", "Right", "Down"], "a remote without a home key has none");
+  for (const name of ["odd", "none"]) {
+    await showInfo(page, [`media_player.${name}`]);
+    assert.equal(pad(), null, name);
+  }
   assert.deepEqual(page.errors(), []);
 });
 
@@ -380,39 +421,118 @@ test("a long list in a more-info view shows what fits at a glance, and the rest 
   assert.deepEqual(keys("effect"), [12, 0, []]);
 });
 
-test("a heater's chart shows the room's temperature, and behind it as bars how much of each hour the heater heated", async (t) => {
-  const bath = { entity_id: "climate.bath", state: "heat", last_updated: new Date(NOW).toISOString(),
-    attributes: { friendly_name: "Bath", hvac_modes: ["off", "heat"], hvac_action: "idle", current_temperature: 21, temperature: 22 } };
-  const page = await board(t, [INFO], { states: { "climate.bath": bath } });
-  await showInfo(page, ["climate.bath"]);
+// In jsdom, which lays nothing out, a drawing is 300 wide and 152 high, and each word in it 40 by 20.
+const laidOutDrawing = ({ HTMLElement }) => Object.entries({ clientWidth: 300, clientHeight: 152, offsetWidth: 40, offsetHeight: 20 })
+  .forEach(([name, value]) => Object.defineProperty(HTMLElement.prototype, name, { get: () => value }));
+const at = (ago) => new Date(NOW - ago * hour).toISOString();
+const past = (...steps) => steps.map(([state, ago]) => ({ s: state, lu: seconds(NOW - ago * hour) }));
+const time = (ago) => new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(NOW - ago * hour);
+const said = (page) => [...page.document.querySelectorAll(".info-body .said > p")].map((line) => line.textContent.trim());
 
-  const reads = page.reads("history");
-  assert.deepEqual(reads.map((read) => [read.ids, read.attribute]), [[["climate.bath"], "current_temperature"], [["climate.bath"], "hvac_action"]],
-    "without a sensor of the room, the line is the heater's own temperature, and the bars come from what it reported doing");
-  const now = Date.now();
-  const round = new Date(now).setMinutes(0, 0, 0);
-  respond(page, reads[0], {
-    "climate.bath": [{ s: "20.5", lu: seconds(now - 20 * hour) }, { s: "21", lu: seconds(now - hour) }],
-  });
-  respond(page, reads[1], {
-    "climate.bath": [{ s: "idle", lu: seconds(now - 24 * hour) }, { s: "heating", lu: seconds(round - 5 * hour) },
-      { s: "idle", lu: seconds(round - 4 * hour) }, { s: "heating", lu: seconds(round - 2 * hour) }, { s: "idle", lu: seconds(round - 1.75 * hour) }],
-  });
+test("a heater's more-info view draws the day of its room once: how warm it was, when its window stood open and when it heated", async (t) => {
+  const bath = entity("climate.bath", "heat", { friendly_name: "Bath", hvac_modes: ["off", "heat"], hvac_action: "idle", current_temperature: 21, temperature: 22 });
+  const page = await board(t, [INFO], { stub: laidOutDrawing, states: {
+    "climate.bath": bath, "sensor.bath": entity("sensor.bath", "21.4", { device_class: "temperature", unit_of_measurement: "°C" }),
+    "binary_sensor.bath": { ...entity("binary_sensor.bath", "off", { friendly_name: "Bath Window", device_class: "window" }), last_changed: at(3) },
+  } });
+  await showInfo(page, ["climate.bath", "sensor.bath", "binary_sensor.bath"]);
+  const reads = () => page.reads("history");
+  assert.deepEqual(reads().map(({ ids, attribute }) => [ids[0], attribute]),
+    [["binary_sensor.bath", undefined], ["sensor.bath", undefined], ["climate.bath", "hvac_action"]]);
+  assert.deepEqual([said(page), page.$(".info-body .range").textContent], [["", ""], "Last 24 h"], "its lines have their place before their words come");
+
+  const answers = {
+    "binary_sensor.bath": past(["off", 24], ["on", 8], ["off", 7.5], ["on", 3.2], ["off", 3]),
+    "sensor.bath": past(["20.5", 24], ["22", 9], ["20.8", 3], ["21.4", 1]),
+    "climate.bath": past(["idle", 24], ["heating", 7], ["idle", 5], ["heating", 2.5], ["idle", 1]),
+  };
+  for (const read of reads()) respond(page, read, { [read.ids[0]]: answers[read.ids[0]] });
   await page.tick(20);
+  const chart = page.$(".info-body .chart[data-heater]");
+  assert.match(chart.querySelector(".course path").getAttribute("d"), /^M0\.00 .*L300\.00 [\d.]+$/, "the line runs through the whole day");
+  assert.deepEqual([".openings > i", ".phases > i"].map((each) => chart.querySelectorAll(each).length), [2, 2]);
+  assert.deepEqual([...chart.querySelectorAll(".label")].map((label) => label.textContent), ["22°", "20.5°", "Target 22°"]);
+  assert.deepEqual(said(page), [`Bath Window last open until ${time(3)}`, `Heating last on until ${time(1)}`]);
 
-  const chart = page.$(".info-body .chart[data-bars]");
-  assert.ok(chart.querySelector(".line").getAttribute("d"), "the line is drawn");
-  const bars = chart.querySelector(".bars").getAttribute("d").match(/M[^M]+/g);
-  assert.equal(bars.length, 2, "a bar for each hour in which it heated");
-  const heights = bars.map((bar) => 96 - Number(bar.match(/Q[\d.]+ ([\d.]+)/)[1]));
-  assert.ok(Math.abs(heights[0] / heights[1] - 4) < 0.01, "a whole hour stands four times as tall as a quarter of one");
-  assert.equal(chart.querySelector(".note .spent").textContent, "1 h 15 min heating");
-  assert.ok(!chart.querySelector(".note .key").hidden, "the key beside it shows the bars' color");
+  page.push({ changed: {
+    "climate.bath": { ...bath, last_updated: new Date(Date.now()).toISOString(), attributes: { ...bath.attributes, hvac_action: "heating" } },
+    "binary_sensor.bath": { ...entity("binary_sensor.bath", "on", { friendly_name: "Bath Window", device_class: "window" }), last_changed: new Date(Date.now()).toISOString() },
+  } });
+  await page.tick(20);
+  assert.deepEqual([".openings > i", ".phases > i"].map((each) => chart.querySelectorAll(each).length), [3, 3], "what begins now joins it");
+  assert.deepEqual(said(page), [`Bath Window open since ${time(0)}`, `Heating on since ${time(0)}`]);
+  assert.equal(reads().length, 3);
+  assert.deepEqual(page.errors(), []);
+});
 
-  const started = new Date(Date.now() - 60000).toISOString();
-  page.push({ changed: { "climate.bath": { ...bath, last_updated: started, attributes: { ...bath.attributes, hvac_action: "heating" } } } });
-  await page.tick(40);
-  assert.equal(chart.querySelector(".bars").getAttribute("d").match(/M[^M]+/g).length, 3, "it grows as the heater starts again");
+test("a heater without a sensor of its room or a window draws its own temperature; one that never says what it does has no line for that", async (t) => {
+  const heater = (id, more) => entity(id, "heat", { friendly_name: "Hall", hvac_modes: ["off", "heat"], current_temperature: 21, temperature: 22, ...more });
+  const page = await board(t, [INFO], { stub: laidOutDrawing, states: { "climate.hall": heater("climate.hall", { hvac_action: "idle" }), "climate.den": heater("climate.den") } });
+  const asked = async (id) => {
+    const before = page.reads("history").length;
+    await showInfo(page, [id]);
+    return page.reads("history").slice(before).map(({ attribute }) => attribute);
+  };
+  assert.deepEqual(await asked("climate.hall"), ["current_temperature", "hvac_action"]);
+  assert.deepEqual([said(page).length, page.$(".info-body .chart > .openings")], [1, null]);
+  assert.deepEqual(await asked("climate.den"), ["current_temperature"]);
+  assert.deepEqual([page.$(".info-body .chart > .said"), page.$(".info-body .chart > .phases")], [null, null]);
+  respond(page, page.reads("history").at(-1), { "climate.den": [] });
+  await page.tick(20);
+  assert.ok(page.$(".info-body .course").classList.contains("empty"), "nothing is drawn of a past without a reading");
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a door's more-info view says how often it was open and how long in all, how its room cooled, and of one opening alone when it is tapped", async (t) => {
+  // What each door is and since when, its past, and what its view says: what it is, since when, how often it was open and how the room did.
+  const day = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", month: "short" });
+  const doors = {
+    balcony: ["off", 2, past(["off", 24], ["on", 6], ["off", 5.5], ["on", 2.25], ["off", 2]),
+      ["Closed", `since ${time(2)}`, "Open twice, 45 min in all", `Cooled from 21.5° to 19.2° from ${time(2.25)} on`]],
+    porch: ["on", 0.5, past(["off", 24], ["on", 0.5]), ["Open", "for 30 min", `Open since ${time(0.5)}`, "19° to 21.5° in the room"]],
+    hatch: ["off", 4, past(["off", 24], ["on", 4 + 10 / 3600], ["off", 4]), ["Closed", `since ${time(4)}`, `Open briefly at ${time(4 + 10 / 3600)}`, "19° to 21.5° in the room"]],
+    cellar: ["off", 40, past(["off", 24]), ["Closed", `since ${day.format(NOW - 40 * hour)}, ${time(40)}`, "Not open in 24 hours", "19° to 21.5° in the room"]],
+    // Home Assistant started three hours ago, which it reports as a change.
+    attic: ["off", 3, past(["off", 24]), ["Closed", "for over 24 h", "Not open in 24 hours", "19° to 21.5° in the room"]],
+  };
+  const warmth = past(["21", 24], ["21.5", 5], ["19.2", 2], ["19", 1]);
+  const page = await board(t, [INFO], { stub: laidOutDrawing, states: {
+    "sensor.den": entity("sensor.den", "19", { device_class: "temperature", unit_of_measurement: "°C" }),
+    ...Object.fromEntries(Object.entries(doors).map(([name, [state, ago]]) => [`binary_sensor.${name}`,
+      { ...entity(`binary_sensor.${name}`, state, { friendly_name: name, device_class: "door" }), last_changed: at(ago) }])),
+  } });
+  const show = async (name) => {
+    const before = page.reads("history").length;
+    await showInfo(page, [`binary_sensor.${name}`, "sensor.den"]);
+    for (const read of page.reads("history").slice(before)) respond(page, read, { [read.ids[0]]: read.ids[0] === "sensor.den" ? warmth : doors[name][2] });
+    await page.tick(20);
+  };
+  for (const [name, [, , , words]] of Object.entries(doors)) {
+    await show(name);
+    assert.deepEqual([page.$(".info-body .value").textContent, page.$(".info-body .range").textContent, ...said(page)], words, name);
+  }
+
+  await show("balcony");
+  const strokes = [...page.document.querySelectorAll(".info-body .strokes > button")];
+  const alone = [`Open at ${time(6)} for 30 min`, `Open at ${time(2.25)} for 15 min`];
+  assert.deepEqual(strokes.map((stroke) => stroke.getAttribute("aria-label")), alone);
+  strokes[0].click();
+  await page.tick(20);
+  assert.deepEqual([strokes.map((stroke) => stroke.getAttribute("aria-pressed")), said(page)[0]], [["true", "false"], alone[0]]);
+  strokes[0].click();
+  await page.tick(20);
+  assert.equal(said(page)[0], "Open twice, 45 min in all", "another tap lets go of it");
+  assert.equal(page.reads("history").length, 6, "the room's past is read once for all of them");
+
+  // Without a sensor of the room only the door is drawn, and one of which Home Assistant keeps no past was not closed all day.
+  await page.tick(31 * 6e4, 3e4);
+  const before = page.reads("history").length;
+  await showInfo(page, ["binary_sensor.cellar"]);
+  assert.equal(page.$(".info-body .course"), null);
+  respond(page, page.reads("history")[before], {});
+  await page.tick(20);
+  assert.deepEqual(said(page), ["History not available"]);
+  assert.deepEqual(page.errors(), []);
 });
 
 test("a plug's more-info view says what its device draws and charts it, by the power sensor that its tile lists", async (t) => {
@@ -694,12 +814,19 @@ test("a band says how often it was on in its hours and when last, the one that r
     [`<div id="pump" class="chart" data-chart="switch.pump" data-kind="band"></div>
       <div id="robot" class="chart" data-chart="vacuum.robot" data-kind="band" data-word="out" data-none="Never out" data-states="cleaning returning"></div>
       <div id="gate" class="chart" data-chart="switch.gate" data-kind="band"></div>
-      <div id="door" class="chart" data-chart="switch.door" data-kind="band" data-word="open"></div>`],
+      <div id="door" class="chart" data-chart="switch.door" data-kind="band" data-word="open"></div>
+      <div id="attic" class="chart" data-chart="switch.attic" data-kind="band"></div>
+      <div id="porch" class="chart" data-chart="switch.porch" data-kind="band"></div>
+      <div id="mode" class="chart" data-chart="sensor.mode" data-kind="list"></div>`],
     { states: {
       "switch.pump": { ...entity("switch.pump", "on"), last_changed: at(2 * hour) },
       "vacuum.robot": { ...entity("vacuum.robot", "docked"), last_changed: at(140 * 6e4) },
       "switch.gate": { ...entity("switch.gate", "off"), last_changed: at(40 * hour) },
       "switch.door": { ...entity("switch.door", "off"), last_changed: at(3 * hour) },
+      // As Home Assistant starts, it reports everything as new.
+      "switch.attic": { ...entity("switch.attic", "off"), last_changed: at(3 * hour) },
+      "switch.porch": { ...entity("switch.porch", "on"), last_changed: at(3 * hour) },
+      "sensor.mode": { ...entity("sensor.mode", "Eco"), last_changed: at(3 * hour) },
     } },
   );
   const pasts = {
@@ -708,6 +835,9 @@ test("a band says how often it was on in its hours and when last, the one that r
     "vacuum.robot": [{ s: "docked", lu: seconds(NOW - 24 * hour) }, { s: "cleaning", lu: seconds(NOW - 3 * hour) },
       { s: "returning", lu: seconds(NOW - 150 * 6e4) }, { s: "docked", lu: seconds(NOW - 140 * 6e4) }],
     "switch.gate": [{ s: "off", lu: seconds(NOW - 24 * hour) }],
+    "switch.attic": [{ s: "off", lu: seconds(NOW - 24 * hour) }],
+    "switch.porch": [{ s: "on", lu: seconds(NOW - 24 * hour) }],
+    "sensor.mode": [{ s: "Eco", lu: seconds(NOW - 24 * hour) }],
     "switch.door": [8, 7.5, 6, 5.5, 4, 3].map((ago, i) => ({ s: i % 2 ? "off" : "on", lu: seconds(NOW - ago * hour) })),
   };
   for (const read of page.reads("history")) respond(page, read, { [read.ids[0]]: pasts[read.ids[0]] });
@@ -717,6 +847,7 @@ test("a band says how often it was on in its hours and when last, the one that r
   assert.equal(words("door"), `3 times, last ${from(NOW - 4 * hour, NOW - 3 * hour)}.`);
   assert.equal(words("robot"), `Out ${from(NOW - 3 * hour, NOW - 140 * 6e4)}.`, "cleaning and returning meet, so they are one time out");
   assert.equal(words("gate"), `Off since ${stamp(NOW - 40 * hour)}.`, "never on in its hours, it says since when it is as it is");
+  assert.deepEqual(["attic", "porch", "mode"].map(words), ["Off for over 24 h.", "On for over 24 h.", "Eco for over 24 h"], "where nobody knows when that was, it does not name the start of its hours");
 
   page.push({ changed: { "vacuum.robot": { ...entity("vacuum.robot", "error"), last_changed: at(0) } } });
   await page.tick(20);

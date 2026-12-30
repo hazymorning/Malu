@@ -45,25 +45,43 @@ fun Field(
             color = palette.inkMuted,
             modifier = Modifier.padding(horizontal = Spacing.inset).clearAndSetSemantics {},
         )
-        TextField(
-            state = state,
-            modifier = modifier.fillMaxWidth().semantics {
-                hintText = label
-                if (error != null) error(error)
-            },
-            enabled = enabled,
-            textStyle = MaterialTheme.typography.bodyLarge,
-            placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge, color = palette.inkFaint) } },
-            isError = error != null,
-            keyboardOptions = keyboardOptions,
-            onKeyboardAction = onKeyboardAction,
-            lineLimits = TextFieldLineLimits.SingleLine,
-            shape = MaterialTheme.shapes.medium,
-            colors = fieldColors(palette),
-            contentPadding = PaddingValues(horizontal = Spacing.inset, vertical = Spacing.row),
-        )
+        BareField(state, label, modifier, placeholder, error, keyboardOptions, onKeyboardAction, enabled)
         if (error != null) Note(error, color = palette.danger) else if (hint != null) Note(hint)
     }
+}
+
+/** The field without its label in sight, for a place where [placeholder] says enough; [trailing] is a control of its own. */
+@Composable
+fun BareField(
+    state: TextFieldState,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: String? = label,
+    error: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onKeyboardAction: KeyboardActionHandler? = null,
+    enabled: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val palette = MaluTheme.palette
+    TextField(
+        state = state,
+        modifier = modifier.fillMaxWidth().semantics {
+            hintText = label
+            if (error != null) error(error)
+        },
+        enabled = enabled,
+        textStyle = MaterialTheme.typography.bodyLarge,
+        placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge, color = palette.inkFaint) } },
+        trailingIcon = trailing,
+        isError = error != null,
+        keyboardOptions = keyboardOptions,
+        onKeyboardAction = onKeyboardAction,
+        lineLimits = TextFieldLineLimits.SingleLine,
+        shape = MaterialTheme.shapes.medium,
+        colors = fieldColors(palette),
+        contentPadding = PaddingValues(horizontal = Spacing.inset, vertical = Spacing.row),
+    )
 }
 
 @Composable

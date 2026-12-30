@@ -261,6 +261,10 @@
     <string name="card_music_added">Music part added</string>
     <string name="block_export">Save as file</string>
     <string name="block_share">Share</string>
+    <plurals name="block_hits">
+        <item quantity="one">%d match in the code</item>
+        <item quantity="other">%d matches in the code</item>
+    </plurals>
     <string name="block_more">More for %1$s</string>
     <string name="block_off">Off</string>
 
@@ -285,6 +289,31 @@
     <string name="editor_copy">Copy code</string>
     <string name="editor_copied">Code copied</string>
     <string name="editor_preview">Preview</string>
+    <string name="editor_show_code">Show code</string>
+    <string name="editor_pick">Tap an element to open its code</string>
+    <string name="editor_search">Search</string>
+    <string name="editor_match_case">Match case</string>
+    <string name="editor_match_case_sign" translatable="false">Aa</string>
+    <string name="editor_previous">Previous match</string>
+    <string name="editor_next">Next match</string>
+    <string name="editor_found">%1$d/%2$d</string>
+    <string name="editor_found_none">No match</string>
+    <string name="editor_replace_with">Replace with</string>
+    <string name="editor_replace">Replace</string>
+    <string name="editor_replace_all">All</string>
+    <plurals name="editor_replaced">
+        <item quantity="one">%d place replaced</item>
+        <item quantity="other">%d places replaced</item>
+    </plurals>
+    <string name="editor_select_more">Select more</string>
+    <string name="editor_left">Move the cursor left</string>
+    <string name="editor_right">Move the cursor right</string>
+    <string name="editor_indent">Indent</string>
+    <string name="editor_outdent">Outdent</string>
+    <string name="editor_comment">Comment out</string>
+    <string name="editor_go_to_line">Go to line</string>
+    <string name="editor_line_number">Line, 1 to %1$d</string>
+    <string name="editor_go">Go</string>
     <string name="editor_line">Line %1$d</string>
     <string name="editor_placeholder_style">CSS for all cards. Each card is a section with the class module.</string>
     <string name="editor_placeholder_module">HTML for one card. {{ light.kitchen }} shows a state, {{ light.kitchen.brightness }} an attribute.</string>
@@ -354,8 +383,10 @@
     <string name="example_scenes">Scenes</string>
     <string name="example_more">More</string>
     <string name="example_weather">Weather</string>
+    <string name="example_weather_warning">Weather warning</string>
     <string name="example_people">People</string>
     <string name="example_calendar">Calendar</string>
+    <string name="example_lists">Lists</string>
     <string name="example_more_info">More info</string>
     <string name="example_mini_player">Mini player</string>
     <string name="example_menu">Menu</string>
@@ -375,7 +406,6 @@
     <string name="example_nothing_playing">Nothing playing</string>
     <string name="example_no_readings_first">No readings</string>
     <string name="example_no_readings_second">right now</string>
-    <string name="example_next_days">Next few days</string>
     <string name="example_temperature">Temperature</string>
     <string name="example_humidity">Humidity</string>
     <!-- Between the least and the most of a reading, such as 19° to 21° -->

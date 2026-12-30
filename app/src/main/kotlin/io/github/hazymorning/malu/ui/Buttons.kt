@@ -1,5 +1,6 @@
 package io.github.hazymorning.malu.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -24,13 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.design.Elevation
 import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.design.Spacing
@@ -89,14 +89,9 @@ fun QuietButton(
 }
 
 @Composable
-fun SaveBar(dirty: Boolean, onSave: () -> Unit, modifier: Modifier = Modifier, label: String = stringResource(R.string.action_save)) {
+fun SaveBar(label: String, onSave: () -> Unit, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(horizontal = Spacing.edge, vertical = Spacing.row)) {
-        PrimaryButton(
-            text = if (dirty) label else stringResource(R.string.action_saved),
-            onClick = onSave,
-            enabled = dirty,
-            modifier = Modifier.fillMaxWidth().testTag("save"),
-        )
+        PrimaryButton(text = label, onClick = onSave, modifier = Modifier.fillMaxWidth().testTag("save"))
     }
 }
 
@@ -119,17 +114,41 @@ fun GlyphButton(
     }
 }
 
+/** The glyph of what a screen is for, on the accent as long as there is something to do. */
+@Composable
+fun MainGlyphButton(glyph: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val palette = MaluTheme.palette
+    FilledIconButton(
+        onClick = onClick,
+        modifier = modifier.size(Sizes.touch),
+        enabled = enabled,
+        shape = CircleShape,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = palette.accent,
+            contentColor = palette.onAccent,
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = palette.inkFaint,
+        ),
+    ) {
+        Icon(glyph, contentDescription = label, modifier = Modifier.size(Sizes.glyph))
+    }
+}
+
 @Composable
 fun Pill(
     onClick: () -> Unit,
     color: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     elevation: Dp = Elevation.none,
+    interactionSource: MutableInteractionSource? = null,
     content: @Composable () -> Unit,
 ) {
     Surface(
         onClick = onClick,
+        enabled = enabled,
+        interactionSource = interactionSource,
         shape = CircleShape,
         color = color,
         contentColor = contentColor,

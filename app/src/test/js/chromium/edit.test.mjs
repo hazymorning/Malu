@@ -59,6 +59,24 @@ test("while the dashboard is edited, nothing on the page reacts, and a tap names
   assert.equal((await board.told("call")).length, 1, "after editing, the lamp switches again");
 });
 
+test("while an element is picked, a tap names the innermost one's place in the code, and nothing on the page reacts", async () => {
+  const board = await dashboard([
+    `<div data-at="0" class="card" style="padding: 40px"><button data-at="40" data-entity="light.desk" data-action="light.toggle"><b>Lamp</b></button></div>`,
+  ], { states: { "light.desk": entity("light.desk", "off") } });
+  await board.native({ t: "picking", on: true });
+  const button = await board.center("button");
+  const { left, top } = await board.page.evaluate(() => document.querySelector(".card").getBoundingClientRect().toJSON());
+  await board.tap(...button);
+  await board.tap(left + 10, top + 10);
+  assert.deepEqual((await board.told("pick")).map(({ at }) => at), [40, 0]);
+  assert.deepEqual(await board.told("call"), []);
+
+  await board.native({ t: "picking", on: false });
+  await board.tap(...button);
+  assert.equal((await board.told("pick")).length, 2);
+  assert.equal((await board.told("call")).length, 1, "afterwards the lamp switches again");
+});
+
 test("a held card follows the finger while the others make room, and the app hears the new order", async () => {
   const board = await editedDashboard([card("A"), card("B"), card("C")]);
   const hand = await finger(board.page);

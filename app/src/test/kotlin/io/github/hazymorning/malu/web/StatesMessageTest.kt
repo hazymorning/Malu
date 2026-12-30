@@ -7,6 +7,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class StatesMessageTest {
@@ -17,7 +18,7 @@ class StatesMessageTest {
     @Test
     fun onlyWhatChangedIsSent() {
         val snapshot = EntitySnapshot(entities = mapOf("light.kitchen" to on.copy(state = "off")), missing = setOf("switch.fan"))
-        val message = HaJson.parseToJsonElement(statesMessage(snapshot, sent)).jsonObject
+        val message = HaJson.parseToJsonElement(statesMessage(snapshot, sent)!!).jsonObject
         assertEquals("states", message.getValue("t").jsonPrimitive.content)
         assertEquals(setOf("light.kitchen"), message.getValue("changed").jsonObject.keys)
         assertEquals("off", message.getValue("changed").jsonObject.getValue("light.kitchen").jsonObject.getValue("state").jsonPrimitive.content)
@@ -28,8 +29,9 @@ class StatesMessageTest {
     @Test
     fun whatStaysTheSameIsLeftOut() {
         val known = sent.copy(missing = setOf("switch.fan"))
-        assertEquals("""{"t":"states"}""", statesMessage(known.copy(entities = known.entities.toMap()), known))
+        assertNull(statesMessage(known.copy(entities = known.entities.toMap()), known))
         val snapshot = known.copy(entities = known.entities + ("light.kitchen" to on.copy(state = "off")))
-        assertEquals(setOf("t", "changed"), HaJson.parseToJsonElement(statesMessage(snapshot, known)).jsonObject.keys)
+        assertEquals(setOf("t", "changed"), HaJson.parseToJsonElement(statesMessage(snapshot, known)!!).jsonObject.keys)
+        assertEquals("""{"t":"states","live":true}""", statesMessage(known.copy(live = true), known))
     }
 }

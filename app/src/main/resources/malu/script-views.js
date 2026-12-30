@@ -1,9 +1,9 @@
 // Malu script: views. The scenes, the rooms and the people of the overview, its greeting, favorites and searches, and the pictures of cameras.
 (window.maluStyle ??= []).push((style) => {
   const {
-    html, all, valid, exists, domainOf, friendly, listOf, setText, made, esc, svg, readJSON, answers, onServer, setPicture,
+    html, all, valid, exists, domainOf, friendly, listOf, setText, fill, made, esc, svg, readJSON, answers, onServer, setPicture,
     formatter, clock, mean, WEATHER, number, temp, percent, word, moment, isDay, draw, isLit, TINTS, clamp, whiteTone, mix, rgb,
-    T, texts, share,
+    T, texts, share, topicOf,
   } = style;
 
   texts({
@@ -101,14 +101,16 @@
     };
   }
 
+  // The title stands in a span of its own, which the style cuts short if a single word is too long for the line.
   const today = formatter(Intl.DateTimeFormat, { weekday: "long", day: "numeric", month: "long" });
   draw("[data-today]", (line) => {
     const calendar = valid(line.dataset.today) ? ha.entity(line.dataset.today) : null;
     const { message, all_day: allDay, start_time: start, end_time: end } = calendar?.attributes ?? {};
+    const title = message && `<span>${esc(topicOf(message))}</span>`;
     let event = null;
-    if (message && calendar.state === "on") event = allDay || isNaN(moment(end)) ? message : T.eventUntil(message, clock.format(moment(end)));
-    else if (message && isDay(moment(start)) && moment(start) > Date.now()) event = T.eventAt(message, clock.format(moment(start)));
-    setText(line, [today.format(new Date()), event].filter(Boolean).join(" · "));
+    if (title && calendar.state === "on") event = allDay || isNaN(moment(end)) ? title : T.eventUntil(title, clock.format(moment(end)));
+    else if (title && isDay(moment(start)) && moment(start) > Date.now()) event = T.eventAt(title, clock.format(moment(start)));
+    fill(line, [today.format(new Date()), event].filter(Boolean).join(" · "));
   });
   const greetAgain = draw("h1.climate", (heading) => {
     const warmth = indoor(heading);
@@ -167,15 +169,22 @@
   });
   setInterval(camerasAgain, 10000);
 
+  const isAway = ({ dataset: { person } }) => valid(person) && ![undefined, "home"].includes(ha.state(person));
   draw("[data-person]", (face) => {
     const id = face.dataset.person;
     if (!valid(id)) return;
     setPicture(face.querySelector("img"), ha.attr(id, "entity_picture"));
-    const state = ha.state(id);
-    if (face.classList.contains("face")) face.classList.toggle("away", state !== undefined && state !== "home");
+    if (face.classList.contains("face")) face.classList.toggle("away", isAway(face));
   });
+  // Each face lies on the one before it: who is at home stands in front of who is away, and else they keep their order.
+  const crowds = new WeakMap();
   draw(".people", (people) => {
-    const ids = all("[data-person]", people).map((face) => face.dataset.person).filter(valid);
+    if (!crowds.has(people)) crowds.set(people, all("[data-person]", people));
+    const faces = crowds.get(people);
+    const [away, home] = [true, false].map((out) => faces.filter((face) => isAway(face) === out));
+    const row = [...away, ...home];
+    if (all("[data-person]", people).some((face, i) => face !== row[i])) people.append(...row);
+    const ids = faces.map((face) => face.dataset.person).filter(valid);
     const label = T.people(ids.map((id) => `${friendly(id)} ${String(word(ha.state(id))).toLowerCase()}`).join(", "));
     if (people.getAttribute("aria-label") !== label) people.setAttribute("aria-label", label);
   });

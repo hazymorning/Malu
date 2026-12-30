@@ -6,13 +6,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
+import mockwebserver3.MockResponse
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -21,11 +21,11 @@ import okhttp3.WebSocketListener
 import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ServerSocket
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 class HaConnectionTest {
     private val home = FakeHomeAssistant()
@@ -44,8 +44,6 @@ class HaConnectionTest {
         val connection = home.connection(scope, credentials = login)
         connection.start()
         withTimeout(10_000) { connection.status.first { it == ConnectionStatus.LoginRequired } }
-        // At once, as nothing is left to wait for.
-        withTimeout(1_000) { connection.contact.first { it == Contact.LOST } }
         assertEquals(listOf(false, true), login.asked)
         assertEquals(listOf(base), login.refusedAt)
     }
@@ -98,6 +96,20 @@ class HaConnectionTest {
                 home.logins.first { it == login }
             }
         }
+        connection.stop()
+    }
+
+    @Test
+    fun aFirstFailureIsMadeUpForAtOnceAndToldToNobody(): Unit = runBlocking {
+        // As Android does with the first connection of an app that starts.
+        val refusals = AtomicInteger(2)
+        home.at["/api/websocket"] = { if (refusals.getAndDecrement() > 0) MockResponse.Builder().code(503).build() else null }
+        val connection = home.connection(scope)
+        val told = CopyOnWriteArrayList<ConnectionStatus>()
+        scope.launch(Dispatchers.Unconfined) { connection.status.collect(told::add) }
+        connection.start()
+        connection.connected()
+        assertEquals(listOf(ConnectionStatus.Idle, ConnectionStatus.Connecting, ConnectionStatus.Connected(base)), told)
         connection.stop()
     }
 
@@ -173,68 +185,6 @@ class HaConnectionTest {
         withTimeout(10_000) { store.snapshot.first { it.live } }
         assertEquals(listOf("auth", "supported_features", "subscribe_entities"), home.messages.take(3))
         connection.stop()
-    }
-
-    @Test
-    fun eachStartSeeksTheHomeUntilItsStatesCome(): Unit = runBlocking {
-        val asked = Channel<Pair<WebSocket, JsonObject>>(Channel.UNLIMITED)
-        home.on["subscribe_entities"] = { socket, message -> asked.trySend(socket to message) }
-        val connection = home.connection(scope)
-        connection.follow(setOf("light.kitchen"))
-        assertEquals(Contact.NONE, connection.contact.value)
-        repeat(2) {
-            connection.start()
-            assertEquals(Contact.SOUGHT, connection.contact.value)
-            val (socket, message) = withTimeout(10_000) { asked.receive() }
-            connection.connected()
-            assertNotEquals("a login alone says nothing of the home", Contact.MADE, connection.contact.value)
-            socket.send("""{"id":${message["id"]},"type":"event","event":{"a":{}}}""")
-            withTimeout(10_000) { connection.contact.first { it == Contact.MADE } }
-            connection.stop()
-            assertEquals(Contact.NONE, connection.contact.value)
-        }
-    }
-
-    @Test
-    fun aConnectionThatComesBackAtOnceWasNeverLost(): Unit = runBlocking {
-        val connection = home.connection(scope)
-        connection.follow(setOf("light.kitchen"))
-        connection.start()
-        withTimeout(10_000) { connection.contact.first { it == Contact.MADE } }
-        val told = CopyOnWriteArrayList<Contact>()
-        scope.launch(Dispatchers.Unconfined) { connection.contact.collect(told::add) }
-        for (login in 2..4) {
-            connection.retry(closeSession = true)
-            withTimeout(10_000) { home.logins.first { it == login } }
-            connection.connected()
-        }
-        assertEquals(listOf(Contact.MADE), told)
-        connection.stop()
-    }
-
-    @Test
-    fun aHomeThatStaysSilentIsLostUntilItsStatesCome(): Unit = runBlocking {
-        val asked = CompletableDeferred<Pair<WebSocket, JsonObject>>()
-        home.on["subscribe_entities"] = { socket, message -> asked.complete(socket to message) }
-        ServerSocket(0).use { silent ->
-            var addresses = listOf(base.newBuilder().port(silent.localPort).build())
-            val connection = HaConnection(lazyOf(OkHttpClient()), scope, { addresses }, { _, _ -> "valid" }, EntityStore())
-            connection.follow(setOf("light.kitchen"))
-            val start = System.nanoTime()
-            connection.start()
-            delay(1_000)
-            connection.retry(closeSession = true)
-            withTimeout(10_000) { connection.contact.first { it == Contact.LOST } }
-            val waited = (System.nanoTime() - start) / 1_000_000
-            assertTrue("another try grants no more time: $waited ms", waited in 2_000 until 3_000)
-            addresses = listOf(base)
-            connection.retry()
-            val (socket, message) = withTimeout(10_000) { asked.await() }
-            assertEquals("another try finds nothing yet", Contact.LOST, connection.contact.value)
-            socket.send("""{"id":${message["id"]},"type":"event","event":{"a":{}}}""")
-            withTimeout(10_000) { connection.contact.first { it == Contact.MADE } }
-            connection.stop()
-        }
     }
 
     @Test

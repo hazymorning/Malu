@@ -16,6 +16,10 @@
     if (text && own === element.lastChild && own?.nodeType === Node.TEXT_NODE) own.data = text;
     else element.textContent = text;
   };
+  const set = (element, name, value) => {
+    if (value === null) element.removeAttribute(name);
+    else if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+  };
   // Markup goes into an element only when it is another than the last; tells whether it did.
   const filled = new WeakMap();
   const fill = (element, markup) => {
@@ -111,30 +115,82 @@
   };
   const onServer = (picture) => typeof picture === "string" && /^\/(?![/\\]|_malu\/)[^\s"'\\{}%?]*(\?[^\s"'\\{}]*)?$/.test(picture)
     && throughApp(picture) === picture;
-  // A picture goes by its address without what changes with each request, a token or a camera's count, so that one that
-  // failed waits whatever its next address is.
-  const pictureName = (source) => source.replace(/([?&])(?:token|t)=[^&#]*/g, "$1");
+  // A picture goes by its address without the token, which changes whenever Home Assistant starts. One that failed waits
+  // whatever its next address is, so the count of a camera's pictures is no part of its name either.
+  const without = (source, part) => source.replace(new RegExp(`([?&])${part}=[^&#]*(&?)`), (_, before, after) => after && before);
+  const pictureName = (source) => without(without(source, "token"), "t");
   const pictureSource = (picture) => {
     const source = picture ? throughApp(String(picture)) : null;
     return source && !waiting(pictureName(source)) ? source : null;
   };
-  const pictures = new WeakMap();
-  const setPicture = (image, picture) => {
-    const source = pictureSource(picture);
-    if (!image || image.getAttribute("src") === source) return;
-    if (source) {
-      pictures.set(image, pictureName(source));
-      image.src = source;
-    } else {
-      image.removeAttribute("src");
-    }
+
+  const ready = () => html.classList.contains("malu-ready");
+  const fadeIn = (element) => {
+    if (ready() && !still()) element.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
   };
+  const isCover = (image) => Boolean(image.closest(".cover, .thumb, .art"));
+
+  // Every picture comes the same way. The one that is there stays until the next has loaded, for HOLD at most, and what
+  // belongs to that one, such as its title, is said in the same moment. One that comes where none is fades in if it takes
+  // longer than SWIFT. The same picture under another token is left alone, a camera's next one takes the place of its last.
+  const HOLD = 500;
+  const SWIFT = 100;
+  const pictures = new WeakMap();
+  const isThere = (image) => image.hasAttribute("src") && !image.classList.contains("coming");
+  function setPicture(image, picture, say = () => {}) {
+    if (!image) return say();
+    const source = pictureSource(picture);
+    const name = source && pictureName(source);
+    const address = source && without(source, "token");
+    const before = pictures.get(image) ?? { name: image.hasAttribute("src") ? "" : null };
+    if (before.name === name) {
+      if (source && before.address !== address) image.src = source;
+      before.address = address;
+      if (before.timer) before.say = say;
+      else say();
+      return;
+    }
+    clearTimeout(before.timer);
+    const next = { name, address, say, timer: null, since: performance.now() };
+    pictures.set(image, next);
+    if (!source || !isThere(image) || !ready()) {
+      place(image, source);
+      return say();
+    }
+    const arrive = (arrived) => {
+      if (!next.timer || pictures.get(image) !== next) return;
+      clearTimeout(next.timer);
+      next.timer = null;
+      place(image, arrived);
+      next.say();
+    };
+    next.timer = setTimeout(arrive, HOLD, source);
+    const loader = new Image();
+    loader.src = source;
+    loader.decode().then(() => {
+      if (!isCover(image) || !standsIn(loader, name)) return arrive(source);
+      arrive(null);
+      redraw();
+    }, () => arrive(source));
+  }
+  // A cover fades out over the one that takes its place.
+  function place(image, source) {
+    if (isThere(image) && isCover(image) && ready() && !still()) {
+      const old = image.cloneNode();
+      image.after(old);
+      old.animate([{ opacity: 1 }, { opacity: 0 }], { ...MOVE, fill: "forwards" }).finished.finally(() => old.remove());
+    }
+    // Drawn with all around it, never a frame later.
+    image.decoding = "sync";
+    if (source) image.src = source;
+    else image.removeAttribute("src");
+    image.classList.toggle("coming", Boolean(source) && !image.complete);
+  }
 
   // A picture drawn eight by eight, once for each address, or null where the page may not read it.
   const sampled = new Map();
   let sampler = null;
-  const samples = (image) => {
-    const name = pictures.get(image);
+  const samples = (image, name = pictures.get(image)?.name) => {
     if (sampled.has(name)) return sampled.get(name);
     sampler ??= Object.assign(document.createElement("canvas"), { width: 8, height: 8 }).getContext("2d", { willReadFrequently: true });
     try {
@@ -146,8 +202,8 @@
     }
     return sampled.get(name);
   };
-  const flat = (image) => {
-    const data = samples(image);
+  const flat = (image, name) => {
+    const data = samples(image, name);
     return Boolean(data) && [0, 1, 2, 3].every((channel) => {
       const values = data.filter((_, i) => i % 4 === channel);
       return Math.max(...values) - Math.min(...values) <= 4;
@@ -159,23 +215,31 @@
   // app, and the logo that WiiM players send, known by its key in Home Assistant and any other release of it by its size.
   const STAND_INS = [flat, /[?&]cache=87e43ad50dd158ae(?:&|$)/, (image) => image.naturalWidth === 256 && image.naturalHeight === 257];
   const judged = new Map();
+  const standsIn = (image, name) => {
+    if (!judged.has(name)) judged.set(name, STAND_INS.some((stand) => typeof stand === "function" && stand(image, name)));
+    return judged.get(name);
+  };
   const cover = (a) => [a.entity_picture_local, a.entity_picture]
     .find((picture) => onServer(picture) && !judged.get(pictureName(picture)) && !STAND_INS.some((stand) => stand.test?.(picture)));
   document.addEventListener("load", ({ target: image }) => {
-    const name = pictures.get(image);
+    const { name, since } = pictures.get(image) ?? {};
     if (!name) return;
     recovered(name);
-    if (!image.closest(".cover, .thumb, .art")) return;
-    if (!judged.has(name)) judged.set(name, STAND_INS.some((stand) => typeof stand === "function" && stand(image)));
-    if (!judged.get(name)) return;
-    image.removeAttribute("src");
-    redraw();
+    if (isCover(image) && standsIn(image, name)) {
+      place(image, null);
+      redraw();
+    } else if (image.classList.contains("coming")) {
+      image.classList.remove("coming");
+      if (performance.now() - since > SWIFT) fadeIn(image);
+    }
   }, true);
-  // Pictures that others put into the page stay theirs.
+  // Pictures that others put into the page stay theirs. Until Home Assistant answers, one that the phone lacks has not failed.
   document.addEventListener("error", ({ target: image }) => {
-    if (!pictures.has(image)) return;
-    failed(pictures.get(image));
-    image.removeAttribute("src");
+    const name = pictures.get(image)?.name;
+    if (!name) return;
+    if (ha.live !== false) failed(name);
+    pictures.delete(image);
+    place(image, null);
   }, true);
 
   // The page speaks German or English; its numbers and dates go by its own locale, such as en-GB. Each part adds its words.
@@ -203,11 +267,13 @@
       presets: {
         none: "Keins", eco: "Eco", away: "Abwesend", boost: "Boost", comfort: "Komfort", home: "Zuhause", sleep: "Schlafen",
         activity: "Aktiv", manual: "Manuell", schedule: "Zeitplan", normal: "Normal", natural: "Natürlich", smart: "Smart",
-        breeze: "Brise", quiet: "Leise", silent: "Still", balanced: "Ausgewogen", standard: "Standard", strong: "Stark",
+        breeze: "Brise", quiet: "Leise", silent: "Leise", balanced: "Normal", standard: "Standard", strong: "Stark",
         max_plus: "Max+", gentle: "Sanft", custom: "Eigene",
       },
       today: "Heute", tomorrow: "Morgen", yesterday: "gestern", minutesAgo: (n) => `vor ${n} Min.`,
       hoursAgo: (n) => `vor ${n} Std.`, daysAgo: (n) => `vor ${n} Tagen`, minutesLeft: (n) => `noch ${n} Min.`,
+      minutes: (n) => `${n} Min.`, hours: (n) => `${n} Std.`, days: (n) => `${n} Tage`, sinceThen: (when) => `seit ${when}`,
+      forDays: (n) => `seit ${n} Tagen`,
       almostDone: "Gleich fertig", last: (when) => `Zuletzt ${when}`, never: "Noch nie", since: (stamp) => `Seit ${stamp}`,
       target: (degrees) => `Ziel ${degrees}`, towards: (doing, degrees) => `${doing} auf ${degrees}`,
       opened: { window: "Fenster offen", door: "Tür offen", garage_door: "Tor offen", opening: "Kontakt offen" },
@@ -256,6 +322,8 @@
       },
       today: "Today", tomorrow: "Tomorrow", yesterday: "yesterday", minutesAgo: (n) => `${n} min ago`,
       hoursAgo: (n) => `${n} h ago`, daysAgo: (n) => `${n} days ago`, minutesLeft: (n) => `${n} min left`,
+      minutes: (n) => `${n} min`, hours: (n) => `${n} h`, days: (n) => `${n} days`, sinceThen: (when) => `since ${when}`,
+      forDays: (n) => `for ${n} days`,
       almostDone: "Almost done", last: (when) => `Last ${when}`, never: "Never", since: (stamp) => `Since ${stamp}`,
       target: (degrees) => `Target ${degrees}`, towards: (doing, degrees) => `${doing} to ${degrees}`,
       opened: { window: "Window open", door: "Door open", garage_door: "Garage open", opening: "Contact open" },
@@ -347,6 +415,20 @@
     return isNaN(minutes) ? null : minutes > 0 ? T.minutesLeft(minutes) : T.almostDone;
   };
   const stamp = (at) => (isDay(at) ? clock.format(at) : isDay(at, -1) ? `${T.yesterday} ${clock.format(at)}` : `${date.format(at)}, ${clock.format(at)}`);
+  // A length of time at a glance: from an hour on in half hours, and from two days on in days.
+  const lengthOf = (milliseconds) => {
+    const minutes = Math.max(1, Math.round(milliseconds / 60000));
+    const halves = Math.round(minutes / 30);
+    return minutes < 60 ? T.minutes(minutes) : halves < 96 ? T.hours(`${Math.floor(halves / 2)}${halves % 2 ? "½" : ""}`) : T.days(Math.round(minutes / 1440));
+  };
+  // When an entity became what it is, or null where nobody knows: as Home Assistant starts, it reports everything as new. The
+  // sensors of STARTS tell when that was, by their state or as they changed with it.
+  const STARTS = ["sensor.uptime"];
+  function sinceOf(id) {
+    const at = Date.parse(ha.entity(id)?.last_changed);
+    const started = STARTS.some((start) => [ha.state(start), ha.entity(start)?.last_changed].some((then) => Math.abs(at - moment(then)) < 3e5));
+    return isNaN(at) || started ? null : at;
+  }
   // What on and off mean for a binary sensor, by its device class.
   const binaryWords = ({ device_class: kind }) => (OPENINGS.has(kind) ? [word("open"), word("closed")]
     : T.binary[DETECTIONS.has(kind) ? "detection" : kind] ?? [word("on"), word("off")]);
@@ -357,6 +439,8 @@
     return listOf(sensors ?? info);
   }
   const isPower = (id) => ha.attr(id, "device_class") === "power" || ["W", "kW"].includes(ha.attr(id, "unit_of_measurement"));
+  const isOpening = (id) => domainOf(id) === "binary_sensor" && OPENINGS.has(ha.attr(id, "device_class"));
+  const isWarmth = (id) => ha.attr(id, "device_class") === "temperature" || ["°C", "°F"].includes(ha.attr(id, "unit_of_measurement"));
   // What stands open goes by its name where that says what it is, such as a balcony door, as many contacts call every window
   // a door. A tile has room for the kind alone.
   const KINDS = /\p{L}*(fenster|tür)(?!\p{L})|\b(?:window|garage(?= door)|door)\b/iu;
@@ -371,6 +455,15 @@
     const open = listed.map(ha.entity).find((each) => each?.state === "on" && OPENINGS.has(each.attributes.device_class)
       && !(state === "off" && Date.parse(since) < Date.parse(each.last_changed)));
     return open ? opened(open.entity_id, brief) : "";
+  }
+
+  // What an event is about, in a word or two: without the details that a sign sets off in its title, and without the words that
+  // no longer fit or lead to those, such as "with".
+  function topicOf(title) {
+    const [topic] = title.trim().split(/(?<=.)(?:\s*[>|([•·]|[,;:]\s|\s[-–—/@]\s)/u);
+    if (topic.length <= 16) return topic;
+    const words = topic.slice(0, 17).match(/.*(?=\s)/u)?.[0] ?? topic.split(/\s/)[0];
+    return words.replace(/(?:\s+(?:\p{Ll}\S*|\S+\.))+$/u, "");
   }
 
   const FORMATS = {
@@ -430,7 +523,17 @@
       return entity.state === "open" && position !== null && position < 100 ? `${word("open")} · ${percent(position)}` : word(entity.state);
     },
     timer: (entity) => (entity.state === "active" ? left(entity.attributes.finishes_at) ?? word("active") : word(entity.state === "paused" ? "paused" : "off")),
-    opening: (entity) => (entity.state === "on" ? word("open") : entity.state === "off" ? word("closed") : word(entity.state)),
+    // What stands open says for how long.
+    opening: ({ entity_id: id, state }) => {
+      const at = state === "on" && id ? sinceOf(id) : null;
+      return state === "off" ? word("closed") : state !== "on" ? word(state) : at === null ? word("open") : `${word("open")} · ${lengthOf(Date.now() - at)}`;
+    },
+    // What an entity is and since when, but for one that is off.
+    stays: ({ entity_id: id, state }) => {
+      const at = GONE.has(state) || state === "off" ? null : sinceOf(id);
+      const days = daysAgo(at);
+      return at === null ? word(state) : `${word(state)} ${days < 1 ? T.sinceThen(clock.format(at)) : days < 2 ? T.sinceThen(T.yesterday) : T.forDays(days)}`;
+    },
     binary: (entity) => {
       const [on, off] = binaryWords(entity.attributes);
       return entity.state === "on" ? on : entity.state === "off" ? off : word(entity.state);
@@ -449,7 +552,7 @@
     },
     event: (entity) => {
       const { message, start_time: start, all_day: allDay } = entity.attributes;
-      return message ? `${message} · ${when(start, allDay === true)}` : T.noEvents;
+      return message ? `${topicOf(message)} · ${when(start, allDay === true)}` : T.noEvents;
     },
   };
 
@@ -527,7 +630,7 @@
   const TELLS = [
     [(id) => domainOf(id) === "light", lampsOn],
     [(id) => ha.attr(id, "device_class") === "tv", () => T.tvOn],
-    [(id) => domainOf(id) === "media_player" && ha.state(id) === "playing", () => T.musicOn],
+    [(id) => domainOf(id) === "media_player" && ha.state(id) === "playing", ([id]) => style.music?.says(id) ?? T.musicOn],
     [(id) => ["switch", "input_boolean", "fan", "humidifier", "media_player"].includes(domainOf(id)),
       ([id, ...more], place) => (more.length || !place ? T.devicesOn(more.length + 1) : T.deviceOn(nameOf(id, place)))],
     [(id) => domainOf(id) === "person", (ids) => T.presentAre(ids.length > 2 ? ids.length : listed.format(ids.map(friendly)))],
@@ -716,7 +819,7 @@
     cover: { open: 1, close: 2, position: 4, stop: 8 },
     lock: { open: 1 },
     media_player: {
-      pause: 1, volume: 4, mute: 8, previous: 16, next: 32, turnOn: 128, turnOff: 256, source: 2048, play: 16384,
+      pause: 1, seek: 2, volume: 4, mute: 8, previous: 16, next: 32, turnOn: 128, turnOff: 256, source: 2048, play: 16384,
       shuffle: 32768, repeat: 262144, group: 524288,
     },
     todo: { create: 1, delete: 2, update: 4 },
@@ -810,8 +913,7 @@
   // A chart is a holder that is filled once it shows, an empty element of the class chart whose data-chart names the entity:
   // with the kind "line" its numbers, with "band" the hours it was on, with "list" its last changes. The other options are
   // data attributes of the same names: attribute for one in place of the state, format for its values, states for those
-  // that count as on, word and none for what a band says of them, and bars with its own attribute and states for an entity
-  // whose hours stand as bars behind a line.
+  // that count as on, and word and none for what a band says of them.
   const chart = (id, kind, tint, options = {}) => `<div class="chart ${esc(tint)}"${attributes({
     "data-chart": id, "data-kind": kind, ...Object.fromEntries(Object.entries(options).map(([name, value]) => [`data-${name}`, value])),
   })}></div>`;
@@ -892,11 +994,11 @@
   const offered = (name) => style[name];
 
   share({
-    share, texts, html, all, editing, goBack, refuse, valid, exists, domainOf, friendly, listOf, setText, fill, made, esc, svg, lessMotion,
-    still, MOVE, readJSON, atEdge, failed, waiting, recovered, HOUR, answers, onServer, pictureSource, setPicture, samples,
+    share, texts, html, all, editing, goBack, refuse, valid, exists, domainOf, friendly, listOf, set, setText, fill, made, esc, svg, lessMotion,
+    still, MOVE, fadeIn, readJSON, atEdge, failed, waiting, recovered, HOUR, answers, onServer, setPicture, samples,
     STAND_INS, cover, LOCALE, T, formatter, decimal, whole, clock, listed, capital, mean, WEATHER, OPENINGS, DETECTIONS, number,
-    temp, percent, word, named, isDate, moment, daysAgo, isDay, dayOf, when, left, stamp, besides, isPower, pausedBy, FORMATS, TELLS,
-    attempt, draw, redraw, unveil, OPENS, isLit, showChosen, supports, TINTS, TINT_OF, tintOf, attributes, live, grid, chips, nameOf, tile: tileMarkup,
+    temp, percent, word, named, isDate, moment, daysAgo, isDay, dayOf, when, left, stamp, lengthOf, STARTS, sinceOf, besides, isPower, isWarmth, isOpening, pausedBy, FORMATS, TELLS,
+    topicOf, attempt, draw, redraw, unveil, OPENS, isLit, showChosen, supports, TINTS, TINT_OF, tintOf, attributes, live, grid, chips, nameOf, tile: tileMarkup,
     chip, chart, GONE, offered, TIMED, step, drawing,
   });
 

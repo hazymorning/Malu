@@ -70,7 +70,7 @@ export async function dashboard(
   const push = (message) => window.maluNative.onmessage({ data: JSON.stringify({ t: "states", ...message }) });
   const postMessage = (message) => {
     sent.push(JSON.parse(message));
-    if (sent.at(-1).t === "hello" && answer) setTimeout(push, 0, answer);
+    if (sent.at(-1).t === "hello" && answer) setTimeout(push, 0, { live: true, ...answer });
   };
   const { window } = new JSDOM(
     `<!doctype html><html lang="${lang}"><head><meta name="malu-load" content="1"${opening ? " data-opening" : ""}${preview ? " data-preview" : ""}>` +

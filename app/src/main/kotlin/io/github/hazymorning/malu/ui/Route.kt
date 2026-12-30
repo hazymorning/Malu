@@ -16,7 +16,7 @@ sealed interface Route {
     data class Blocks(val kind: BlockKind) : Route
 
     @Serializable
-    data class Editor(val id: String) : Route
+    data class Editor(val id: String, val find: String? = null) : Route
 
     @Serializable
     data class AddCard(val after: String? = null) : Route

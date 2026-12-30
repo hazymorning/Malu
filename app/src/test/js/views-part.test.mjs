@@ -42,6 +42,29 @@ test("a part of the person's own extends counts, formats and the greeting", asyn
   assert.deepEqual(page.errors(), []);
 });
 
+test("who is at home stands in front of who is away, and else the faces keep their order", async (t) => {
+  const at = (states) => Object.fromEntries(Object.entries(states).map(([name, state]) => [`person.${name}`, entity(`person.${name}`, state, { friendly_name: name })]));
+  const page = await board(t,
+    [`<a class="people" href="#people">${["ada", "ben", "cleo"].map((name) => `<span class="face" data-person="person.${name}">${name[0]}<img alt=""></span>`).join("")}</a>`],
+    { states: at({ ada: "home", ben: "home", cleo: "home" }) },
+  );
+  // Each face lies on the one before it, so the last one is in front.
+  const row = () => [...page.document.querySelectorAll(".people .face")].map((face) => face.textContent + (face.classList.contains("away") ? "-" : ""));
+  const ben = page.$("[data-person='person.ben']");
+  assert.deepEqual(row(), ["a", "b", "c"]);
+  for (const [states, expected] of [
+    [{ cleo: "not_home" }, ["c-", "a", "b"]], [{ ada: "Work" }, ["a-", "c-", "b"]], [{ cleo: "home" }, ["a-", "b", "c"]],
+    [{ ada: "home" }, ["a", "b", "c"]], [{ ben: "unavailable" }, ["b-", "a", "c"]],
+  ]) {
+    page.push({ changed: at(states) });
+    await page.tick(20);
+    assert.deepEqual(row(), expected, JSON.stringify(states));
+  }
+  assert.equal(page.$(".people").getAttribute("aria-label"), "People: ada home, ben offline, cleo home", "what is read out keeps the order as well");
+  assert.equal(page.$("[data-person='person.ben']"), ben, "a face that moves stays the same, and with it its picture");
+  assert.deepEqual(page.errors(), []);
+});
+
 const FAVORITES = `<a href="#start" data-view-link="start" hidden></a><a href="#lights" data-view-link="lights" hidden></a>
   <section data-view="start favorites">
     <div class="section-head"><h2>Favorites</h2><button id="edit" popovertarget="favorites-edit">Edit</button></div>

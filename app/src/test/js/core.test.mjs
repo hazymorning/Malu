@@ -1178,7 +1178,7 @@ test("a forecast shows at once at the next start, from what the phone kept, and 
       if (kept) window.localStorage.setItem("malu.forecasts", kept);
     },
   });
-  const shown = (page) => [...page.document.querySelectorAll(".day .label")].map((label) => label.textContent);
+  const shown = (page) => [...page.document.querySelectorAll(".day .name")].map((name) => name.textContent);
   const asked = (page) => page.calls().filter((call) => call.action === "weather.get_forecasts");
 
   const first = await start();
@@ -1194,6 +1194,37 @@ test("a forecast shows at once at the next start, from what the phone kept, and 
   await second.tick(31 * 6e4, 3e4);
   assert.equal(asked(second).length, 1);
   assert.deepEqual(shown(await start({ "weather.home": entity("weather.home", "unavailable") })), ["Today", "Tomorrow", "Thu"], "also while its service rests");
+});
+
+test("a forecast draws a line through the days and tells their rain as its service does", async (t) => {
+  const DAY = 864e5;
+  const chances = [{ condition: "partlycloudy", temperature: 4.2, templow: -1.3, precipitation_probability: 5 },
+    { condition: "rainy", temperature: 2.4, templow: -0.2, precipitation_probability: 80 }];
+  const amounts = [{ condition: "rainy", temperature: 9, precipitation: 0.2 }, { condition: "pouring", temperature: 9, precipitation: 4.26 },
+    { condition: "pouring", temperature: 12, precipitation: 18.4 }];
+  const card = (id) => `<div class="days" data-forecast="${id}"></div>`;
+  const home = (id, attributes = {}) => entity(id, "sunny", { supported_features: 1, ...attributes });
+  const page = await board(t, [card("weather.home"), card("weather.home"), card("weather.lake"), card("weather.now")], { states: {
+    "weather.home": home("weather.home"), "weather.lake": home("weather.lake", { precipitation_unit: "mm" }),
+    "weather.now": home("weather.now", { supported_features: 2 }),
+  } });
+  const asked = page.calls().filter((call) => call.action === "weather.get_forecasts");
+  assert.deepEqual(asked.map((call) => call.target.entity_id), ["weather.home", "weather.lake"], "each is asked for once, and only from a service that has it");
+  const dated = (days) => days.map((day, i) => ({ datetime: new Date(NOW + i * DAY).toISOString(), ...day }));
+  respond(page, asked[0], { "weather.home": { forecast: [{ datetime: new Date(NOW - DAY).toISOString(), temperature: 0 }, ...dated(chances)] } });
+  respond(page, asked[1], { "weather.lake": { forecast: dated(amounts) } });
+  await page.tick(20);
+  const [first, second, lake, now] = page.document.querySelectorAll(".days");
+  const told = (days) => [...days.querySelectorAll(".day")].map((day) => [".high", ".low", ".wet"].map((part) => day.querySelector(part)?.textContent));
+  assert.deepEqual(told(first), [["4°", "\u22121°", undefined], ["2°", "0°", "80 %"]]);
+  assert.equal(first.querySelectorAll(".day")[1].getAttribute("aria-label"), "Tomorrow, Rain, 0° to 2°, Chance of rain 80 %");
+  assert.deepEqual(told(lake), [["9°", undefined, undefined], ["9°", undefined, "4.3 mm"], ["12°", undefined, "18 mm"]]);
+  assert.equal(lake.querySelector(".between"), null, "one line has nothing between");
+  assert.equal(now.innerHTML, "");
+  const [one, two] = [first, second].map((days) => days.querySelector("linearGradient").id);
+  assert.notEqual(one, two, "the rain of each card is its own");
+  assert.equal(first.querySelector("[fill]").getAttribute("fill"), `url(#${one})`);
+  assert.deepEqual(page.problems(), []);
 });
 
 test("a key with data-match is on wherever it stands while its entity is as the match says, in any case, and says so", async (t) => {

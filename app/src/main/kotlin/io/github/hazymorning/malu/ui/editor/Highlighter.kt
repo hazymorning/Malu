@@ -1,6 +1,5 @@
 package io.github.hazymorning.malu.ui.editor
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -24,19 +23,25 @@ object Highlighter {
         return tokenizer.spans
     }
 
-    fun styles(text: CharSequence, spans: List<Span>, problems: List<Diagnostic>, palette: Palette, sight: IntRange, add: (SpanStyle, Int, Int) -> Unit) {
-        for (span in spans) {
-            if (span.end <= sight.first || span.start > sight.last) continue
-            val style = when (span.token) {
+    fun tokens(text: CharSequence, spans: List<Span>, palette: Palette, sight: IntRange, add: (SpanStyle, Int, Int) -> Unit) {
+        val plain = SpanStyle(color = palette.ink)
+        val styles = Token.entries.associateWith { token ->
+            when (token) {
                 Token.TAG, Token.KEYWORD -> SpanStyle(fontWeight = FontWeight.SemiBold)
                 Token.ATTRIBUTE -> SpanStyle(color = palette.codeAttribute)
                 Token.STRING -> SpanStyle(color = palette.codeString)
                 Token.NUMBER -> SpanStyle(color = palette.codeNumber)
                 Token.COMMENT -> SpanStyle(color = palette.codeComment)
-                Token.PLACEHOLDER -> SpanStyle(color = palette.ink, background = if (whole(text, span)) palette.accentSoft else Color.Unspecified)
+                Token.PLACEHOLDER -> plain.copy(background = palette.accentSoft)
             }
-            add(style, span.start, span.end)
         }
+        for (span in spans) {
+            if (span.end <= sight.first || span.start > sight.last) continue
+            add(if (span.token == Token.PLACEHOLDER && !whole(text, span)) plain else styles.getValue(span.token), span.start, span.end)
+        }
+    }
+
+    fun problems(text: CharSequence, problems: List<Diagnostic>, palette: Palette, sight: IntRange, add: (SpanStyle, Int, Int) -> Unit) {
         for (problem in problems) {
             val range = problem.range ?: continue
             // A problem without length, such as a missing value, underlines the character after it.

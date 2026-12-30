@@ -11,7 +11,6 @@ import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.end
-import io.github.hazymorning.malu.ha.Contact
 import io.github.hazymorning.malu.ha.HaJson
 import io.github.hazymorning.malu.waitUntil
 import kotlinx.serialization.json.jsonObject
@@ -19,6 +18,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,6 +30,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -37,11 +40,7 @@ class PageHostTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val graph = AppGraph(activity.application)
     private val orders = mutableListOf<List<String>>()
-    private val host = PageHost(activity, graph, object : PageHost.Listener {
-        override fun onOrder(ids: List<String>) {
-            orders += ids
-        }
-    })
+    private val host = PageHost(activity, graph)
     private val view get() = Shadow.extract<WebViewStandIn>(host.webView)
     private val lights = Block(id = "lights", kind = BlockKind.MODULE, name = "Lights", content = "<p>Lights</p>")
     private val heating = Block(id = "heating", kind = BlockKind.MODULE, name = "Heating", content = "<p>Heating</p>")
@@ -52,11 +51,16 @@ class PageHostTest {
     private fun desk(state: String) =
         graph.entities.announce(setOf("light.desk"), HaJson.parseToJsonElement("""{"a":{"light.desk":{"s":"$state"}}}""").jsonObject)
 
-    private fun states(state: String) =
-        """{"t":"states","changed":{"light.desk":{"entity_id":"light.desk","state":"$state","attributes":{}}}}"""
+    private fun states(state: String, first: Boolean = false) =
+        """{"t":"states",${if (first) """"live":true,""" else ""}"changed":{"light.desk":{"entity_id":"light.desk","state":"$state","attributes":{}}}}"""
 
     @Before
     fun open() {
+        host.listen(object : PageHost.Listener {
+            override fun onOrder(ids: List<String>) {
+                orders += ids
+            }
+        })
         showFrame()
         comeToTheFront(true)
     }
@@ -89,9 +93,9 @@ class PageHostTest {
         view.load()
         desk("on")
         view.say("hello")
-        assertEquals(listOf(states("on")), heard(1))
+        assertEquals(listOf(states("on", first = true)), heard(1))
         desk("off")
-        assertEquals(listOf(states("on"), states("off")), heard(2))
+        assertEquals(listOf(states("on", first = true), states("off")), heard(2))
     }
 
     @Test
@@ -100,45 +104,62 @@ class PageHostTest {
         host.show(page(lights))
         view.load()
         view.say("hello")
-        assertEquals(listOf("""{"t":"states"}"""), heard(1))
+        assertEquals(listOf("""{"t":"states","live":true}"""), heard(1))
     }
 
     @Test
-    fun aPageThatOpensWithTheAppAppearsOnceTheStatesAreThoseOfTheHome() {
+    fun aPageWaitsForNothingAsItOpensAndHearsOfTheHomeOnceThatAnswers() {
         desk("off")
         graph.entities.offline()
         host.show(page(lights))
         view.load()
-        graph.connection.start()
         view.say("hello")
+        assertEquals("the page shows at once what the app remembers", listOf("""{"t":"states"}"""), heard(1))
+        desk("on")
+        assertEquals(states("on", first = true), heard(2).last())
+    }
+
+    @Test
+    fun aWebViewThatOpensAheadOfItsPageGetsThatAsSoonAsItIsMadeAndTheListenerAllItSaid() {
+        val ahead = PageHost(activity, graph, opening = true)
+        ahead.open(1080, 2400)
+        val page = Shadow.extract<WebViewStandIn>(ahead.webView)
+        assertEquals("https://malu.localhost/", page.lastLoadedUrl)
+        val html = CompletableFuture.supplyAsync { page.load() }
+        assertThrows(TimeoutException::class.java) { html.get(200, TimeUnit.MILLISECONDS) }
+        // As the app starts, the main thread is busy with its screens, and the page does not wait for it.
+        CompletableFuture.runAsync { ahead.show(page(lights)) }
+        assertTrue("data-opening" in html.get(20, TimeUnit.SECONDS))
         idle()
-        assertEquals("the app only remembers how the home was", emptyList<Any>(), view.heard)
-        desk("on")
-        assertEquals(listOf(states("on")), heard(1))
+        assertEquals("the page is not loaded twice", 0, page.reloadInvocations)
+        page.say("ready", """"away":false,"settings":true""")
+        page.drawn!!()
+        val told = mutableListOf<String>()
+        ahead.listen(object : PageHost.Listener {
+            override fun onOwnSettings(own: Boolean) {
+                told += "settings $own"
+            }
+
+            override fun onDrawn() {
+                told += "drawn"
+            }
+        })
+        assertEquals(listOf("settings true", "drawn"), told)
+        ahead.show(page(heating))
+        assertEquals(1, page.reloadInvocations)
+        assertFalse("only the start opens the app", "data-opening" in page.load())
+        ahead.destroy()
     }
 
     @Test
-    fun aHomeThatStaysSilentLeavesThePageWithWhatTheAppRemembers() {
-        graph.connection.start()
-        host.show(page(lights))
-        view.load()
-        view.say("hello")
-        assertEquals(listOf("""{"t":"states"}"""), heard(1))
-        assertEquals(Contact.LOST, graph.connection.contact.value)
-    }
-
-    @Test
-    fun aPageThatTheUserComesBackToWaitsForTheStatesOutOfFocus() {
-        desk("off")
-        host.show(page(lights))
-        view.load()
-        view.say("hello")
-        heard(1)
-        graph.connection.stop()
-        graph.connection.start()
-        assertEquals("""{"t":"states","waiting":true}""", heard(2).last())
-        desk("on")
-        assertEquals(states("on"), heard(3).last())
+    fun aWebViewThatStillWaitsForItsPageIsLetGoWithTheHost() {
+        val ahead = PageHost(activity, graph, opening = true)
+        ahead.open(1080, 2400)
+        val page = Shadow.extract<WebViewStandIn>(ahead.webView)
+        val answer = CompletableFuture.supplyAsync { page.request("https://malu.localhost/", mainFrame = true)!!.statusCode }
+        assertThrows(TimeoutException::class.java) { answer.get(200, TimeUnit.MILLISECONDS) }
+        ahead.destroy()
+        assertEquals(204, answer.get(20, TimeUnit.SECONDS))
     }
 
     @Test
@@ -280,7 +301,7 @@ class PageHostTest {
     fun aPageIsHeardHoweverMuchTheOneBeforeItSaid() {
         host.show(page(lights))
         view.load()
-        repeat(300) { view.say("scrolled", "\"on\":true") }
+        repeat(300) { view.say("popups", "\"open\":true") }
         view.say("hello")
         host.show(page(lights.copy(content = "<p>Lamps</p>")))
         idle()

@@ -1,23 +1,15 @@
 const PICTURE_WAIT = 150;
-const FOCUS_WAIT = 120;
+const RETURN_TIME = 500;
 const opening = loadMeta.dataset.opening !== undefined;
 
 let resolveStates;
 const firstStates = new Promise((resolve) => (resolveStates = resolve));
-let unfocusing = 0;
+let returnedAt = -Infinity;
 
 const messageHandlers = {
-  // A page that is no longer sure of its states, as the user comes back to it, goes out of focus unless the app hears from
-  // the home at once, and is back in focus with everything as it is now.
   states(message) {
     applyStates(message);
-    clearTimeout(unfocusing);
-    if (message.waiting) {
-      unfocusing = setTimeout(() => html.classList.add("malu-waiting"), FOCUS_WAIT);
-    } else if (html.classList.contains("malu-waiting")) {
-      finishTransitions();
-      html.classList.remove("malu-waiting");
-    }
+    if (performance.now() - returnedAt < RETURN_TIME) skipTransitions();
     resolveStates();
   },
   cards: ({ cards }) => applyCardOrder(cards),
@@ -27,9 +19,11 @@ const messageHandlers = {
   },
   result: settleRequest,
   editing: setEditing,
+  picking: setPicking,
   close: closePopups,
   back: goBack,
   lead: openViewLink,
+  passing: () => send({ t: "passing", boxes: passingBoxes() }),
 };
 
 native.onmessage = ({ data }) => {
@@ -89,13 +83,39 @@ function start() {
 // jumps in sight looks broken.
 function finishTransitions() {
   for (const animation of document.getAnimations()) {
-    const target = animation.effect?.target;
-    if (animation instanceof CSSTransition && target !== html && (opening || target !== root)) animation.finish();
+    if (animation instanceof CSSTransition && (opening || animation.effect?.target !== root)) animation.finish();
   }
+}
+
+// Scripts draw what changed by the next frame.
+function skipTransitions() {
+  finishTransitions();
+  requestAnimationFrame(finishTransitions);
 }
 
 const isInSight = ({ width, height, top, right, bottom, left }) =>
   width > 0 && height > 0 && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth;
+
+// The picture that shows first at the next start leaves out what is over by then, such as the song that played: whatever tells
+// in data-passing until when it holds, with what sticks out of it. In its place comes the color of the card it lies on.
+const PASSING_EDGE = 4;
+function passingBoxes() {
+  return Array.from(document.querySelectorAll("[data-passing]"), (element) => {
+    const box = element.getBoundingClientRect();
+    const color = isInSight(box) && colorBelow(element);
+    if (!color) return null;
+    const [left, top, right, bottom] = [box.left - PASSING_EDGE, box.top - PASSING_EDGE, box.right + PASSING_EDGE, box.bottom + PASSING_EDGE];
+    return { left, top, right, bottom, color, until: Number(element.dataset.passing) };
+  }).filter(Boolean);
+}
+
+function colorBelow(element) {
+  for (let card = element.parentElement; card; card = card.parentElement) {
+    const [alpha, ...color] = colorChannels(getComputedStyle(card).backgroundColor);
+    if (alpha >= OPAQUE) return hexColor(color);
+  }
+  return null;
+}
 
 // The page appears with the states the app holds and with the pictures in sight, or a moment later without those.
 async function reveal() {
@@ -106,14 +126,21 @@ async function reveal() {
     picture.addEventListener("error", resolve);
   }))));
   html.classList.add("malu-ready");
-  finishTransitions();
-  requestAnimationFrame(finishTransitions);
+  skipTransitions();
   ownSettings = hasOwnSettings();
   send({ t: "ready", away: isAway(), settings: ownSettings });
   reportLook();
   watchLook();
   insertWhenIdle();
 }
+
+// What changed while the user was away is as it is once they are back, while the app still opens. Scripts that listen on the
+// document draw first.
+addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  returnedAt = performance.now();
+  skipTransitions();
+});
 
 // The modules go in before the page's deferred scripts run, and the page appears once they ran.
 document.addEventListener("readystatechange", start, { once: true });

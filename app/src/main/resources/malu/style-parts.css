@@ -186,9 +186,8 @@ html::view-transition-new(root) {
   background: var(--face);
 }
 
-/* Only a glyph: while it is on, pressed or open, or counts something, it has the active color, as the main key always has. */
-.round:is(.main, .on, [aria-pressed="true"], [aria-expanded="true"]), .menu-bar :is(a, button).on,
-:is(.round, .menu-bar a, .menu-bar button):has(> .badge:not(:empty)) {
+/* Only a glyph: while it is on, pressed or open it has the active color, as the main key always has. */
+.round:is(.main, .on, [aria-pressed="true"], [aria-expanded="true"]) {
   --face: var(--media);
   background: var(--face);
   color: var(--on-media);
@@ -222,7 +221,7 @@ h3 {
 }
 
 /* What follows cards under the same title keeps the distance of cards. */
-section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart, .camera, .hint) {
+section > :is(.grid, .chips, .chart, .days, .camera, .hint) + :is(.grid, .chips, .chart, .days, .camera, .hint) {
   margin-top: var(--gap);
 }
 
@@ -239,6 +238,8 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   padding: 0;
 }
 
+/* What has something to say only at times, such as a tile that warns, shows only then. */
+.when-on:not(.on),
 :is([data-state="playing"], [data-state="buffering"]) > .when-paused,
 :not([data-state="playing"], [data-state="buffering"]) > .when-playing {
   display: none;
@@ -261,8 +262,12 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   grid-column: span 2;
 }
 
+.grid > .days {
+  grid-column: 1 / -1;
+}
+
 /* Every card looks the same at rest. */
-.tile, .scene, .chip, .day, .chart, .todo-item, .search, .sign, .step-key {
+.tile, .scene, .chip, .days, .chart, .todo-item, .search, .sign, .step-key {
   --glyph: var(--ink-muted);
   border-radius: var(--radius);
   background: var(--rest);
@@ -273,7 +278,7 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
 
 /* And every card looks the same while it is on, a field while it is written in. A tile with data-match is on only while its
    match holds, whatever the state of its entity. */
-.tile:where(.on, [data-active]:not([data-match])), :is(.scene, .chip, .sign):where(.on), .todo-item:where(.editing), .search:where(:focus-within) {
+.tile:where(.on, [data-active]:not([data-match])), :is(.scene, .chip, .chart, .sign):where(.on), .todo-item:where(.editing), .search:where(:focus-within) {
   --glyph: var(--glow);
   --ink-muted: var(--ink-lit);
   background: var(--on);
@@ -366,29 +371,50 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   margin-left: auto;
 }
 
-/* A picture takes the place of an icon: a cover that of the one behind it, and a 28px thumb that of those after it. */
-.thumb {
-  display: none;
-}
-
-.thumb:has(img[src]) {
-  display: block;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--off);
-  overflow: hidden;
-}
-
-.thumb img {
-  display: block;
+/* A picture fills what holds it, once it is whole. One whose load failed keeps the broken-image icon after its src is dropped,
+   alt="" or not. */
+:is(.cover, .thumb, .art, .face, .portrait, .room .picture) > img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.thumb:has(img[src]) ~ .icon, .cover:has(> img[src]) > .icon {
+:is(.cover, .thumb, .art, .face, .portrait, .room .picture) > img:not([src]) {
+  display: none;
+}
+
+img.coming {
+  opacity: 0;
+}
+
+/* It takes the place of an icon: a cover that of the one behind it, already on its way, and a 28px thumb that of those after
+   it. */
+:is(.cover, .art) > .icon {
+  transition: opacity var(--time-move);
+}
+
+:is(.cover, .art):has(> img[src]) > .icon {
+  opacity: 0;
+}
+
+.thumb {
+  position: absolute;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  visibility: hidden;
+  overflow: hidden;
+}
+
+.thumb:has(img[src]:not(.coming)) {
+  position: relative;
+  visibility: visible;
+}
+
+.thumb:has(img[src]:not(.coming)) ~ .icon {
   display: none;
 }
 
@@ -398,7 +424,7 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
 }
 
 /* The media step sets --cover on a playing media tile: its picture, which shows faintly through the card. */
-.tile:has(> .thumb img[src])::before {
+.tile:has(> .thumb img[src]:not(.coming))::before {
   --veil: color-mix(in srgb, var(--on) 86%, transparent);
   content: "";
   position: absolute;
@@ -427,8 +453,77 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   color: var(--on-media);
 }
 
-/* In the header it is as round as the other keys there: a tile that asks before it switches a TV, for one. */
-.top > .tile.key {
+/* A key as wide as what it belongs to, further from that than from the next one. */
+.go {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-inline);
+  width: 100%;
+  margin-top: var(--space-action);
+  padding: var(--space-row) var(--space-inset);
+  border-radius: var(--radius-inner);
+  background: var(--off);
+}
+
+.go + .go {
+  margin-top: var(--gap);
+}
+
+.go > .icon {
+  width: 24px;
+}
+
+.go.main {
+  background: var(--media);
+  color: var(--on-media);
+}
+
+.go:disabled {
+  opacity: .5;
+}
+
+/* How full a battery is, as a bar in its shape, in the color of heat once it runs low. */
+.battery {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 36px;
+  height: 18px;
+  margin-right: 4px;
+  padding: 3px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px var(--ink-muted);
+}
+
+.battery::before, .battery::after {
+  content: "";
+  display: block;
+  border-radius: 3px;
+  background: var(--ink-muted);
+}
+
+.battery::before {
+  width: calc(var(--level) * 1%);
+  min-width: 3px;
+  height: 100%;
+}
+
+.battery::after {
+  position: absolute;
+  top: 6px;
+  right: -4px;
+  width: 2.5px;
+  height: 6px;
+}
+
+.battery.low::before {
+  background: var(--heat);
+}
+
+/* In a header it is as round as the other keys there, as the one that switches a TV. */
+:is(.top, .now) > .tile.key {
+  flex: none;
   width: 48px;
   min-height: 48px;
   border-radius: 50%;
@@ -508,7 +603,7 @@ section > :is(.grid, .chips, .chart, .camera, .hint) + :is(.grid, .chips, .chart
   width: min(56px, 15.4%);
   min-height: 0;
   aspect-ratio: 1;
-  border-radius: var(--radius-inner);
+  border-radius: 50%;
 }
 
 .pad-corners > .pad + .tile {
@@ -959,6 +1054,13 @@ html.malu-editing .menu-bar {
   height: 48px;
   border-radius: var(--radius-inner);
   color: var(--ink-muted);
+}
+
+/* A key of the menu bar leads to a view. While something is on there it is lit as a card is, and its badge says how much. */
+.menu-bar :is(a, button):is(.on, :has(> .badge:not(:empty))) {
+  --face: var(--on);
+  background: var(--face);
+  color: var(--glow);
 }
 
 /* What bears a badge has a hole for it, through which the page shows, whatever color it has there: --hole is its radius,

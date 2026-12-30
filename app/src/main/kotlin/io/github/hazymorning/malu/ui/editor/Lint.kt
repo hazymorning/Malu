@@ -48,10 +48,7 @@ data class Diagnostic(
 
     fun rangeIn(text: CharSequence): TextRange? {
         if (range != null) return TextRange(range.start.coerceAtMost(text.length), range.end.coerceAtMost(text.length))
-        if (line == null) return null
-        var start = 0
-        repeat(line - 1) { start = text.indexAfterOrEnd("\n", start) }
-        return TextRange(start, text.indexOfOrEnd("\n", start))
+        return line?.let { Lines.at(text, it) }
     }
 }
 
@@ -211,8 +208,13 @@ object Lint {
             }
             when (val c = text[i]) {
                 '{', '(', '[' -> open.addLast(i)
-                '}', ')', ']' ->
-                    if (open.lastOrNull()?.let { "${text[it]}$c" } in pairs) open.removeLast() else found += errorAt(i..i, Issue.BRACE_UNEXPECTED, c.toString())
+                '}', ')', ']' -> {
+                    val match = open.indexOfLast { "${text[it]}$c" in pairs }
+                    if (match < 0) found += errorAt(i..i, Issue.BRACE_UNEXPECTED, c.toString())
+                    // Whatever opened after the one that ends here was left open.
+                    while (match >= 0 && open.lastIndex > match) open.removeLast().let { found += errorAt(it..it, Issue.BRACE_UNCLOSED, text[it].toString()) }
+                    if (match >= 0) open.removeLast()
+                }
             }
             i++
         }

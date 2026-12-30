@@ -347,3 +347,17 @@ function dropCard(event, cancelled) {
   send({ t: "drag", phase: "end" });
   updateFramesSoon();
 }
+
+// The editor's preview can take a tap for the element under it, whose place in the card's code the element names. The
+// layer above the page keeps the tap, and a finger that drags, from working the card.
+function setPicking({ on }) {
+  document.getElementById("malu-pick")?.remove();
+  if (!on) return;
+  const layer = document.createElement("div");
+  layer.id = "malu-pick";
+  layer.addEventListener("click", ({ clientX, clientY }) => {
+    const placed = document.elementsFromPoint(clientX, clientY).map((element) => element.closest("[data-at]")).find(Boolean);
+    if (placed) send({ t: "pick", at: Number(placed.dataset.at) });
+  });
+  document.body.append(layer);
+}

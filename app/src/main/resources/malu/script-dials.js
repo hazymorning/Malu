@@ -2,8 +2,8 @@
 (window.maluStyle ??= []).push((style) => {
   const {
     html, all, refuse, valid, exists, domainOf, listOf, setText, esc, svg, atEdge, decimal, whole, number, temp, percent, word,
-    named, besides, pausedBy, FORMATS, draw, showChosen, supports, attributes, live, chips, nameOf, chip, chart, GONE, OPENINGS, SETTLE,
-    nextStep, block, head, lampTiles, BUILDERS, T, texts, share,
+    named, besides, pausedBy, FORMATS, draw, showChosen, supports, attributes, live, chips, nameOf, chip, chart, GONE, SETTLE,
+    nextStep, isWarmth, isOpening, heaterChart, block, lampTiles, BUILDERS, T, texts, share,
   } = style;
 
   texts({
@@ -15,8 +15,7 @@
       heatTo: "Heizen bis", coolTo: "Kühlen ab", degreesSaid: (value) => `${value} Grad`, brightness: "Helligkeit",
       brightnessOf: (name) => `Helligkeit ${name}`, darker: "Dunkler", brighter: "Heller",
       whiteOf: (name) => `Weißton ${name}`, colorOf: (name) => `Farbe ${name}`, percentSaid: (value) => `${value} Prozent`,
-      roomTemperature: "Temperatur im Raum", roomHumidity: "Luftfeuchte im Raum", heatingTimes: "Heizzeiten",
-      heatedWord: "geheizt", neverHeated: "Nicht geheizt", clean: "Saugen", outWord: "unterwegs",
+      roomTemperature: "Temperatur im Raum", roomHumidity: "Luftfeuchte im Raum", clean: "Saugen", outWord: "unterwegs",
       neverOut: "Nicht unterwegs gewesen", resume: "Weiter", suction: "Saugkraft", map: "Karte",
       mapOf: (name) => `Karte von ${name}`,
     },
@@ -29,7 +28,7 @@
       degreesSaid: (value) => `${value} degrees`, brightness: "Brightness", brightnessOf: (name) => `Brightness ${name}`,
       darker: "Darker", brighter: "Brighter", whiteOf: (name) => `White ${name}`, colorOf: (name) => `Color ${name}`,
       percentSaid: (value) => `${value} percent`, roomTemperature: "Room temperature", roomHumidity: "Room humidity",
-      heatingTimes: "Heating times", heatedWord: "heating", neverHeated: "No heating", clean: "Clean", outWord: "out",
+      clean: "Clean", outWord: "out",
       neverOut: "Never out", resume: "Resume", suction: "Suction", map: "Map", mapOf: (name) => `Map of ${name}`,
     },
   });
@@ -71,8 +70,8 @@
     requestAnimationFrame(() => requestAnimationFrame(() => dial.classList.add("placed")));
   };
   const painted = new WeakMap();
-  const dialFace = (unit, ...label) => `<div class="dial-face"><p class="dial-label">${label.map((part) => `<span class="${part}"></span>`).join("")}</p>`
-    + `<p class="dial-value"><span class="number"></span><span class="unit">${unit}</span></p><p class="dial-note"></p></div>`;
+  const dialFace = (unit, label, note = "") => `<div class="dial-face"><p class="dial-label">${label.map((part) => `<span class="${part}"></span>`).join("")}</p>`
+    + `<p class="dial-value"><span class="number"></span><span class="unit">${unit}</span></p><p class="dial-note">${note}</p></div>`;
   const showValue = (holder, text, measured) => {
     setText(holder.querySelector(".dial-value .number"), text);
     const unit = holder.querySelector(".dial-value .unit");
@@ -114,7 +113,7 @@
     return `<div class="dial heat"${attributes({ "data-dial": id, "data-kind": "heat", "data-room": room, "data-openings": openings.join(" ") })}>`
       + `<svg class="dial-scale" viewBox="0 0 ${RING.size} ${RING.size}" aria-hidden="true"><g class="dial-ticks">${lines.join("")}</g>`
       + `<circle class="dial-room" r="2.5" hidden/></svg>`
-      + dialFace("°", "where", "doing")
+      + dialFace("°", ["where", "doing"])
       + `<div class="dial-knob"><div class="dial-grip" role="slider" tabindex="0" aria-label="${esc(T.targetOf(name))}"></div></div>`
       + `<div class="dial-keys">${dialKey(-1, T.cooler, "minus")}${dialKey(1, T.warmer, "plus")}</div></div>`;
   }
@@ -536,19 +535,35 @@
     const place = sensors.find((each) => domainOf(each) === "sensor" && number(ha.state(each)) === null
       && ha.attr(each, "device_class") !== "timestamp" && !GONE.has(ha.state(each)) && String(ha.state(each)).toLowerCase() !== "none");
     return {
-      state, battery: number(battery ? ha.state(battery) : ha.attr(id, "battery_level")), place: place ? String(ha.state(place)) : "",
+      state, battery: number(battery ? ha.state(battery) : ha.attr(id, "battery_level")), charge: battery ?? `${id}:battery_level`,
+      place: place ? String(ha.state(place)) : "",
       progress: progress && ["cleaning", "paused"].includes(state) ? number(ha.state(progress)) : null,
     };
   }
   // At its dock it charges or is ready, and at work it says how far it got.
+  const charges = ({ state, battery }) => state === "docked" && battery !== null && battery < 100;
+  const robotSaid = (reading) => word(charges(reading) ? "charging" : reading.state === "docked" ? "ready" : reading.state);
   FORMATS.vacuum = (entity, value, element) => {
-    const { state, battery, progress } = vacuumReading(entity.entity_id, besides(element));
-    if (state === "docked") return battery !== null && battery < 100 ? `${word("charging")} · ${percent(battery)}` : word("ready");
-    return progress === null ? word(state) : `${word(state)} · ${percent(progress)}`;
+    const reading = vacuumReading(entity.entity_id, besides(element));
+    const share = charges(reading) ? reading.battery : reading.progress;
+    return share === null ? robotSaid(reading) : `${robotSaid(reading)} · ${percent(share)}`;
   };
 
-  // While it cleans, a ring shows how far it got.
-  function vacuumDial(id, sensors) {
+  // How full a battery is, as a bar in its shape: data-battery names its sensor, or an attribute as id:attribute.
+  const LOW = 20;
+  const batteryBar = (source) => `<span class="battery" role="img" data-battery="${esc(source)}" hidden></span>`;
+  draw("[data-battery]", (bar) => {
+    const [id, attribute] = bar.dataset.battery.split(":");
+    const level = valid(id) ? number(attribute ? ha.attr(id, attribute) : ha.state(id)) : null;
+    bar.hidden = level === null;
+    if (bar.hidden) return;
+    bar.style.setProperty("--level", level);
+    bar.classList.toggle("low", level < LOW);
+    bar.setAttribute("aria-label", `${T.classes.battery} ${percent(level)}`);
+  });
+
+  // While it cleans, a ring shows how far it got, around the key that pauses it and sends it on.
+  function vacuumDial(id, sensors, charge, key) {
     const [x1, y1] = ringPoint(0, RING.knob);
     const [x2, y2] = ringPoint(1, RING.knob);
     const arc = `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${RING.knob} ${RING.knob} 0 1 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`;
@@ -558,15 +573,15 @@
     }).join("");
     return `<div class="dial vacuum"${attributes({ "data-vacuum": id, "data-sensors": sensors.join(" ") })}>`
       + `<svg class="dial-scale" viewBox="0 0 ${RING.size} ${RING.size}" aria-hidden="true"><path class="dial-track" d="${arc}"/>`
-      + `<path class="dial-fill" d="${arc}" pathLength="100"/><g class="dial-marks">${marks}</g></svg>${dialFace("%", "doing", "where")}</div>`;
+      + `<path class="dial-fill" d="${arc}" pathLength="100"/><g class="dial-marks">${marks}</g></svg>`
+      + `${dialFace("%", ["doing", "where"], batteryBar(charge))}<div class="dial-keys">${key}</div></div>`;
   }
   draw("[data-vacuum]", (holder) => {
-    const { state, battery, progress, place } = vacuumReading(holder.dataset.vacuum, listOf(holder.dataset.sensors));
+    const { state, progress, place } = vacuumReading(holder.dataset.vacuum, listOf(holder.dataset.sensors));
     holder.classList.toggle("cleaning", state === "cleaning");
     setText(holder.querySelector(".doing"), word(state));
     setText(holder.querySelector(".where"), place);
     showValue(holder, progress === null ? "–" : whole.format(progress), progress !== null);
-    setText(holder.querySelector(".dial-note"), battery === null ? "" : `${T.classes.battery} ${percent(battery)}`);
     holder.querySelector(".dial-fill").style.strokeDashoffset = `${(100 - Math.min(100, Math.max(0, progress ?? 0))).toFixed(2)}px`;
     placeSoon(holder);
   });
@@ -614,11 +629,10 @@
   function climateBlocks(state, entity) {
     const [id, ...sensors] = state.ids;
     const a = entity.attributes;
-    const openings = sensors.filter((each) => OPENINGS.has(ha.attr(each, "device_class")));
+    const openings = sensors.filter(isOpening);
     const present = sensors.filter((each) => exists(each) && !openings.includes(each));
     const humid = (sensor) => ha.attr(sensor, "device_class") === "humidity";
-    const warm = (sensor) => ha.attr(sensor, "device_class") === "temperature" || ["°C", "°F"].includes(ha.attr(sensor, "unit_of_measurement"));
-    const warmth = present.find(warm);
+    const warmth = present.find(isWarmth);
     const parts = [block("", heatDial(id, state.name, warmth, openings), "dial")];
     if (heatReading(id).range) {
       parts.push(block(T.heatTo, toneScale(id, "lowest", `${T.heatTo}, ${state.name}`), "lowest", TONE_VALUE),
@@ -632,37 +646,39 @@
     if (presets.length) {
       parts.push(block(T.preset, chips(presets.map((preset) => chip({ id, action: "climate.set_preset_mode", params: { preset_mode: preset }, label: named(preset), match: { attribute: "preset_mode", value: preset } }))), "preset"));
     }
-    // How long it heated stands behind the temperature, or by itself where there is none.
-    const heats = a.hvac_action !== undefined && modes.some((mode) => HEATING_MODES.has(mode));
-    const heated = { word: T.heatedWord, none: T.neverHeated };
-    const behind = heats ? { bars: id, "bars-attribute": "hvac_action", "bars-states": "heating preheating", ...heated } : {};
-    if (warmth) {
-      parts.push(block(T.roomTemperature, chart(warmth, "line", "heat", behind), "temperature"));
-    } else if (number(a.current_temperature) !== null) {
-      parts.push(block(T.roomTemperature, chart(id, "line", "heat", { attribute: "current_temperature", format: "temp", ...behind }), "temperature"));
-    } else if (heats) {
-      parts.push(block(T.heatingTimes, chart(id, "band", state.tint, { attribute: "hvac_action", states: "heating preheating", ...heated }), "heating"));
+    // What it did stands under the temperature of the room, or by itself where nothing tells that.
+    const works = a.hvac_action === undefined ? "" : entity.state === "cool" || !modes.some((mode) => HEATING_MODES.has(mode)) ? "cool" : "heat";
+    const measured = warmth ?? (number(a.current_temperature) === null ? null : `${id}:current_temperature`);
+    if (measured) {
+      parts.push(block(T.history, heaterChart(id, measured, openings, works), "temperature"));
+    } else if (works) {
+      parts.push(block(T.history, chart(id, "band", state.tint, { attribute: "hvac_action", states: "heating preheating cooling", word: T.onWord }), "heating"));
     }
     for (const other of present.filter((sensor) => sensor !== warmth)) {
-      const title = humid(other) ? T.roomHumidity : warm(other) ? T.roomTemperature : nameOf(other);
+      const title = humid(other) ? T.roomHumidity : isWarmth(other) ? T.roomTemperature : nameOf(other);
       parts.push(block(title, chart(other, "line", humid(other) ? "air" : "heat"), "reading"));
     }
     return parts;
   }
 
-  // The ring stands in for the card that says what it does, as soon as there is something to show on it.
+  // A key as wide as what it belongs to; the first of a card is its main key.
+  const wideKey = ([icon, label, action], id, look = "") => `<button class="go${look}"${attributes({ "data-entity": id, "data-action": action })} data-press>`
+    + `${svg(icon)}<span class="name">${esc(label)}</span></button>`;
+  // A card says what it does and holds the keys that make sense then, until there is something to show on the ring.
   function vacuumBlocks(state, entity) {
     const [id, ...listed] = state.ids;
     const a = entity.attributes;
-    const { state: does, progress } = vacuumReading(id, listed);
-    const battery = listed.find((each) => ha.attr(each, "device_class") === "battery");
-    const keys = chips([
-      does === "cleaning" ? supports(id, "pause") && chip({ id, action: "vacuum.pause", label: T.pause, icon: "pause" })
-        : supports(id, "start") && chip({ id, action: "vacuum.start", label: does === "paused" ? T.resume : T.clean, icon: "play" }),
-      supports(id, "home") && chip({ id, action: "vacuum.return_to_base", label: T.dock, icon: "home", match: { state: ["docked", "returning"] } }),
-    ]);
-    const status = live(id, "vacuum") + (battery && does !== "docked" ? ` · ${esc(T.classes.battery)} ${live(battery, "pct")}` : "");
-    const parts = [progress === null ? head({ ...state, status }, { icon: "vacuum" }, keys) : block("", vacuumDial(id, listed) + keys, "dial")];
+    const reading = vacuumReading(id, listed);
+    const { state: does, progress, place, charge } = reading;
+    const [away, underway] = [does !== "docked" && !GONE.has(does), ["cleaning", "returning"].includes(does)];
+    const main = underway ? supports(id, "pause") && ["pause", T.pause, "vacuum.pause"]
+      : !GONE.has(does) && supports(id, "start") && ["play", does === "paused" ? T.resume : T.clean, "vacuum.start"];
+    const home = away && does !== "returning" && supports(id, "home") && ["home", T.dock, "vacuum.return_to_base"];
+    const parts = [progress === null
+      ? block("", `<div class="chart life robot${away ? " on" : ""}${does === "error" ? " fails" : ""}"><div class="head"><span class="value">${esc(robotSaid(reading))}</span>${batteryBar(charge)}</div>`
+        + `${away && place ? `<p class="said">${esc(place)}</p>` : ""}${[main, home].filter(Boolean).map((key, i) => wideKey(key, id, i ? "" : " main")).join("")}</div>`, "head")
+      : block("", vacuumDial(id, listed, charge, main ? `<button class="round main"${attributes({ "data-entity": id, "data-action": main[2], "aria-label": main[1] })}>${svg(main[0])}</button>` : "")
+        + (home ? wideKey(home, id) : ""), "dial")];
     const speeds = Array.isArray(a.fan_speed_list) ? a.fan_speed_list.map(String) : [];
     if (supports(id, "fanSpeed") && speeds.length > 1) {
       parts.push(block(T.suction, chips(speeds.map((speed) => chip({
@@ -677,5 +693,5 @@
   }
   Object.assign(BUILDERS, { light: lightBlocks, climate: climateBlocks, vacuum: vacuumBlocks });
 
-  share({ clamp, whiteTone, mix, rgb });
+  share({ clamp, whiteTone, mix, rgb, batteryBar });
 });

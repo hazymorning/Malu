@@ -1,21 +1,9 @@
 package io.github.hazymorning.malu.ui.blocks
 
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -26,21 +14,20 @@ import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.design.Elevation
 import io.github.hazymorning.malu.design.Sizes
-import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ui.BandRow
 import io.github.hazymorning.malu.ui.BlockAction
-import io.github.hazymorning.malu.ui.GlyphButton
+import io.github.hazymorning.malu.ui.MoreMenu
 import io.github.hazymorning.malu.ui.RowGlyph
 import io.github.hazymorning.malu.ui.bandShape
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 
-/** Accessibility services offer [moveActions] in place of the handle. */
+/** Without [reorder] the row stays where it is. Accessibility services offer [moveActions] in place of the handle. */
 @Composable
 internal fun BlockRow(
     block: Block,
     status: BlockStatus?,
-    reorder: ReorderState,
+    reorder: ReorderState?,
     moveActions: List<BlockAction>,
     actions: List<BlockAction>,
     onOpen: () -> Unit,
@@ -58,10 +45,10 @@ internal fun BlockRow(
                 true
             }
         },
-        leadingControl = { DragHandle(block.id, reorder) },
+        leadingControl = reorder?.let { { DragHandle(block.id, it) } },
         trailingControl = { MoreMenu(stringResource(R.string.block_more, block.name), actions) },
         modifier = Modifier.graphicsLayer {
-            if (reorder.dragging == block.id) {
+            if (reorder?.dragging == block.id) {
                 shadowElevation = Elevation.lift.toPx()
                 this.shape = shape
             }
@@ -83,30 +70,4 @@ private fun DragHandle(id: String, reorder: ReorderState) {
         )
     }
     Box(dragModifier.size(Sizes.touch), contentAlignment = Alignment.Center) { RowGlyph(Icons.DragHandle, tint = MaluTheme.palette.inkFaint) }
-}
-
-@Composable
-private fun MoreMenu(label: String, actions: List<BlockAction>) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        GlyphButton(Icons.More, label, onClick = { open = true }, modifier = Modifier.size(Sizes.touch))
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.medium) {
-            actions.forEach { action ->
-                DropdownMenuItem(
-                    text = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.glyph), verticalAlignment = Alignment.CenterVertically) {
-                            RowGlyph(action.glyph)
-                            Text(stringResource(action.label), style = MaterialTheme.typography.bodyLarge)
-                        }
-                    },
-                    onClick = {
-                        open = false
-                        action.run()
-                    },
-                    contentPadding = PaddingValues(horizontal = Spacing.textButton),
-                    modifier = Modifier.heightIn(min = Sizes.menuItem),
-                )
-            }
-        }
-    }
 }

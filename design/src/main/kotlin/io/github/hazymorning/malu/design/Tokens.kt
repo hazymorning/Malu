@@ -166,9 +166,6 @@ object Sizes {
     /** The window width from which the editor shows the code and its preview side by side. */
     val sideBySide = 720.dp
 
-    /** The most room the editor's list of problems takes. */
-    val problems = 220.dp
-
     /** The height of the Malu mark above the welcome. */
     val mark = 48.dp
 

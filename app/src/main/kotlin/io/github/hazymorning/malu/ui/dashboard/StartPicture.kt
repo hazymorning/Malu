@@ -3,6 +3,9 @@ package io.github.hazymorning.malu.ui.dashboard
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -12,21 +15,29 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.graphics.createBitmap
-import androidx.core.graphics.scale
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.eventFlow
 import io.github.hazymorning.malu.web.PageHost
+import io.github.hazymorning.malu.web.Passing
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CompletableFuture
 
 /**
- * The dashboard's start view out of focus, for a cold start to show at once: it looks like the dashboard about to come and
- * says nothing of how the home was. A picture holds only for the window, configuration and page it was taken with, and each
- * night mode keeps one.
+ * The dashboard's start view, for a cold start to show at once, also the first one after an update of the app, which takes
+ * the longest. A picture holds only for the window, configuration and page it was taken with, and each night mode keeps one.
  */
 class StartPicture(private val folder: File, private val scope: CoroutineScope) {
     private val lock = Mutex()
@@ -34,35 +45,38 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
     @Volatile private var page: String? = null
     // Counts the times the pictures were forgotten, so that one taken before cannot be saved after.
     @Volatile private var forgotten = 0
-    @Volatile private var saved: String? = null
 
-    fun load(activity: Activity): Bitmap? {
+    /** Null if there is none, so that nothing waits for it. */
+    fun load(activity: Activity): CompletableFuture<Bitmap?>? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        val name = matching(names(), keyOf(activity)) ?: return null
-        return BitmapFactory.decodeFile(File(folder, name).path)?.let(::smoothed)
+        val key = keyOf(activity)
+        val name = matching(names(), key) ?: return null
+        return CompletableFuture.supplyAsync({
+            readPicture(File(folder, name))?.takeIf { it.width == key.width && it.height == key.height }
+        }, Dispatchers.IO.asExecutor()).exceptionally { null }
     }
 
-    /** Once in each run, as out of focus a page hardly ever looks different. */
-    fun take(activity: Activity, page: String) {
+    /** What is [passing] may be over by the next start, so the picture knows until when to show it. */
+    fun take(activity: Activity, page: String, passing: Deferred<List<Passing>?>) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || page != this.page) return
         val key = keyOf(activity)
-        if (saved == key.name(page)) return
         val window = activity.window
         if (window.decorView.width != key.width || window.decorView.height != key.height) return
-        val spots = key.width * DP_PER_INCH / key.density / SPOT
-        val copy = createBitmap(spots shl HALVINGS, (spots * key.height / key.width) shl HALVINGS)
+        val bitmap = createBitmap(key.width, key.height)
         val forgotten = forgotten
         try {
-            PixelCopy.request(window, copy, { result -> if (result == PixelCopy.SUCCESS) save(copy, key, page, forgotten) }, main)
+            PixelCopy.request(window, bitmap, { result ->
+                if (result == PixelCopy.SUCCESS) save(bitmap, passing, key.name(page), page, forgotten) else bitmap.recycle()
+            }, main)
         } catch (e: IllegalArgumentException) {
             // The window has no surface to copy: it is not shown yet, or no longer.
+            bitmap.recycle()
         }
     }
 
     fun keepOnly(page: String) {
         if (page == this.page) return
         this.page = page
-        saved = null
         scope.launch(Dispatchers.IO) {
             lock.withLock { otherPages(names(), page).forEach { File(folder, it).delete() } }
         }
@@ -70,29 +84,26 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
 
     suspend fun forget() = lock.withLock {
         forgotten++
-        saved = null
         names().forEach { File(folder, it).delete() }
     }
 
-    private fun save(copy: Bitmap, key: PictureKey, page: String, forgotten: Int) {
+    private fun save(bitmap: Bitmap, passing: Deferred<List<Passing>?>, name: String, page: String, forgotten: Int) {
         scope.launch(Dispatchers.IO) {
-            val picture = blurred(copy)
-            val name = key.name(page)
-            lock.withLock {
-                if (forgotten != this@StartPicture.forgotten || page != this@StartPicture.page) return@withLock
-                val part = File(folder, name + PART)
-                val kept = try {
-                    folder.mkdirs()
-                    part.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } && part.renameTo(File(folder, name))
-                } catch (e: IOException) {
-                    false
+            try {
+                val areas = passing.await() ?: return@launch
+                lock.withLock {
+                    if (forgotten != this@StartPicture.forgotten || page != this@StartPicture.page) return@withLock
+                    val part = File(folder, name + PART)
+                    val kept = try {
+                        folder.mkdirs()
+                        writePicture(part, bitmap, areas) && part.renameTo(File(folder, name))
+                    } catch (e: IOException) {
+                        false
+                    }
+                    if (kept) superseded(names(), name).forEach { File(folder, it).delete() } else part.delete()
                 }
-                if (kept) {
-                    saved = name
-                    superseded(names(), name).forEach { File(folder, it).delete() }
-                } else {
-                    part.delete()
-                }
+            } finally {
+                bitmap.recycle()
             }
         }
     }
@@ -115,17 +126,30 @@ class StartPicture(private val folder: File, private val scope: CoroutineScope) 
 
     private companion object {
         const val PART = ".part"
-        const val DP_PER_INCH = 160
     }
 }
 
-/** The means of spots so large that no word or number can be read in them; halving takes in every pixel. */
-internal fun blurred(copy: Bitmap): Bitmap =
-    (1..HALVINGS).fold(copy) { picture, _ -> picture.scale(picture.width / 2, picture.height / 2) }
+/** The file tells first until when parts of the [picture] hold. */
+internal fun writePicture(file: File, picture: Bitmap, areas: List<Passing>): Boolean = DataOutputStream(file.outputStream().buffered()).use {
+    it.writeInt(areas.size)
+    for ((area, color, until) in areas) {
+        for (side in listOf(area.left, area.top, area.right, area.bottom)) it.writeFloat(side)
+        it.writeInt(color)
+        it.writeLong(until)
+    }
+    picture.compress(Bitmap.CompressFormat.JPEG, QUALITY, it)
+}
 
-/** Spots stretched over a window at once would show as a grid. */
-internal fun smoothed(spots: Bitmap): Bitmap =
-    (1..HALVINGS).fold(spots) { picture, _ -> picture.scale(picture.width * 2, picture.height * 2) }
+/** The picture without what no longer holds. */
+internal fun readPicture(file: File): Bitmap? = DataInputStream(file.inputStream().buffered()).use {
+    val areas = List(it.readInt()) { _ -> Passing(RectF(it.readFloat(), it.readFloat(), it.readFloat(), it.readFloat()), it.readInt(), it.readLong()) }
+    // Not into graphics memory: as the app starts, that takes far longer to get ready than the picture takes to be read.
+    val picture = BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inMutable = true }) ?: return null
+    val canvas = Canvas(picture)
+    val now = System.currentTimeMillis()
+    for ((area, color, until) in areas) if (until < now) canvas.drawRect(area, Paint().apply { this.color = color })
+    picture
+}
 
 internal data class PictureKey(
     val night: Boolean,
@@ -147,18 +171,28 @@ internal fun otherPages(names: List<String>, page: String): List<String> = names
 internal fun superseded(names: List<String>, kept: String): List<String> =
     names.filter { it != kept && (!it.endsWith(PICTURE) || it.substringBefore('_') == kept.substringBefore('_')) }
 
-/** Keeps the start view as the picture for the next start once [atStart] has held a while. */
+/**
+ * Keeps the start view as the picture for the next start once [atStart] has held a while with the page untouched, and
+ * again as the app goes while it still shows.
+ */
 @Composable
 internal fun KeepStartPicture(pictures: StartPicture, host: PageHost, page: String?, atStart: Boolean) {
     val activity = LocalActivity.current ?: return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(host, page, atStart) {
         if (!atStart || page == null) return@LaunchedEffect
+        fun keep() {
+            if (host.webView?.scrollY == 0) pictures.take(activity, page, host.passing())
+        }
         delay(START_SETTLE)
-        if (host.webView?.scrollY == 0) pictures.take(activity, page)
+        if (host.untouchedFor(START_UNTOUCHED)) keep()
+        // The swipe that leaves the app is a touch as well, so on leaving only what shows counts.
+        lifecycle.eventFlow.filter { it == Lifecycle.Event.ON_PAUSE }.collect { keep() }
     }
 }
 
-private const val PICTURE = ".png"
+private const val PICTURE = ".start"
+// The picture shows for moments only, and under a fade.
+private const val QUALITY = 80
 private const val START_SETTLE = 1_500L
-private const val SPOT = 16
-private const val HALVINGS = 3
+private const val START_UNTOUCHED = 1_000L

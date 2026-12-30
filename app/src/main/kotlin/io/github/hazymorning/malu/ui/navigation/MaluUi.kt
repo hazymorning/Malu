@@ -38,6 +38,7 @@ import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ui.FloatingNote
 import io.github.hazymorning.malu.ui.ReadingColumn
 import io.github.hazymorning.malu.ui.Route
+import io.github.hazymorning.malu.ui.dashboard.DashboardPage
 import io.github.hazymorning.malu.ui.dashboard.DashboardScreen
 import io.github.hazymorning.malu.ui.onboarding.LoginScreen
 import io.github.hazymorning.malu.ui.onboarding.SetupScreen
@@ -55,10 +56,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** [onShown] is called whenever what the user sees has been drawn. */
 @Composable
-fun MaluUi(
+internal fun MaluUi(
     graph: AppGraph,
     settingsAsked: MutableStateFlow<Boolean>,
-    opening: () -> Boolean,
+    dashboard: () -> DashboardPage,
     onShown: () -> Unit,
     onDashboardBackground: (Int?) -> Unit,
     onDashboardVisible: (Boolean) -> Unit,
@@ -68,7 +69,7 @@ fun MaluUi(
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaluTheme.palette.canvas) {
         // Each side keeps its state to itself, so nothing an account leaves open, such as a typed address, reaches the next.
         if (signedIn) {
-            SignedIn(graph, settingsAsked, opening, onShown, onDashboardBackground, onDashboardVisible, onScreenBackground)
+            SignedIn(graph, settingsAsked, dashboard, onShown, onDashboardBackground, onDashboardVisible, onScreenBackground)
         } else {
             LaunchedEffect(Unit) {
                 onDashboardVisible(false)
@@ -107,7 +108,7 @@ private fun SignedOut(graph: AppGraph) {
 private fun SignedIn(
     graph: AppGraph,
     settingsAsked: MutableStateFlow<Boolean>,
-    opening: () -> Boolean,
+    dashboard: () -> DashboardPage,
     onShown: () -> Unit,
     onDashboardBackground: (Int?) -> Unit,
     onDashboardVisible: (Boolean) -> Unit,
@@ -144,6 +145,7 @@ private fun SignedIn(
     Box(Modifier.fillMaxSize()) {
         DashboardScreen(
             graph = graph,
+            dashboard = dashboard,
             covered = covered,
             hidden = screen.covers() || layer.covers(),
             editing = navigator.editing,
@@ -151,7 +153,6 @@ private fun SignedIn(
             focus = navigator.added,
             onFocused = { navigator.added = null },
             onNavigate = navigator::open,
-            opening = opening,
             onShown = {
                 dashboardShown.tryEmit(Unit)
                 onShown()

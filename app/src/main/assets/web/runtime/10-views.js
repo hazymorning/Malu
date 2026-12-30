@@ -148,7 +148,10 @@ function showView() {
   markView(document);
   insertModules(modules.filter((module) => isPending(module) && belongsToView(module, name)));
   reportScrolled();
-  if (previous !== undefined) dispatchEvent(new CustomEvent("malu-view", { detail: { view: name, previous } }));
+  if (previous === undefined) return;
+  dispatchEvent(new CustomEvent("malu-view", { detail: { view: name, previous } }));
+  // What changed in a view while another one showed is in place as it opens.
+  requestAnimationFrame(finishTransitions);
 }
 
 const isAway = () => requestedView() !== startView();

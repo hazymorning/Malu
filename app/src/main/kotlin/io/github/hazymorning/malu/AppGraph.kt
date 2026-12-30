@@ -69,7 +69,7 @@ class AppGraph(private val app: Application) {
     val trust = ServerTrust { servers.server.value?.certificates.orEmpty() }
     val http: OkHttpClient by lazy { httpClient(trust) }
     val pageHttp: OkHttpClient by lazy {
-        pageClient(http, File(app.cacheDir, "${LegacyData.OWN}-http")) { servers.server.value?.addresses.orEmpty() }
+        pageClient(http, File(app.cacheDir, "${LegacyData.OWN}-http"), entities.snapshot::value) { servers.server.value?.addresses.orEmpty() }
     }
     val entities = EntityStore()
     private val tokens = TokenStore(File(local, TokenStore.FILE))
@@ -115,15 +115,19 @@ class AppGraph(private val app: Application) {
         settings.load()
         signedIn.value = servers.server.value != null && tokens.exists()
         scope.launch(Dispatchers.IO) {
-            launch { catalog.load() }
+            // The home is asked for the states as soon as it is known which, whatever else still loads.
+            val states = launch {
+                stateCache.load()
+                following.resume(entities.snapshot.value.let { it.entities.keys + it.missing })
+            }
             val blocks = launch {
                 library.load()
                 renewStyle()
             }
-            joinAll(blocks, launch { fonts.load() }, launch { stateCache.load() }, launch { drafts.load() })
-            following.resume(entities.snapshot.value.let { it.entities.keys + it.missing })
+            joinAll(states, blocks, launch { fonts.load() }, launch { drafts.load() })
             if (signedIn.value) onboarding.ask()
             ready.value = true
+            catalog.load()
             Transfer.forgetShared(app.cacheDir)
         }
         scope.launch { connection.status.collect(::onStatus) }

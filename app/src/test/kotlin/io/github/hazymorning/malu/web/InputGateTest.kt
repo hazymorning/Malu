@@ -24,12 +24,14 @@ class InputGateTest {
         gate.note(starts = true)
         now += 3_600_000
         assertFalse(gate.recent())
+        assertTrue(gate.untouchedFor(3_600_000))
     }
 
     @Test
     fun noInputYetRightAfterTheDeviceStarts() {
         val early = InputGate { 2_000L }
         assertFalse(early.recent())
+        assertTrue(early.untouchedFor(60_000))
         assertEquals(0L, early.inputs)
     }
 
@@ -45,5 +47,14 @@ class InputGateTest {
         assertTrue("a long drag still counts as it ends", gate.recent())
         gate.note(startsInput(MotionEvent.ACTION_POINTER_DOWN))
         assertEquals(2L, gate.inputs)
+    }
+
+    @Test
+    fun theSettledStartWaitsForTheFingerToRest() {
+        gate.note(starts = true)
+        now += 1_000
+        assertFalse(gate.untouchedFor(2_000))
+        now += 1_000
+        assertTrue(gate.untouchedFor(2_000))
     }
 }

@@ -20,6 +20,10 @@ window.ha = Object.freeze({
   valid: isId,
   missing: (id) => !isId(id) || missingIds.has(checkId(id)),
   active: isActive,
+  // malu-live on window says that it changed.
+  get live() {
+    return live;
+  },
   // Runs draw and gives the IDs of the entities it read, so that a script draws again once one of them changes.
   reads(draw) {
     const outer = idsRead;

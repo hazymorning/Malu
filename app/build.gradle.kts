@@ -17,8 +17,8 @@ android {
         // From 37 on, Android 17 lets the app into the home's own network only with a permission it does not ask for yet.
         targetSdk = 36
         versionName = "0.5.0"
-        // It follows the name, 5000 for 0.5.0, as Android takes only a higher number for an update.
-        versionCode = versionName!!.split('.').fold(0) { code, part -> code * 1_000 + part.toInt() }
+        // It follows the name, 50000 for 0.5.0, as Android takes only a higher number for an update.
+        versionCode = versionName!!.split('.').fold(0) { code, part -> code * 1_000 + part.toInt() } * 10
     }
 
     buildTypes {
@@ -70,6 +70,8 @@ tasks.register<Exec>("jsTest") {
 }
 
 tasks.withType<Test>().configureEach {
+    // Robolectric fetches the Android it runs on by itself. Maven Central turns busy build machines down, Google's copy of it does not.
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     inputs.file(rootProject.file("testing/home-assistant/start.sh"))
         .withPropertyName("homeAssistant")
         .withPathSensitivity(PathSensitivity.NONE)

@@ -11,6 +11,7 @@ import io.github.hazymorning.malu.web.PageHost
 @Stable
 internal class PageState(private val view: View) : PageHost.Listener {
     var drawn by mutableStateOf(false)
+        private set
 
     var popups by mutableStateOf(false)
         private set
@@ -31,9 +32,9 @@ internal class PageState(private val view: View) : PageHost.Listener {
     var overBin by mutableStateOf(false)
         private set
 
-    var key by mutableStateOf<String?>(null)
-
-    var cards = false
+    override fun onLoad() {
+        drawn = false
+    }
 
     override fun onReady() {
         popups = false

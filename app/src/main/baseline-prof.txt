@@ -1,9 +1,10 @@
+# A single star does not reach the semicolon that ends the name of a class: without it, a rule for methods matches none.
 Lio/github/hazymorning/malu/*;
-HSPLio/github/hazymorning/malu/*->**(**)**
+HSPLio/github/hazymorning/malu/*;->**(**)**
 Lio/github/hazymorning/malu/appupdate/Update*;
-HSPLio/github/hazymorning/malu/appupdate/Update*->**(**)**
+HSPLio/github/hazymorning/malu/appupdate/Update*;->**(**)**
 Lio/github/hazymorning/malu/content/Cards*;
-HSPLio/github/hazymorning/malu/content/Cards*->**(**)**
+HSPLio/github/hazymorning/malu/content/Cards*;->**(**)**
 Lio/github/hazymorning/malu/data/**;
 HSPLio/github/hazymorning/malu/data/**->**(**)**
 Lio/github/hazymorning/malu/design/**;
@@ -11,7 +12,7 @@ HSPLio/github/hazymorning/malu/design/**->**(**)**
 Lio/github/hazymorning/malu/ha/**;
 HSPLio/github/hazymorning/malu/ha/**->**(**)**
 Lio/github/hazymorning/malu/ui/*;
-HSPLio/github/hazymorning/malu/ui/*->**(**)**
+HSPLio/github/hazymorning/malu/ui/*;->**(**)**
 Lio/github/hazymorning/malu/ui/dashboard/**;
 HSPLio/github/hazymorning/malu/ui/dashboard/**->**(**)**
 HPLio/github/hazymorning/malu/ui/editor/**->**(**)**

@@ -255,6 +255,10 @@
     <string name="card_music_added">Musik-Teil hinzugefügt</string>
     <string name="block_export">Als Datei speichern</string>
     <string name="block_share">Teilen</string>
+    <plurals name="block_hits">
+        <item quantity="one">%d Treffer im Code</item>
+        <item quantity="other">%d Treffer im Code</item>
+    </plurals>
     <string name="block_more">Mehr zu %1$s</string>
     <string name="block_off">Aus</string>
 
@@ -279,6 +283,30 @@
     <string name="editor_copy">Code kopieren</string>
     <string name="editor_copied">Code kopiert</string>
     <string name="editor_preview">Vorschau</string>
+    <string name="editor_show_code">Code anzeigen</string>
+    <string name="editor_pick">Element antippen, um seinen Code zu öffnen</string>
+    <string name="editor_search">Suchen</string>
+    <string name="editor_match_case">Groß- und Kleinschreibung beachten</string>
+    <string name="editor_previous">Voriger Treffer</string>
+    <string name="editor_next">Nächster Treffer</string>
+    <string name="editor_found">%1$d/%2$d</string>
+    <string name="editor_found_none">Kein Treffer</string>
+    <string name="editor_replace_with">Ersetzen durch</string>
+    <string name="editor_replace">Ersetzen</string>
+    <string name="editor_replace_all">Alle</string>
+    <plurals name="editor_replaced">
+        <item quantity="one">%d Stelle ersetzt</item>
+        <item quantity="other">%d Stellen ersetzt</item>
+    </plurals>
+    <string name="editor_select_more">Mehr markieren</string>
+    <string name="editor_left">Cursor nach links</string>
+    <string name="editor_right">Cursor nach rechts</string>
+    <string name="editor_indent">Einrücken</string>
+    <string name="editor_outdent">Ausrücken</string>
+    <string name="editor_comment">Auskommentieren</string>
+    <string name="editor_go_to_line">Zu Zeile springen</string>
+    <string name="editor_line_number">Zeile, 1 bis %1$d</string>
+    <string name="editor_go">Springen</string>
     <string name="editor_line">Zeile %1$d</string>
     <string name="editor_placeholder_style">CSS für alle Karten. Jede Karte ist ein section-Element mit der Klasse module.</string>
     <string name="editor_placeholder_module">HTML für eine Karte. {{ light.kitchen }} zeigt einen Zustand, {{ light.kitchen.brightness }} ein Attribut.</string>
@@ -348,8 +376,10 @@
     <string name="example_scenes">Szenen</string>
     <string name="example_more">Mehr</string>
     <string name="example_weather">Wetter</string>
+    <string name="example_weather_warning">Wetterwarnung</string>
     <string name="example_people">Personen</string>
     <string name="example_calendar">Kalender</string>
+    <string name="example_lists">Listen</string>
     <string name="example_more_info">Mehr-Info</string>
     <string name="example_mini_player">Mini-Player</string>
     <string name="example_menu">Menü</string>
@@ -369,7 +399,6 @@
     <string name="example_nothing_playing">Es läuft nichts</string>
     <string name="example_no_readings_first">Gerade keine</string>
     <string name="example_no_readings_second">Messwerte verfügbar</string>
-    <string name="example_next_days">Die nächsten Tage</string>
     <string name="example_temperature">Temperatur</string>
     <string name="example_humidity">Luftfeuchte</string>
     <!-- Between the least and the most of a reading, such as 19° to 21° -->
