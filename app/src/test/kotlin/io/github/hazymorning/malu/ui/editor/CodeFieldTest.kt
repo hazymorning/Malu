@@ -287,8 +287,12 @@ class CodeFieldTest {
         val word = field.selected
         assertFalse("$word", word.collapsed)
         field.goOn()
-        assertTrue("${field.selected}", field.selected.max > word.max + 37)
+        val more = field.selected
+        assertTrue("$more", more.max > word.max + 37)
         assertEquals(0, field.scrollY)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        assertTrue(field.drag(*way(500f, 1200f, 500f, 700f)).second > 350)
+        assertEquals("the next finger only scrolls", more, field.selected)
     }
 
     /** How far below the upper edge the line of the caret ends. */
@@ -341,7 +345,14 @@ class CodeFieldTest {
         field.requestFocus()
         field.drag(*way(500f, 1300f, 500f, 100f))
         field.draw()
-        assertEquals(40, field.drag(500f to 700f, 500f to 700f).first)
+        val (still, there) = field.drag(500f to 700f, 500f to 700f)
+        assertEquals(40, still)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(5 * FRAME))
+        val (after, further) = field.drag(*way(500f, 700f, 520f, 200f))
+        assertEquals("one that goes on at once scrolls on", 40, after)
+        assertTrue("$further", further > there + 350)
+        field.draw()
+        field.drag(500f to 700f, 500f to 700f)
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
         field.drag(500f to 700f, 500f to 700f)
         shadowOf(Looper.getMainLooper()).idle()

@@ -108,14 +108,11 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
             invalidate()
             return true
         }
-
-        override fun onDoubleTap(event: MotionEvent): Boolean {
-            selecting = true
-            return true
-        }
     }).apply {
-        // It would take a touch that comes late, as the app is busy, for a long one, and not see it move from then on.
+        // It would not see a finger move that it takes for a long touch, as one that comes late while the app is busy, or for
+        // a second tap, as one that stops the code and goes on at once.
         setIsLongpressEnabled(false)
+        setOnDoubleTapListener(null)
     }
 
     // The constructor of a text field already reports changes, before anything here is there to take them.
@@ -269,19 +266,24 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
             stopping = !scroller.isFinished
             scroller.forceFinished(true)
             scrolling = false
-            selecting = false
+            selecting = event.isFromSource(InputDevice.SOURCE_MOUSE)
             rest = 0f
         }
-        if (selecting || event.isFromSource(InputDevice.SOURCE_MOUSE)) return super.onTouchEvent(event)
+        if (selecting) return super.onTouchEvent(event)
         val before = scrolling
         gestures.onTouchEvent(event)
         if (stopping || before) return true
         if (scrolling) event.action = MotionEvent.ACTION_CANCEL
         // Of a finger on its way the field hears nothing, as it would take the caret along.
-        return event.actionMasked == MotionEvent.ACTION_MOVE || super.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_MOVE) return true
+        val last = selected
+        val taken = super.onTouchEvent(event)
+        // The second of two taps selects a word as it comes down, and more of them as it goes on.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) selecting = selected != last && !selected.collapsed
+        return taken
     }
 
-    /** A finger that stays selects a word, and more of them as it goes on, like one that taps twice. */
+    /** A finger that stays selects a word, and more of them as it goes on. */
     override fun performLongClick(): Boolean {
         selecting = true
         return super.performLongClick()
