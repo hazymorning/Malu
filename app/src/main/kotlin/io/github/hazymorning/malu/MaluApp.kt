@@ -9,10 +9,8 @@ class MaluApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-io.github.hazymorning.malu.StartLog.mark("app")
         Migration.run(this)
         graph = AppGraph(this).also { it.load() }
-io.github.hazymorning.malu.StartLog.mark("graph")
     }
 }
 

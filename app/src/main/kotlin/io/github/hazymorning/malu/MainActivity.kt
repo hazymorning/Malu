@@ -56,7 +56,6 @@ class MainActivity : ComponentActivity() {
         settingsAsked.value = openSettings && signedIn
         // Android brings the app back to where it was, also hours after it ended the process.
         val atDashboard = savedInstanceState?.getBoolean(DASHBOARD_VISIBLE) ?: !openSettings
-io.github.hazymorning.malu.StartLog.mark("activity")
         // Before anything else, as the first frame waits for it.
         val picture = if (atDashboard && signedIn) graph.startPicture.load(this) else null
         enableEdgeToEdge()
@@ -68,16 +67,12 @@ io.github.hazymorning.malu.StartLog.mark("activity")
         if (signedIn) savedBackground?.let { window.setBackgroundDrawable(it.toDrawable()) }
         lightBars = lightBarsOn(savedBackground, night)
         applyBars()
-io.github.hazymorning.malu.StartLog.mark("prepares")
         if (signedIn) dashboard = DashboardPage(this, graph, opening = true)
-io.github.hazymorning.malu.StartLog.mark("prepared")
         if (picture != null) cover(picture) else open()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setOnExitAnimationListener { splash ->
-            StartLog.mark("splash handed over")
             splash.remove()
             // Android 12 then puts the bars back as the splash found them.
             applyBars()
-            window.decorView.viewTreeObserver.registerFrameCommitCallback { StartLog.mark("frame without splash committed") }
             window.decorView.doOnPreDraw { it.post(::open) }
         }
         window.decorView.postDelayed(START_LIMIT) {
@@ -98,22 +93,15 @@ io.github.hazymorning.malu.StartLog.mark("prepared")
         (window.decorView as ViewGroup).addView(cover, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         this.cover = cover
         cover.doOnPreDraw {
-            StartLog.mark("before the first draw")
             cover.background = attempt { picture.get(PICTURE_LIMIT, TimeUnit.MILLISECONDS) }.getOrNull()?.toDrawable(resources)
-            StartLog.mark("picture there: ${cover.background != null}")
-            cover.viewTreeObserver.registerFrameCommitCallback {
-                StartLog.mark("first frame committed")
-                cover.postDelayed(::open, if (splash) SPLASH_LIMIT else 0)
-            }
+            cover.viewTreeObserver.registerFrameCommitCallback { cover.postDelayed(::open, if (splash) SPLASH_LIMIT else 0) }
         }
     }
 
     private fun open() {
         if (open || isDestroyed) return
         open = true
-        StartLog.mark("opens")
         dashboard?.open()
-        StartLog.mark("webview built")
         setContent {
             MaluTheme {
                 val palette = MaluTheme.palette
@@ -130,7 +118,6 @@ io.github.hazymorning.malu.StartLog.mark("prepared")
                     settingsAsked = settingsAsked,
                     dashboard = { dashboard?.also { dashboard = null } ?: DashboardPage(this, graph, opening = false) },
                     onShown = {
-                        StartLog.mark("drawn")
                         uncover()
                         reportFullyDrawn()
                     },

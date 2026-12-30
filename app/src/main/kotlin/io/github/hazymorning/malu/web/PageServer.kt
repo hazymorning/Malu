@@ -59,7 +59,6 @@ internal class PageServer(private val context: Context, private val graph: AppGr
         if (!url.isPage()) return null
         if (!reads) return status(405, "Method Not Allowed")
         val path = url.path.orEmpty()
-        io.github.hazymorning.malu.StartLog.mark("asked $path")
         val files = appFiles(context.assets)
         val current = loaded?.page
         return when {
@@ -82,7 +81,6 @@ internal class PageServer(private val context: Context, private val graph: AppGr
     /** As the app opens, the WebView asks for the page while that is still made, and waits for it here, on a thread of its own. */
     private fun load(): Loaded? {
         if (page == null) runBlocking { first.join() }
-io.github.hazymorning.malu.StartLog.mark("page requested and there")
         return synchronized(this) { page?.let { Loaded(it, ++loads) }?.also { loaded = it } }
     }
 

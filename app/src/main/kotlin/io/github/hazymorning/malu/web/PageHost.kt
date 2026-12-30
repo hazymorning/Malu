@@ -124,10 +124,10 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
     private fun startWebView() = WebViewCompat.startUpWebView(
         context.applicationContext,
         // Without a WebView, or while it updates, this fails; the dashboard then finds it missing and says so.
-        WebViewStartUpConfig.Builder { work -> scope.launch(Dispatchers.IO) { io.github.hazymorning.malu.StartLog.mark("webview start begins"); attempt(work::run); io.github.hazymorning.malu.StartLog.mark("webview background part done") } }
+        WebViewStartUpConfig.Builder { work -> scope.launch(Dispatchers.IO) { attempt(work::run) } }
             .setShouldRunUiThreadStartUpTasks(false).build(),
         object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
-            override fun onResult(result: WebViewStartUpResult) = io.github.hazymorning.malu.StartLog.mark("webview started")
+            override fun onResult(result: WebViewStartUpResult) = Unit
 
             override fun onError(error: WebViewStartupException) = Unit
         },
@@ -262,7 +262,6 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         graph.entities.snapshot.collect { snapshot ->
             val update = withContext(Dispatchers.Default) { statesMessage(snapshot, sent ?: page.builtWith) }
             if (update != null || sent == null) page.proxy.postMessage(update ?: message("states"))
-            if (sent == null) io.github.hazymorning.malu.StartLog.mark("states sent, live: ${snapshot.live}, with changes: ${update != null}")
             sent = snapshot
         }
     }
@@ -289,16 +288,13 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         val loaded = server.loaded ?: return
         if (message["load"].asInt() != loaded.number) return
         when (message.text("t")) {
-            "marks" -> io.github.hazymorning.malu.StartLog.mark("now ${System.currentTimeMillis()} page $data")
             "hello" -> {
-                io.github.hazymorning.malu.StartLog.mark("hello")
                 graph.following.pageUses(name, message.texts("ids").toSet(), replace = true)
                 if (insets != loaded.page.insets) proxy.postMessage(insetsMessage(insets))
                 server.page?.takeIf { it.cards != loaded.page.cards }?.let { proxy.postMessage(cardsMessage(it)) }
                 connectedPage.value = ConnectedPage(proxy, loaded.page.snapshot)
             }
             "ready" -> {
-                io.github.hazymorning.malu.StartLog.mark("ready")
                 if (editing) send(editingMessage(true, selected))
                 graph.following.pageReady()
                 tell {

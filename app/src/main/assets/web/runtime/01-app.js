@@ -1,6 +1,3 @@
-const pageMarks = [["origin", performance.timeOrigin]];
-const pageMark = (what) => pageMarks.push([what, Math.round(performance.now())]);
-pageMark("runtime");
 const html = document.documentElement;
 const native = window.maluNative;
 const loadMeta = document.querySelector('meta[name="malu-load"]');

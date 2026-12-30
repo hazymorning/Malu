@@ -2,16 +2,62 @@ name: build
 
 on:
   push:
-    branches: [next]
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
+  check:
+    name: Tests and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      HA_URL: http://localhost:8123
+      HA_USERNAME: malu
+      HA_PASSWORD: malu-test-password
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - name: Install the Android platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
+      - name: Home Assistant stays pinned by digest
+        run: |
+          grep -Eq '^image=ghcr\.io/home-assistant/home-assistant:[0-9.]+@sha256:[0-9a-f]{64}$' testing/home-assistant/start.sh &&
+            grep -Eq '^docker run .* "\$image" ' testing/home-assistant/start.sh ||
+            { echo "::error::Pin the Home Assistant image in testing/home-assistant/start.sh by version and digest."; exit 1; }
+      - name: Start Home Assistant with demo entities
+        run: testing/home-assistant/start.sh
+      - name: Fetch the build's plugins
+        run: for attempt in 1 2 3; do ./gradlew -q help ${again:+--refresh-dependencies} && exit 0; again=1; sleep 30; done; exit 1
+      - name: Spacing roles, lint and its rules, page tests, unit tests
+        run: ./gradlew --stacktrace designCheck lintDebug :lint-rules:test jsTest testDebugUnitTest
+      - name: Keep the reports
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: check-reports
+          path: |
+            app/build/reports
+            lint-rules/build/reports
+          retention-days: 7
+
   # Build, signing and publishing are separate jobs: build code never runs next to the key or with write access,
   # and each job checks the hash of the APK it is handed.
   build:
@@ -57,14 +103,10 @@ jobs:
 
   # What ships has been shrunk and renamed, which none of the tests sees.
   start:
-    name: Start on Android 15, ${{ matrix.mode }}
+    name: Start on Android 15
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [full, half]
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -78,18 +120,152 @@ jobs:
         run: echo "$BUILT  app-release-unsigned.apk" | sha256sum -c -
       - name: Let the emulator use the processor's virtualization
         run: sudo chmod 666 /dev/kvm
-      - name: Start Home Assistant with demo entities
-        run: testing/home-assistant/start.sh
-      - name: Measure the start
-        env:
-          MODE: ${{ matrix.mode }}
-        run: testing/emulator/measure.sh app-release-unsigned.apk
+      - name: Start the app as new and signed in
+        run: testing/emulator/start.sh app-release-unsigned.apk
       - name: Keep what the screen showed
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: screens-${{ matrix.mode }}
+          name: screens
           path: screens
           if-no-files-found: ignore
           retention-days: 7
 
+  # Only next (the draft release) and version tags are signed.
+  sign:
+    name: Signing
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/next' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [check, build, start]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      sha256: ${{ steps.sign.outputs.sha256 }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned
+      - name: Check the unsigned APK
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
+        run: echo "$BUILT  app-release-unsigned.apk" | sha256sum -c -
+      - name: Install the build tools
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" > /dev/null
+      - name: Fetch the previous release
+        run: |
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          previous=$(echo "$releases" | jq -r --arg tag "$GITHUB_REF_NAME" \
+            'first(.[] | select(.draft | not) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) | select(.tag_name != $tag) | .tag_name) // empty')
+          if [ -n "$previous" ]; then
+            id=$(echo "$releases" | jq -r --arg tag "$previous" \
+              'first(.[] | select(.tag_name == $tag) | .assets[] | select(.name | endswith(".apk")) | .id)')
+            gh api "repos/$GITHUB_REPOSITORY/releases/assets/$id" -H "Accept: application/octet-stream" > previous.apk
+          fi
+          echo "Previous release: ${previous:-none}"
+      - name: Sign with the release key
+        id: sign
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE" ] || [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::The secrets SIGNING_KEYSTORE (the keystore in base64) and SIGNING_PASSWORD are missing."
+            exit 1
+          fi
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          version=$("$tools/aapt2" dump badging app-release-unsigned.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME is not the app's version $version."
+            exit 1
+          fi
+          apk="Malu-$version.apk"
+          "$tools/zipalign" -p -f 4 app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          key="$RUNNER_TEMP/key"
+          mkdir -p "$key"
+          printf '%s' "$SIGNING_KEYSTORE" | base64 -d > "$key/release.p12"
+          printf '%s' "$SIGNING_PASSWORD" | tr -d '\r\n' > "$key/release.password"
+          "$tools/apksigner" sign --ks "$key/release.p12" --ks-pass "file:$key/release.password" --ks-key-alias release \
+            --v4-signing-enabled false --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          rm -rf "$key"
+          "$tools/apksigner" verify --print-certs "$apk"
+          echo "sha256=$(sha256sum "$apk" | cut -c1-64)" >> "$GITHUB_OUTPUT"
+      - name: Check the key against the previous release
+        # Android installs an update only over an app signed with the same key.
+        run: |
+          [ -f previous.apk ] || exit 0
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          key() { "$tools/apksigner" verify --print-certs "$1" | grep 'certificate SHA-256 digest'; }
+          [ "$(key previous.apk)" = "$(key Malu-*.apk)" ] || { echo "::error::The app is signed with another key than the previous release."; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed
+          path: Malu-*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  # A published release is never changed; CI only creates and updates drafts.
+  publish:
+    name: Release
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/next' || startsWith(github.ref, 'refs/tags/v'))
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed
+      - name: Check the signed APK
+        env:
+          SIGNED: ${{ needs.sign.outputs.sha256 }}
+        run: echo "$SIGNED  $(ls Malu-*.apk)" | sha256sum -c -
+      - name: Attach the APK to the tag's release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          state=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$state" = "false" ]; then
+            echo "::notice::$GITHUB_REF_NAME is published; its app stays."
+          elif [ "$state" = "true" ]; then
+            gh release upload "$GITHUB_REF_NAME" Malu-*.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" Malu-*.apk --verify-tag --draft --title "Malu ${GITHUB_REF_NAME#v}" --notes ""
+          fi
+      - name: Update the draft release of the version
+        if: github.ref == 'refs/heads/next'
+        run: |
+          apk=$(ls Malu-*.apk)
+          version=${apk#Malu-}
+          tag="v${version%.apk}"
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
+            echo "::notice::$tag is released already; a new test build needs a new version."
+          elif gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "$apk" --clobber
+            for other in $(gh release view "$tag" --json assets --jq '.assets[].name | select(endswith(".apk"))'); do
+              [ "$other" = "$apk" ] || gh release delete-asset "$tag" "$other" --yes
+            done
+            gh release edit "$tag" --target "$GITHUB_SHA" --title "Malu ${tag#v}"
+          else
+            gh release create "$tag" "$apk" --draft --target "$GITHUB_SHA" --title "Malu ${tag#v}" --notes ""
+          fi
+      - name: Delete the APK artifacts
+        # Artifacts of a public run can be downloaded by anyone.
+        if: ${{ success() || cancelled() }}
+        shell: bash
+        run: |
+          gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.name == "signed" or .name == "unsigned") | .id' |
+            xargs -r -I{} gh api -X DELETE "repos/$GH_REPO/actions/artifacts/{}"

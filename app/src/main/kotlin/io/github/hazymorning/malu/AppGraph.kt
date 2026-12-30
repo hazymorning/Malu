@@ -118,7 +118,6 @@ class AppGraph(private val app: Application) {
             // The home is asked for the states as soon as it is known which, whatever else still loads.
             val states = launch {
                 stateCache.load()
-                StartLog.mark("states read")
                 following.resume(entities.snapshot.value.let { it.entities.keys + it.missing })
             }
             val blocks = launch {
@@ -128,7 +127,6 @@ class AppGraph(private val app: Application) {
             joinAll(states, blocks, launch { fonts.load() }, launch { drafts.load() })
             if (signedIn.value) onboarding.ask()
             ready.value = true
-            StartLog.mark("all read")
             catalog.load()
             Transfer.forgetShared(app.cacheDir)
         }

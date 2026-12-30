@@ -170,7 +170,6 @@ class HaConnection(
         var refreshToken = false
         while (true) {
             report(ConnectionStatus.Connecting)
-io.github.hazymorning.malu.StartLog.mark("attempt")
             val end = attempt { connect(refreshToken) }.getOrElse { e ->
                 when (e) {
                     is AuthRejectedException -> return report(ConnectionStatus.LoginRequired)
@@ -178,7 +177,6 @@ io.github.hazymorning.malu.StartLog.mark("attempt")
                     else -> End.FAILED
                 }
             }
-io.github.hazymorning.malu.StartLog.mark("attempt ends: $end")
             refreshToken = end == End.TOKEN_REFUSED
             if (refreshToken) continue
             failures = if (end == End.CLOSED) 0 else failures + 1
@@ -196,7 +194,6 @@ io.github.hazymorning.malu.StartLog.mark("attempt ends: $end")
         val answered = CompletableDeferred<Unit>()
         val early = async { attempt { credentials.accessToken(first, refreshToken, answered::await) } }
         val opened = open(addresses)
-io.github.hazymorning.malu.StartLog.mark("socket open")
         val live = Session(opened.socket, entities)
         try {
             if (opened.answer() != "auth_required") return@coroutineScope End.FAILED
@@ -215,7 +212,6 @@ io.github.hazymorning.malu.StartLog.mark("socket open")
             followed.value?.ifEmpty { null }?.let(live::follow)
             refusal(opened, refreshToken)?.let { return@coroutineScope it }
             session.value = live
-io.github.hazymorning.malu.StartLog.mark("let in")
             report(ConnectionStatus.Connected(opened.base))
             val since = TimeSource.Monotonic.markNow()
             launch {

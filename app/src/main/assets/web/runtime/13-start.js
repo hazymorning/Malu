@@ -8,9 +8,7 @@ let returnedAt = -Infinity;
 
 const messageHandlers = {
   states(message) {
-    if (pageMarks.length < 9) pageMark("states");
     applyStates(message);
-    if (pageMarks.length < 9) pageMark("states applied");
     if (performance.now() - returnedAt < RETURN_TIME) skipTransitions();
     resolveStates();
   },
@@ -66,7 +64,6 @@ function openFocusView() {
 }
 
 function start() {
-  pageMark("interactive");
   html.append(shield);
   parseModules();
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: Object.keys(ATTRIBUTE_HOOKS) });
@@ -76,7 +73,6 @@ function start() {
     parseTemplate(source)?.ids.forEach(requestEntity);
     for (const element of fragment.querySelectorAll("[data-entity]")) requestEntity(entityOf(element));
   }
-  pageMark("hello");
   // The page can take the app's messages now, and the app answers with what it holds, the states last.
   send({ t: "hello", ids: requestQueue.splice(0) });
 }
@@ -100,20 +96,16 @@ const isInSight = ({ width, height, top, right, bottom, left }) =>
 
 // The page appears with the states the app holds and with the pictures in sight, or a moment later without those.
 async function reveal() {
-  pageMark("scripts done");
   await firstStates;
   const pictures = Array.from(document.images).filter((picture) => !picture.complete && isInSight(picture.getBoundingClientRect()));
   await withTimeLimit(PICTURE_WAIT, Promise.all(pictures.map((picture) => new Promise((resolve) => {
     picture.addEventListener("load", resolve);
     picture.addEventListener("error", resolve);
   }))));
-  pageMark("pictures");
   html.classList.add("malu-ready");
   skipTransitions();
   ownSettings = hasOwnSettings();
   send({ t: "ready", away: isAway(), settings: ownSettings });
-  pageMark("ready");
-  send({ t: "marks", marks: pageMarks, resources: performance.getEntriesByType("resource").map((r) => [r.name.slice(-24), Math.round(r.startTime), Math.round(r.responseEnd)]), nav: performance.getEntriesByType("navigation").map((n) => [n.responseStart, n.responseEnd, n.domInteractive, n.domContentLoadedEventEnd].map(Math.round))[0] });
   reportLook();
   watchLook();
   insertWhenIdle();

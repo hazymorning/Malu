@@ -154,8 +154,9 @@ class AppGraphTest {
     fun theHomeIsAskedForTheStatesWhileTheRestStillLoads() {
         signIn()
         graph.following.pageUses("page", setOf("light.kitchen"), replace = true)
-        waitUntil("the state") { "light.kitchen" in graph.entities.snapshot.value.entities }
+        waitUntil("the state") { graph.ready.value && "light.kitchen" in graph.entities.snapshot.value.entities }
         graph.save()
+        waitUntil("the file") { File(local, "states.json").exists() }
         graph.end()
         home.subscriptions.clear()
         // Whoever opens a pipe to read it waits until someone opens it to write.

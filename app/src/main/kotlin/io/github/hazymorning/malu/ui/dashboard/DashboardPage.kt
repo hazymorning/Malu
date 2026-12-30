@@ -63,10 +63,8 @@ internal class DashboardPage(private val activity: Activity, private val graph: 
             // While another screen covers a dashboard with cards, as the editor does, a rebuild waits for the changes to
             // pause, so that a run of them loads the page once; the dashboard showing again ends the wait.
             if (shown) withTimeoutOrNull(COVERED_REBUILD_WAIT) { covered.first { !it } }
-io.github.hazymorning.malu.StartLog.mark("page is made")
             val page = PageBuilder.dashboard(library, graph.entities.snapshot.value, host.insets, language, PageFonts(fonts, font))
             host.show(page)
-io.github.hazymorning.malu.StartLog.mark("page made")
             shown = library.cards().isNotEmpty()
             graph.startPicture.keepOnly(page.key)
             key.value = page.key
