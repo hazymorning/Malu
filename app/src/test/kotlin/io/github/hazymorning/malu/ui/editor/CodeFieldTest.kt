@@ -12,6 +12,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View.MeasureSpec.EXACTLY
 import android.view.View.MeasureSpec.makeMeasureSpec
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.text.input.TextFieldState
@@ -231,6 +232,65 @@ class CodeFieldTest {
         assertEquals(40, field.drag(*way(200f, 600f, 900f, 620f)).first)
     }
 
+    /** The app was busy as the finger came down, and gets all of its way at once. */
+    @Test
+    fun aFingerTheAppTakesLateScrollsAllTheSame() {
+        val field = field("const lamp = ha.state('light.desk');\n".repeat(400), TextRange(40)).color()
+        field.requestFocus()
+        val down = SystemClock.uptimeMillis() - LONG
+        fun send(action: Int, x: Float, y: Float) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+            field.dispatchTouchEvent(event)
+            event.recycle()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        send(MotionEvent.ACTION_DOWN, 200f, 1200f)
+        send(MotionEvent.ACTION_MOVE, 800f, 800f)
+        assertEquals(400 - ViewConfiguration.get(field.context).scaledTouchSlop, field.scrollY)
+        send(MotionEvent.ACTION_MOVE, 820f, 700f)
+        assertEquals(500 - ViewConfiguration.get(field.context).scaledTouchSlop, field.scrollY)
+        send(MotionEvent.ACTION_UP, 820f, 700f)
+        assertEquals(TextRange(40), field.selected)
+    }
+
+    /** A finger that is down goes on over the next lines. */
+    private fun CodeField.goOn() {
+        val down = SystemClock.uptimeMillis()
+        for (y in 310..700 step 30) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, 300f, y.toFloat(), 0)
+            dispatchTouchEvent(event)
+            event.recycle()
+        }
+    }
+
+    @Test
+    fun aFingerThatStaysSelectsAndGoesOnSelecting() {
+        val field = field("const lamp = ha.state('light.desk');\n".repeat(400)).color()
+        field.requestFocus()
+        field.drag(300f to 300f, 300f to 300f, lift = false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(LONG))
+        val word = field.selected
+        assertFalse("$word", word.collapsed)
+        field.goOn()
+        assertTrue("${field.selected}", field.selected.max > word.max + 37)
+        assertEquals(0, field.scrollY)
+    }
+
+    @Test
+    fun aSecondTapSelectsAndGoesOnSelecting() {
+        val field = field("const lamp = ha.state('light.desk');\n".repeat(400)).color()
+        field.requestFocus()
+        field.drag(300f to 300f, 300f to 300f)
+        assertTrue(field.selected.collapsed)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(5 * FRAME))
+        field.drag(300f to 300f, lift = false)
+        val word = field.selected
+        assertFalse("$word", word.collapsed)
+        field.goOn()
+        assertTrue("${field.selected}", field.selected.max > word.max + 37)
+        assertEquals(0, field.scrollY)
+    }
+
     /** How far below the upper edge the line of the caret ends. */
     private fun CodeField.placeOfCaret() = paddingTop + layout.getLineBottom(layout.getLineForOffset(selectionEnd)) - scrollY
 
@@ -320,6 +380,7 @@ class CodeFieldTest {
 
     private companion object {
         const val FRAME = 16L
+        const val LONG = 700L
         const val STEPS = 12
         const val WIDTH = 995
         const val HEIGHT = 1400

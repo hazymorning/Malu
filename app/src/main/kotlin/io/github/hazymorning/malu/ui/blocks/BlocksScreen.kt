@@ -83,7 +83,7 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
     val hits by produceState<Map<String, Int>?>(null, blocks, typed) {
         value = if (typed.isEmpty()) null else withContext(Dispatchers.Default) { hitsOf(typed, blocks) }
     }
-    val shown = hits?.let { found -> blocks.filter { it.id in found } } ?: blocks
+    val shown = hits?.keys?.mapNotNull { library[it] } ?: blocks
     val listState = rememberLazyListState()
     val reorder = rememberReorderState(listState, blocks.map { it.id }) { from, to -> graph.library.move(kind, from, to) }
     var creating by rememberSaveable { mutableStateOf(false) }
@@ -101,32 +101,6 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
         state = listState,
         head = {
             PageHeader(stringResource(texts.plural), onBack, hint = stringResource(texts.description))
-            SettingsGroup {
-                if (ready && kind == BlockKind.STYLE && !MaluStyle.isOn(library)) {
-                    band { MaluStyleRow(graph, library, toaster) }
-                } else if (ready && MaluStyle.missingMusic(library).any { it.kind == kind }) {
-                    band { MusicPartsRow(graph, toaster) }
-                }
-                band {
-                    BandRow(
-                        title = stringResource(texts.create),
-                        glyph = Icons.Add,
-                        onClick = { if (kind == BlockKind.MODULE) onAddCard() else creating = true },
-                        modifier = Modifier.testTag("new-block"),
-                    )
-                }
-                band { BandRow(title = stringResource(R.string.import_file), glyph = Icons.Upload, onClick = import) }
-            }
-            if (loadFailed) {
-                NoticeBand(
-                    title = stringResource(R.string.library_unreadable),
-                    message = stringResource(R.string.library_unreadable_message),
-                    actions = listOf(
-                        stringResource(R.string.import_backup_title) to import,
-                        stringResource(R.string.action_dismiss) to graph.library::dismissLoadFailure,
-                    ),
-                )
-            }
             if (blocks.size > AT_A_GLANCE) {
                 Field(
                     state = query,
@@ -135,6 +109,35 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
                     onKeyboardAction = { keyboard?.hide() },
                     modifier = Modifier.testTag("find-block"),
                 )
+            }
+            // What is found takes the place of these, right below the search and above the keyboard.
+            if (hits == null) {
+                SettingsGroup {
+                    if (ready && kind == BlockKind.STYLE && !MaluStyle.isOn(library)) {
+                        band { MaluStyleRow(graph, library, toaster) }
+                    } else if (ready && MaluStyle.missingMusic(library).any { it.kind == kind }) {
+                        band { MusicPartsRow(graph, toaster) }
+                    }
+                    band {
+                        BandRow(
+                            title = stringResource(texts.create),
+                            glyph = Icons.Add,
+                            onClick = { if (kind == BlockKind.MODULE) onAddCard() else creating = true },
+                            modifier = Modifier.testTag("new-block"),
+                        )
+                    }
+                    band { BandRow(title = stringResource(R.string.import_file), glyph = Icons.Upload, onClick = import) }
+                }
+                if (loadFailed) {
+                    NoticeBand(
+                        title = stringResource(R.string.library_unreadable),
+                        message = stringResource(R.string.library_unreadable_message),
+                        actions = listOf(
+                            stringResource(R.string.import_backup_title) to import,
+                            stringResource(R.string.action_dismiss) to graph.library::dismissLoadFailure,
+                        ),
+                    )
+                }
             }
         },
     ) {
@@ -197,10 +200,12 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
     renaming?.let { library[it] }?.let { block -> RenameQuestion(graph.library, block, onDone = { renaming = null }) }
 }
 
-/** The blocks whose name or code holds [typed], with how often the code does. */
-private fun hitsOf(typed: String, blocks: List<Block>): Map<String, Int> =
-    blocks.associate { it.id to placesOf(typed, it.content, exact = false).size }
-        .filter { (id, inCode) -> inCode > 0 || typed.lowercase() in blocks.first { it.id == id }.name.lowercase() }
+/** The blocks whose name holds [typed], then those where only the code does, each with how often the code does. */
+private fun hitsOf(typed: String, blocks: List<Block>): Map<String, Int> {
+    val (named, others) = blocks.partition { it.name.contains(typed, ignoreCase = true) }
+    fun inCode(among: List<Block>) = among.associate { it.id to placesOf(typed, it.content, exact = false).size }
+    return inCode(named) + inCode(others).filterValues { it > 0 }
+}
 
 @Composable
 private fun MusicPartsRow(graph: AppGraph, toaster: Toaster) {

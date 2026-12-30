@@ -19,7 +19,9 @@ import android.text.style.UpdateLayout
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.textclassifier.TextClassifier
 import android.widget.EditText
@@ -78,7 +80,9 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
     private val activeLine = Paint()
 
     private val scroller = Scroller(context)
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var scrolling = false
+    private var selecting = false
     private var stopping = false
     private var rest = 0f
 
@@ -89,14 +93,12 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
     private var away = false
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onScroll(from: MotionEvent?, to: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
-            // The first step holds the way a finger takes before it counts as moving.
-            if (scrolling) {
-                rest += distanceY
-                val step = rest.toInt()
-                rest -= step
-                scrollTo(0, (scrollY + step).coerceIn(0, furthest()))
-            }
+            // The first step holds the way a finger takes before it counts as moving, and all it went on meanwhile.
+            rest += if (scrolling) distanceY else distanceY - distanceY.coerceIn(-slop, slop)
             scrolling = true
+            val step = rest.toInt()
+            rest -= step
+            scrollTo(0, (scrollY + step).coerceIn(0, furthest()))
             return true
         }
 
@@ -106,7 +108,15 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
             invalidate()
             return true
         }
-    })
+
+        override fun onDoubleTap(event: MotionEvent): Boolean {
+            selecting = true
+            return true
+        }
+    }).apply {
+        // It would take a touch that comes late, as the app is busy, for a long one, and not see it move from then on.
+        setIsLongpressEnabled(false)
+    }
 
     // The constructor of a text field already reports changes, before anything here is there to take them.
     private var listening = false
@@ -259,13 +269,22 @@ internal class CodeField(context: Context, code: String, selection: TextRange) :
             stopping = !scroller.isFinished
             scroller.forceFinished(true)
             scrolling = false
+            selecting = false
             rest = 0f
         }
+        if (selecting || event.isFromSource(InputDevice.SOURCE_MOUSE)) return super.onTouchEvent(event)
         val before = scrolling
         gestures.onTouchEvent(event)
         if (stopping || before) return true
         if (scrolling) event.action = MotionEvent.ACTION_CANCEL
-        return super.onTouchEvent(event)
+        // Of a finger on its way the field hears nothing, as it would take the caret along.
+        return event.actionMasked == MotionEvent.ACTION_MOVE || super.onTouchEvent(event)
+    }
+
+    /** A finger that stays selects a word, and more of them as it goes on, like one that taps twice. */
+    override fun performLongClick(): Boolean {
+        selecting = true
+        return super.performLongClick()
     }
 
     /** What is in sight of the selection stays in sight as the keyboard takes its room. */
