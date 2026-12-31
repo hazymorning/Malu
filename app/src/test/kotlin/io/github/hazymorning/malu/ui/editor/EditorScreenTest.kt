@@ -9,15 +9,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.core.view.children
 import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.data.BlockKind
+import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.signedIn
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -40,7 +45,7 @@ class EditorScreenTest {
         val short = graph.library.add(BlockKind.SCRIPT, "Short", line.repeat(20)).id
         val long = graph.library.add(BlockKind.SCRIPT, "Long", line.repeat(4_000)).id
         var open by mutableStateOf("")
-        rule.setContent { MaluTheme { if (open.isNotEmpty()) EditorScreen(graph, open) {} } }
+        rule.setContent { MaluTheme { if (open.isNotEmpty()) EditorScreen(graph, open, onBack = {}, onWish = { _, _ -> }) } }
 
         fun key() {
             rule.runOnUiThread {
@@ -83,6 +88,25 @@ class EditorScreenTest {
         left.performClick()
         rule.mainClock.advanceTimeBy(1_000)
         assertEquals(TextRange(held.start - 1), field.selected)
+    }
+
+    @Test
+    fun aWishTakesTheCodeAsItIsInTheEditor() {
+        val graph = signedIn(rule.activity.application)
+        val script = graph.library.add(BlockKind.SCRIPT, "Lamp", "const lamp = 1;")
+        val wishes = mutableListOf<Pair<Wish.About, String>>()
+        rule.setContent { MaluTheme { EditorScreen(graph, script.id, onBack = {}, onWish = { about, text -> wishes += about to text }) } }
+        rule.runOnUiThread { checkNotNull(rule.activity.window.decorView.field()).text.insert(0, "// Mine\n") }
+        rule.waitUntil { graph.drafts.get(script.id) != null }
+
+        rule.onNodeWithContentDescription(rule.activity.getString(R.string.block_more, script.name)).performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.wish_with_ai)).performClick()
+        rule.onNodeWithTag("wish").performTextInput("Let it blink")
+        rule.onNodeWithTag("wish-send").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(Wish.About.Dashboard(script.id) to "Let it blink"), wishes)
+        assertEquals("// Mine\nconst lamp = 1;", graph.library.library.value[script.id]?.content)
+        assertNull("nothing of it waits as a draft over the answer", graph.drafts.get(script.id))
     }
 
     private fun View.field(): CodeField? =

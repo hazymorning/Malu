@@ -82,7 +82,14 @@ fun SheetTitle(text: String, maxLines: Int = Int.MAX_VALUE) {
 }
 
 @Composable
-fun <T> ChoiceSheet(title: String, options: List<Pair<T, String>>, selected: T, onChoose: (T) -> Unit, onDismiss: () -> Unit) {
+fun <T> ChoiceSheet(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T?,
+    onChoose: (T) -> Unit,
+    onDismiss: () -> Unit,
+    leading: (@Composable (T) -> Unit)? = null,
+) {
     val state = rememberSheetState()
     val scope = rememberCoroutineScope()
     MaluSheet(state, onDismiss) {
@@ -90,12 +97,17 @@ fun <T> ChoiceSheet(title: String, options: List<Pair<T, String>>, selected: T, 
             SheetTitle(title)
             Column(Modifier.selectableGroup()) {
                 options.forEach { (value, label) ->
-                    ChoiceRow(label, value == selected) {
-                        scope.launch { state.hide() }.invokeOnCompletion {
-                            onDismiss()
-                            if (value != selected) onChoose(value)
-                        }
-                    }
+                    ChoiceRow(
+                        label,
+                        selected = value == selected,
+                        onSelect = {
+                            scope.launch { state.hide() }.invokeOnCompletion {
+                                onDismiss()
+                                if (value != selected) onChoose(value)
+                            }
+                        },
+                        leading = leading?.let { { it(value) } },
+                    )
                 }
             }
         }

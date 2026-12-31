@@ -538,7 +538,6 @@ object Examples {
             "data-vacuums" to ids(plan.shown.filter { it.domain == "vacuum" }),
             "data-people" to ids(plan.people),
             "data-outside" to plan.weather.firstOrNull()?.entityId.orEmpty(),
-            "data-home" to plan.home,
         ).filter { it.second.isNotEmpty() }.joinToString("") { (key, value) -> attr(key, value) }
         val first = """<span><span class="word">${escape(texts(R.string.example_no_readings_first))}</span><span class="warmth"></span></span>"""
         val second = """<span class="around">${escape(texts(R.string.example_no_readings_second))}</span>"""

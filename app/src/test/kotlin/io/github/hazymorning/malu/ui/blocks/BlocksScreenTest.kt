@@ -2,17 +2,26 @@ package io.github.hazymorning.malu.ui.blocks
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import io.github.hazymorning.malu.R
+import io.github.hazymorning.malu.content.MaluStyle
 import io.github.hazymorning.malu.data.BlockKind
+import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.signedIn
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import org.junit.Assert.assertEquals
@@ -34,7 +43,7 @@ class BlocksScreenTest {
         val scripts = List(10) { graph.library.add(BlockKind.SCRIPT, "Script $it", if (it == 3) "show(lamp)" else "") }
         val named = graph.library.add(BlockKind.SCRIPT, "Lamps", "")
         val opened = mutableListOf<Pair<String, String?>>()
-        rule.setContent { MaluTheme { BlocksScreen(graph, BlockKind.SCRIPT, {}, { id, find -> opened += id to find }, {}) } }
+        rule.setContent { MaluTheme { BlocksScreen(graph, BlockKind.SCRIPT, {}, { id, find -> opened += id to find }, {}, { _, _ -> }) } }
 
         val search = rule.onNodeWithTag("find-block")
         val before = search.getUnclippedBoundsInRoot()
@@ -52,5 +61,42 @@ class BlocksScreenTest {
         search.performTextClearance()
         rule.waitUntil { rule.onAllNodesWithTag("new-block").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Script 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun aWishIsForSomethingNewAboveTheListAndForOneBlockInItsMenu() {
+        val graph = signedIn(rule.activity.application)
+        val card = graph.library.add(BlockKind.MODULE, "Lamp", "")
+        val part = graph.library.add(BlockKind.SCRIPT, "Malu", "/* ${MaluStyle.SCRIPT_MARK} basics. */")
+        val own = graph.library.add(BlockKind.SCRIPT, "Mine", "")
+        val wishes = mutableListOf<Wish.About>()
+        var kind by mutableStateOf(BlockKind.MODULE)
+        rule.setContent { MaluTheme { key(kind) { BlocksScreen(graph, kind, {}, { _, _ -> }, {}, { about, _ -> wishes += about }) } } }
+
+        fun wish() {
+            rule.onAllNodesWithTag("wish").onLast().performTextInput("Make it round")
+            rule.onAllNodesWithTag("wish-send").onLast().performClick()
+            rule.waitForIdle()
+        }
+
+        fun wishFor(name: String) {
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.block_more, name)).performClick()
+            rule.onNodeWithText(rule.activity.getString(R.string.wish_with_ai)).performClick()
+            wish()
+        }
+
+        wish()
+        assertEquals(listOf<Wish.About>(Wish.About.NewCard()), wishes)
+        wishFor(card.name)
+        assertEquals(Wish.About.Card(card.id), wishes.last())
+        kind = BlockKind.SCRIPT
+        rule.waitForIdle()
+        wish()
+        assertEquals(Wish.About.Dashboard(), wishes.last())
+        wishFor(own.name)
+        assertEquals(Wish.About.Dashboard(own.id), wishes.last())
+        wishFor(part.name)
+        assertEquals("a part of the Malu style stays as it is", Wish.About.Dashboard(), wishes.last())
+        assertEquals(5, wishes.size)
     }
 }

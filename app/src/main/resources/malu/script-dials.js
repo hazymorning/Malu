@@ -9,14 +9,14 @@
   texts({
     de: {
       white: "Weißton", color: "Farbe", effect: "Effekt", noEffect: "Keiner", lamps: "Lampen",
-      kelvins: ["Kerze", "Warm", "Neutral", "Tag"],
-      colors: ["Rot", "Orange", "Gelb", "Grün", "Türkis", "Blau", "Lila", "Rosa"], operation: "Betrieb", preset: "Profil",
-      cooler: "Kühler", warmer: "Wärmer", inside: "Innen", goal: "Ziel", targetOf: (name) => `Zieltemperatur ${name}`,
+      kelvins: ["Kerzenlicht", "Warmweiß", "Neutralweiß", "Tageslicht"],
+      colors: ["Rot", "Orange", "Gelb", "Grün", "Türkis", "Blau", "Lila", "Rosa"], operation: "Modus", preset: "Profil",
+      cooler: "Kühler", warmer: "Wärmer", inside: "Aktuell", goal: "Ziel", targetOf: (name) => `Zieltemperatur ${name}`,
       heatTo: "Heizen bis", coolTo: "Kühlen ab", degreesSaid: (value) => `${value} Grad`, brightness: "Helligkeit",
       brightnessOf: (name) => `Helligkeit ${name}`, darker: "Dunkler", brighter: "Heller",
       whiteOf: (name) => `Weißton ${name}`, colorOf: (name) => `Farbe ${name}`, percentSaid: (value) => `${value} Prozent`,
-      roomTemperature: "Temperatur im Raum", roomHumidity: "Luftfeuchte im Raum", clean: "Saugen", outWord: "unterwegs",
-      neverOut: "Nicht unterwegs gewesen", resume: "Weiter", suction: "Saugkraft", map: "Karte",
+      roomTemperature: "Raumtemperatur", roomHumidity: "Luftfeuchte", clean: "Saugen", outWord: "unterwegs",
+      neverOut: "War nicht unterwegs", resume: "Fortsetzen", suction: "Saugkraft", map: "Karte",
       mapOf: (name) => `Karte von ${name}`,
     },
     en: {

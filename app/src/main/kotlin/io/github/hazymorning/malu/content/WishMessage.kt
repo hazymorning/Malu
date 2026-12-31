@@ -51,15 +51,23 @@ class WishMessage(private val frame: String, private val texts: Cards.Texts) {
         plain(family, MOST_NAME) + faces.joinToString(", ", " (", ")") { (if (it.variable) "1-1000" else "${it.weight}") + if (it.italic) " italic" else "" }
     }.ifEmpty { null }?.joinToString("\n", "## ${texts(R.string.wish_fonts)}\n")
 
-    /** The card that is to change; else the dashboard around the new one, or all of it by its pages, with the cards in sight. */
+    /**
+     * The card that is to change; else the dashboard around the new one, or all of it by its pages, with the cards in sight and
+     * first of all the style or the function that is to change.
+     */
     private fun now(wish: Wish, library: Library): String {
         val about = wish.about
         val card = (about as? Wish.About.Card)?.let { library[it.id] }
+        val aim = (about as? Wish.About.Dashboard)?.own?.let { library[it] }
         val cards = library.cards()
-        val whole = about == Wish.About.Dashboard
-        val own = library.handedOver(BlockKind.STYLE) + if (whole) library.handedOver(BlockKind.SCRIPT) else emptyList()
+        val whole = about is Wish.About.Dashboard
+        val own = library.handedOver(BlockKind.STYLE) + (if (whole) library.handedOver(BlockKind.SCRIPT) else emptyList()) - setOfNotNull(aim)
         val shown = card?.let(::listOf) ?: near(cards, wish)
         val parts = buildList {
+            if (aim != null) {
+                val title = if (aim.kind == BlockKind.STYLE) R.string.wish_now_style else R.string.wish_now_function
+                add(texts(title).format(plain(aim.name, MOST_NAME)) + "\n\n" + fenced(Pieces.written(aim)))
+            }
             if (cards.isEmpty()) add(texts(R.string.wish_now_empty))
             if (whole) pages(cards)?.let { add(texts(R.string.wish_now_pages) + "\n\n" + it) }
             if (shown.isNotEmpty()) {

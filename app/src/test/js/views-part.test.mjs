@@ -14,7 +14,7 @@ test("a part of the person's own extends counts, formats and the greeting", asyn
   const page = await board(t,
     [`<a href="#home" data-view-link="home">Home</a>
       <header class="greeting" data-view="home"><p data-today="calendar.none"></p>
-        <h1 class="climate" data-temperature="sensor.inside" data-home="Haus"><span><span class="word"></span><span class="warmth"></span></span><span class="around"></span></h1></header>
+        <h1 class="climate" data-temperature="sensor.inside"><span><span class="word"></span><span class="warmth"></span></span><span class="around"></span></h1></header>
       <p id="warnings" data-count="sensor.warnings>0 sensor.alerts>2 light.desk"></p>
       <a id="tv" data-count="media_player.tv" data-mark></a>
       <span id="oven" data-show="sensor.oven ofen" data-rest="sensor.oven_rest"></span>`],
@@ -35,7 +35,7 @@ test("a part of the person's own extends counts, formats and the greeting", asyn
   assert.equal(page.$("#warnings").textContent, "Light on · 1 on", "a number above its threshold counts, one at it does not");
   assert.ok(page.$("#tv").classList.contains("on"), "data-mark marks the element while its count is above zero");
   assert.equal(page.$("#oven").textContent, "Run 12", "a format sees the element it writes into");
-  assert.equal(page.$("h1 .around").textContent, "at Haus", "without candles, the home's line");
+  assert.equal(page.$("h1 .around").textContent, "at home", "without candles, the home's line");
   page.push({ changed: { "input_boolean.candles": entity("input_boolean.candles", "on") } });
   await page.tick(20);
   assert.equal(page.$("h1 .around").textContent, "bei Kerzenschein", "an entry of the person's own comes before the home's");

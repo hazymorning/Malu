@@ -73,16 +73,19 @@ class ScreensTest {
 
     private fun screens(graph: AppGraph): Map<String, @Composable () -> Unit> {
         graph.library.addAll(MaluStyle.blocks(Cards.Texts(rule.activity)))
+        val style = graph.library.library.value.of(BlockKind.STYLE).first()
         val card = Block(kind = BlockKind.MODULE, name = "Licht", content = "<section></section>")
+        val none = AiChoice(emptyList(), null)
+        val one = AiChoice(listOf(aiApp("chat", "Chat")), null)
         return mapOf(
             "settings" to { SettingsScreen(graph, nothing, {}, nothing) },
             "connection" to { ConnectionScreen(graph, nothing, {}) },
             "backup" to { BackupScreen(graph, nothing) },
             "fonts" to { FontsScreen(graph, nothing) },
             "licences" to { LicencesScreen(nothing) },
-            "styles" to { BlocksScreen(graph, BlockKind.STYLE, nothing, { _, _ -> }, nothing) },
-            "the editor" to { EditorScreen(graph, graph.library.library.value.of(BlockKind.STYLE).first().id, onBack = nothing) },
-            "a search in the editor" to { EditorScreen(graph, graph.library.library.value.of(BlockKind.STYLE).first().id, find = "color", onBack = nothing) },
+            "styles" to { BlocksScreen(graph, BlockKind.STYLE, nothing, { _, _ -> }, nothing, { _, _ -> }) },
+            "the editor" to { EditorScreen(graph, style.id, onBack = nothing, onWish = { _, _ -> }) },
+            "a search in the editor" to { EditorScreen(graph, style.id, find = "color", onBack = nothing, onWish = { _, _ -> }) },
             "add a card" to { AddCardScreen(graph, after = null, view = null, nothing, {}, {}, {}) },
             "start" to { SetupScreen(graph, Setup.Choose) },
             "welcome" to { WelcomeScreen(graph) {} },
@@ -91,7 +94,7 @@ class ScreensTest {
                     BlockAction(R.string.block_move_up, Icons.MoveUp, run = nothing),
                     BlockAction(R.string.block_move_down, Icons.MoveDown, enabled = false, run = nothing),
                 )
-                ModuleSheet(card, "Lampe", listOf("Bad"), {}, {}, actions, nothing)
+                ModuleSheet(graph.ai, card, "Lampe", listOf("Bad"), {}, {}, actions, nothing)
             },
             "updates" to { UpdatesSheet(graph, nothing) },
             "a question" to { DiscardQuestion(nothing, nothing) },
@@ -99,12 +102,15 @@ class ScreensTest {
                 PageTrouble(rememberPageHost(graph, object : PageHost.Listener {}), PageHost.Trouble.STOPPING, nothing, "Einstellungen" to nothing)
             },
             "the bar of edit mode" to { EditBar({}, nothing) },
-            "the bar below" to { AddBar({}, {}, nothing) },
-            "an empty dashboard" to { DashboardEmpty(building = false, {}, nothing, nothing) },
-            "a wish on its way" to { WaitingBar({}, nothing, nothing) },
-            "a preview" to { PreviewBar({}, replacesAll = false, troubled = false, nothing, nothing, nothing) },
-            "a preview of a whole dashboard" to { PreviewBar({}, replacesAll = true, troubled = false, nothing, nothing, nothing) },
-            "a preview that does not work yet" to { PreviewBar({}, replacesAll = true, troubled = true, nothing, nothing, nothing) },
+            "the bar below" to { AddBar(graph.ai, {}, {}, nothing) },
+            "an empty dashboard" to { DashboardEmpty(graph.ai, building = false, {}, nothing, nothing) },
+            "the wish for one style" to { WishSheet(graph.ai, style, { _, _ -> }, nothing) },
+            "the choice among AI apps" to { AiSheet(one, {}, nothing) },
+            "a wish on its way" to { WaitingBar(none, {}, nothing, nothing, nothing) },
+            "a wish on its way to a known app" to { WaitingBar(one, {}, nothing, nothing, nothing) },
+            "a preview" to { PreviewBar(one, {}, replacesAll = false, troubled = false, nothing, nothing, nothing) },
+            "a preview of a whole dashboard" to { PreviewBar(none, {}, replacesAll = true, troubled = false, nothing, nothing, nothing) },
+            "a preview that does not work yet" to { PreviewBar(one, {}, replacesAll = true, troubled = true, nothing, nothing, nothing) },
         )
     }
 

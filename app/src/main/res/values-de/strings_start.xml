@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="address_label_other">Andere Adresse</string>
-    <string name="login_subtitle">Bei Home\u00A0Assistant unter %1$s</string>
+    <string name="login_subtitle">Mit deinem Home-Assistant-Konto auf %1$s</string>
     <string name="setup_title">Wie möchtest du starten?</string>
-    <string name="setup_concept">Dein Dashboard besteht aus Karten, die du jederzeit ändern kannst.</string>
+    <string name="setup_concept">Dein Dashboard besteht aus Karten. Du kannst sie jederzeit ändern.</string>
     <string name="setup_malu">Malu-Dashboard</string>
     <string name="setup_recommended">Empfohlen</string>
-    <string name="setup_skip_line">Karten beschreiben oder auswählen</string>
-    <string name="setup_connecting">Wird mit Home\u00A0Assistant verbunden</string>
-    <string name="setup_building">Wird gebaut</string>
+    <string name="setup_skip_line">Selbst gestalten oder von %1$s erstellen lassen</string>
+    <string name="setup_connecting">Verbindung zu Home\u00A0Assistant wird hergestellt\u00A0…</string>
+    <string name="setup_building">Wird erstellt\u00A0…</string>
     <string name="start_built">Dein Dashboard ist fertig</string>
-    <string name="start_restored">Dein Dashboard ist wieder da</string>
+    <string name="start_restored">Dein Dashboard ist wieder da.</string>
     <string name="action_edit">Bearbeiten</string>
-    <string name="dashboard_building">Malu-Dashboard wird gebaut</string>
-    <string name="dashboard_building_message">Aus deinen Räumen und Geräten.</string>
+    <string name="dashboard_building">Dein Dashboard wird erstellt\u00A0…</string>
+    <string name="dashboard_building_message">Malu richtet es passend zu deinen Räumen und Geräten ein.</string>
     <string name="card_added">„%1$s“ hinzugefügt</string>
-    <string name="examples_use_line">Fertig, aus deinen Räumen und Geräten</string>
+    <string name="examples_use_line">Wird automatisch aus deinen Räumen und Geräten erstellt</string>
     <string name="card_style_enable">Malu-Stil einschalten</string>
     <string name="card_style_enabled">Malu-Stil eingeschaltet</string>
 </resources>

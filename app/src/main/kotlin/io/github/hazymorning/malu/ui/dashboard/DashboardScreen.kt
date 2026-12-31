@@ -56,6 +56,7 @@ import io.github.hazymorning.malu.ui.StartNotices
 import io.github.hazymorning.malu.ui.StateMessage
 import io.github.hazymorning.malu.ui.Toaster
 import io.github.hazymorning.malu.ui.Toasts
+import io.github.hazymorning.malu.ui.rememberAiChoice
 import io.github.hazymorning.malu.ui.rememberProblemText
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.theme.Appearing
@@ -156,7 +157,8 @@ internal fun DashboardScreen(
     LaunchedEffect(editing, card?.id, cards.marked) { host.setEditing(editing, card?.id ?: cards.marked) }
     LaunchedEffect(wished) {
         if (wished == null) return@LaunchedEffect
-        wishes.send(wished)
+        // Made on another screen, it is about the view that the user left for that one.
+        wishes.send(if (wished.view == null) wished.copy(view = page.viewName) else wished)
         onWished()
     }
     LookForAnswer(wishes, wish, covered)
@@ -191,7 +193,7 @@ internal fun DashboardScreen(
             }
         }
         if (trouble != null || empty) {
-            PageReplacement(graph, host, trouble, unreadable, toaster, if (wishing) bottomBar else Spacing.settingsRoom, onWish = { send(Wish.About.Dashboard, it) }, onNavigate)
+            PageReplacement(graph, host, trouble, unreadable, toaster, if (wishing) bottomBar else Spacing.settingsRoom, onWish = { send(Wish.About.Dashboard(), it) }, onNavigate)
         }
         // What the app puts over the page takes on the page's look.
         SettingsTheme(look) {
@@ -220,8 +222,9 @@ internal fun DashboardScreen(
                         BinBar(onHeight = { bottomBar = it }, page.overBin)
                     } else {
                         AddBar(
+                            graph.ai,
                             onHeight = { bottomBar = it },
-                            onWish = { send(Wish.About.Dashboard, it) },
+                            onWish = { send(Wish.About.Dashboard(), it) },
                             onAdd = { onNavigate(Route.AddCard(view = page.viewName)) },
                         )
                     }
@@ -230,15 +233,23 @@ internal fun DashboardScreen(
             // The bar leaves with what it was about still in it.
             val asked = lastOf(wish)
             val answered = lastOf(preview)
+            val ai = rememberAiChoice(graph.ai)
             Appearing(wishing && !covered && !page.popups, Modifier.align(Alignment.BottomCenter), from = 0.5f) {
                 if (asked?.answer == null) {
-                    WaitingBar(onHeight = { bottomBar = it }, onCancel = { asked?.let(wishes::drop) }, onPaste = { asked?.let(wishes::paste) })
+                    WaitingBar(
+                        ai,
+                        onHeight = { bottomBar = it },
+                        onCancel = { asked?.let(wishes::drop) },
+                        onPaste = { asked?.let(wishes::paste) },
+                        onChat = wishes::openChat,
+                    )
                 } else {
                     PreviewBar(
+                        ai,
                         onHeight = { bottomBar = it },
                         replacesAll = answered?.replacesAll == true,
                         troubled = wishes.troubles.isNotEmpty(),
-                        onCopyTroubles = wishes::copyTroubles,
+                        onChat = wishes::openChat,
                         onDrop = { wishes.drop(asked) },
                         onKeep = { wishes.keep(asked) },
                     )
@@ -248,6 +259,7 @@ internal fun DashboardScreen(
             Toasts(toaster, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(if (editing || wishing) bars.add(WindowInsets(bottom = bottomBar)) else bars))
             if (editable && card != null) {
                 ModuleSheet(
+                    graph.ai,
                     block = card,
                     uses = remember(card.content, catalog) { EntityRefs.namesInModule(card.content, catalog) },
                     leads = cards.leadsOf(card),
@@ -295,6 +307,7 @@ private fun PageReplacement(
             secondary = stringResource(R.string.action_dismiss) to graph.library::dismissLoadFailure,
         )
         else -> DashboardEmpty(
+            graph.ai,
             building = building,
             onWish = onWish,
             onAdd = { onNavigate(Route.AddCard()) },

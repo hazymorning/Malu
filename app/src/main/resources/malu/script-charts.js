@@ -10,16 +10,16 @@
   texts({
     de: {
       briefly: "Kurz", hoursMinutes: (h, m) => `${h} Std. ${m} Min.`, times: (n) => TIMES[n - 1] ?? `${n}-mal`,
-      lastHours: (n) => `Letzte ${n} Std.`, noHistory: "Noch kein Verlauf", steady: (value) => `Gleichbleibend ${value}`,
+      lastHours: (n) => `Letzte ${n} Stunden`, noHistory: "Noch keine Daten", steady: (value) => `Konstant ${value}`,
       joined: (first, second) => `${first} ${second}`,
       spanFrom: (day, start, end) => `${day ? `${day} ` : ""}von ${start} bis ${end}`, spanUntil: (end) => `bis ${end}`,
-      atLast: (times, runs, when) => `${times}, ${runs ? "wieder" : "zuletzt"} ${when}`,
+      atLast: (times, runs, when) => `${times}, ${runs ? "jetzt" : "zuletzt"} ${when}`,
       unchanged: "In den letzten 24 Stunden unverändert", noPast: "Verlauf nicht verfügbar",
       room: {
-        heater: "Heizung", cooler: "Kühlung", never: (is) => `in 24 Stunden nicht ${is}`, always: (is) => `seit über 24 Stunden ${is}`,
+        heater: "Heizung", cooler: "Kühlung", never: (is) => `in den letzten 24 Stunden nicht ${is}`, always: (is) => `seit über 24 Stunden ${is}`,
         now: (is, stamp) => `seit ${stamp} ${is}`, last: (is, stamp) => `zuletzt bis ${stamp} ${is}`,
         once: (day, at, long) => `${day ? `${day} ` : ""}um ${at} ${long ? `für ${long}` : "kurz"} offen`, until: (stamp) => `bis ${stamp} offen`,
-        often: (times, all) => (all ? `${times} offen, zusammen ${all}` : `${times} kurz offen`), warmth: (range) => `Im Raum ${range}`,
+        often: (times, all) => (all ? `${times} offen, insgesamt ${all}` : `${times} kurz offen`), warmth: (range) => `Raumtemperatur ${range}`,
         cooled: (from, to, stamp, runs) => `${stamp ? `${runs ? "Seit" : "Ab"} ${stamp} von` : "Von"} ${from} auf ${to} abgekühlt`,
         over: (time) => `seit über ${time}`, since: (time) => `seit ${time}`,
       },

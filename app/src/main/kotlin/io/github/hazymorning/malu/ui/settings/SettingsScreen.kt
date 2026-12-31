@@ -35,6 +35,7 @@ import io.github.hazymorning.malu.ui.Route
 import io.github.hazymorning.malu.ui.SettingsGroup
 import io.github.hazymorning.malu.ui.StartNotices
 import io.github.hazymorning.malu.ui.Toaster
+import io.github.hazymorning.malu.ui.rememberAiChoice
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.texts
 import io.github.hazymorning.malu.ui.theme.Appearance
@@ -112,7 +113,7 @@ private fun DashboardGroup(graph: AppGraph, links: PageLinks, onEditDashboard: (
         band {
             BandRow(
                 title = stringResource(R.string.edit_title),
-                state = stringResource(R.string.settings_edit_dashboard_detail),
+                state = rememberAiChoice(graph.ai).text(R.string.settings_edit_dashboard_detail, by = true),
                 glyph = Icons.Edit,
                 onClick = onEditDashboard,
             )

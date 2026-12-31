@@ -46,6 +46,7 @@ import io.github.hazymorning.malu.ui.HomeQuestion
 import io.github.hazymorning.malu.ui.QuietButton
 import io.github.hazymorning.malu.ui.Toasts
 import io.github.hazymorning.malu.ui.failure
+import io.github.hazymorning.malu.ui.rememberAiChoice
 import io.github.hazymorning.malu.ui.rememberFilePicker
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.theme.Icons
@@ -105,7 +106,7 @@ fun SetupScreen(graph: AppGraph, setup: Setup) {
                         )
                         BandRow(
                             title = stringResource(R.string.setup_skip),
-                            state = stringResource(R.string.setup_skip_line),
+                            state = rememberAiChoice(graph.ai).text(R.string.setup_skip_line, by = true),
                             glyph = Icons.Add,
                             enabled = !building && !importing,
                             onClick = graph.onboarding::startEmpty,

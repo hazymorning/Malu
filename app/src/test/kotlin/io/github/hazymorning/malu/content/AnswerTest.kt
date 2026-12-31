@@ -34,7 +34,7 @@ class AnswerTest {
         bar,
     )
 
-    private fun wish(text: String = "Make it nice", about: About = About.Dashboard, view: String? = null) = Wish(text, about, view, asked = 1_000)
+    private fun wish(text: String = "Make it nice", about: About = About.Dashboard(), view: String? = null) = Wish(text, about, view, asked = 1_000)
 
     private fun Library.after(answer: String, wish: Wish = wish()) = checkNotNull(answered(wish.copy(answer = answer), texts))
 
@@ -127,6 +127,13 @@ class AnswerTest {
         assertTrue(menu, """<a href="#kleines-buero" data-view-link="kleines-buero" aria-label="Kleines Büro"><svg class="icon"><use href="#lamp"/></svg></a>""" in menu)
         assertTrue("the settings stay the last key", menu.indexOf("kleines-buero") < menu.indexOf("malu-settings"))
         assertEquals("all that was there stays", views.map { it.id }, result.library.cards().map { it.id }.filter { id -> views.any { it.id == id } })
+    }
+
+    @Test
+    fun aCardWithTheTitleOfItsPageLeavesThatToThePage() {
+        val shown = Library(views).after("<page title=\"Cinema\"><card on=\"light.a=on\" title=\"Cinema\">c</card><card title=\"Light\">l</card></page>").library.shown().toMap()
+        assertEquals("<card data-view=\"cinema\" on=\"light.a=on\">c</card>", shown["Cinema"])
+        assertEquals("<card data-view=\"cinema\" title=\"Light\">l</card>", shown["Cinema · Light"])
     }
 
     @Test
@@ -395,6 +402,24 @@ class AnswerTest {
         val empty = Block(id = "own", kind = BlockKind.STYLE, name = "Own", content = "/* a hint */", part = MaluStyle.OWN)
         assertEquals("the empty one made for it is filled", above(".q {}"), Library(listOf(empty)).after("<style>.q {}</style>").library.blocks.single().content)
         assertNull("a style leaves the cards alone", library.after("<style>.q {}</style>", wish(view = "nowhere")).shows)
+    }
+
+    @Test
+    fun aWishForOneStyleOrFunctionChangesJustThatOne() {
+        val (look, other) = style("look", ".a { color: red }", "Look").copy(enabled = false) to style("other", ".b {}", "Other")
+        val (bell, light) = script("bell", "ha.on()", "Bell") to script("light", "ha.call()", "Light")
+        val library = Library(listOf(look, other, bell, light))
+        fun after(id: String, answer: String) = library.after(answer, wish(about = About.Dashboard(id))).library
+        val styled = after("look", "<style>.a { color: blue }</style>")
+        assertEquals(above(".a { color: blue }"), styled["look"]?.content)
+        assertEquals("one that was off is on, as the answer would not show", true, styled["look"]?.enabled)
+        assertEquals("a part of it joins it", listOf(look.content, other.content, above(".c {}")), after("look", "<style>.c {}</style>").own(BlockKind.STYLE).map { it.content })
+        val run = after("bell", "<script>two()</script>").own(BlockKind.SCRIPT)
+        assertEquals(listOf("ha.script((draw, ha) => {\ntwo()\n});\n", light.content), run.map { it.content })
+        val named = after("bell", "<script name=\"Light\">three()</script>").own(BlockKind.SCRIPT)
+        assertEquals("a name says which", listOf(bell.content, "ha.script((draw, ha) => {\nthree()\n});\n"), named.map { it.content })
+        val long = style("look", "/**/ .a { color: red } ".repeat(1_000), "Look")
+        assertEquals("however long it is", above(".a { color: blue }"), Library(listOf(long)).after("<style name=\"Look\">.a { color: blue }</style>", wish(about = About.Dashboard("look"))).library.blocks.single().content)
     }
 
     @Test

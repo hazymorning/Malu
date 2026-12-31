@@ -143,7 +143,7 @@ private fun KindPage(
     onChoose: (CardKind) -> Unit,
 ) {
     GroupedPage(stringResource(R.string.card_add), onBack, toaster, hint = stringResource(R.string.card_add_hint)) {
-        WishField(stringResource(R.string.wish_new), onWish)
+        WishField(graph.ai, R.string.wish_new, onWish)
         // A dashboard with stylesheets of its own is asked, never changed behind its back.
         if (library.of(BlockKind.STYLE).isNotEmpty() && !MaluStyle.isOn(library)) {
             SettingsGroup { band { MaluStyleRow(graph, library, toaster, state = stringResource(R.string.card_style_missing)) } }

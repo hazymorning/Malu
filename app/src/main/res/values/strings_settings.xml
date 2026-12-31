@@ -4,7 +4,7 @@
     <string name="settings_group_code">Code</string>
     <string name="settings_group_general">General</string>
 
-    <string name="settings_edit_dashboard_detail">Arrange and add cards</string>
+    <string name="settings_edit_dashboard_detail">Move and change cards, or have %1$s create them</string>
     <string name="settings_backup_detail">Save, share or import</string>
     <string name="blocks_none">None yet</string>
     <string name="blocks_in_use">%1$d on the dashboard</string>
@@ -17,15 +17,15 @@
     <string name="block_turn_on">Turn on</string>
     <string name="cards_sprite_line">Icons for the Malu style</string>
 
-    <string name="backup_share_detail">It may name your rooms and devices</string>
+    <string name="backup_share_detail">Contains the names of your rooms and devices</string>
     <string name="import_file_detail">Backup, HTML, CSS or JavaScript</string>
 
-    <string name="fonts_default_detail">As the style sets it</string>
-    <string name="fonts_built_in">Comes with Malu</string>
+    <string name="fonts_default_detail">As set by the style</string>
+    <string name="fonts_built_in">Included in Malu</string>
     <string name="fonts_cabin" translatable="false">Cabin</string>
     <string name="fonts_formats">TTF, OTF, WOFF or WOFF2</string>
 
     <string name="settings_updates">Updates</string>
     <string name="updates_downloading_progress">Downloading Malu %1$s · %2$d %%</string>
-    <string name="updates_at_start_detail">Malu asks GitHub for this</string>
+    <string name="updates_at_start_detail">From GitHub, each time the app starts</string>
 </resources>

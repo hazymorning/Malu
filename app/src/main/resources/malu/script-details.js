@@ -9,12 +9,12 @@
   texts({
     de: {
       runNow: "Jetzt ausführen", speed: "Stufe", speedOf: (n) => `Stufe ${n}`, oscillate: "Schwenken", mode: "Modus",
-      time: "Zeitpunkt", state: "Zustand", openWord: "offen", alwaysClosed: "Die ganze Zeit geschlossen",
+      time: "Zeitpunkt", state: "Status", openWord: "offen", alwaysClosed: "Durchgehend geschlossen",
       detectedWord: "erkannt", neverDetected: "Nichts erkannt", atHome: "Zu Hause", homeWord: "zu Hause",
-      neverHome: "Nicht zu Hause gewesen", sceneLamps: "Lampen in dieser Szene", less: "Weniger", more: "Mehr",
-      reset: "Zurücksetzen", choice: "Auswahl", nextChange: "Nächster Wechsel: ", stop: "Stopp", position: "Position",
-      unlockedWord: "entriegelt", alwaysLocked: "Die ganze Zeit verriegelt",
-      missing: "Home Assistant meldet dieses Gerät gerade nicht. Sobald es wieder da ist, steht hier alles dazu.",
+      neverHome: "War nicht zu Hause", sceneLamps: "Lampen in dieser Szene", less: "Weniger", more: "Mehr",
+      reset: "Zurücksetzen", choice: "Auswahl", nextChange: "Nächste Änderung: ", stop: "Stopp", position: "Position",
+      unlockedWord: "entriegelt", alwaysLocked: "Durchgehend verriegelt",
+      missing: "Dieses Gerät ist in Home Assistant gerade nicht verfügbar. Sobald es wieder da ist, siehst du hier alle Details.",
     },
     en: {
       runNow: "Run now", speed: "Speed", speedOf: (n) => `Speed ${n}`, oscillate: "Oscillate", mode: "Mode", time: "Time",

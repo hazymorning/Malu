@@ -27,6 +27,8 @@ import io.github.hazymorning.malu.data.DashboardLook
 import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.end
 import io.github.hazymorning.malu.signedIn
+import io.github.hazymorning.malu.ui.AiApps
+import io.github.hazymorning.malu.ui.installAi
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import io.github.hazymorning.malu.web.WebViewStandIn
 import org.junit.After
@@ -42,6 +44,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter.from
 
@@ -136,6 +139,7 @@ class DashboardScreenTest {
         rule.onNodeWithTag("wish-paste").assertExists()
 
         copyElsewhere("Sure, one moment.")
+        rule.onNodeWithText(rule.activity.getString(R.string.wish_no_answer)).assertExists()
         assertEquals("a copy without code is no answer", null, graph.wishes.wish.value?.answer)
         copyElsewhere(answer)
         waitFor { "Tea" in page.load() }
@@ -149,6 +153,65 @@ class DashboardScreenTest {
         rule.onNodeWithTag("wish-keep").assertDoesNotExist()
         rule.onNodeWithText(rule.activity.getString(R.string.action_undo)).performClick()
         waitFor { cards() == listOf("Lights") }
+    }
+
+    private fun started(): Intent? = shadowOf(rule.activity.application).nextStartedActivity
+
+    @Test
+    fun aWishGoesRightIntoTheUsersAiAppAndTheWayBackToItsChatStaysOpen() {
+        installAi(rule.activity, AiApps.KNOWN[0], "Talk")
+        graph.ai.look()
+        waitFor { graph.ai.app != null }
+        page.load()
+        showScreen()
+        editing = true
+        rule.onNodeWithTag("wish").performTextInput("Show the tea")
+        tap("wish-send")
+        waitFor { graph.wishes.wish.value != null }
+        val sent = checkNotNull(started())
+        assertEquals("no detour by the share sheet", AiApps.KNOWN[0], sent.component?.packageName)
+        assertEquals(copied, sent.getStringExtra(Intent.EXTRA_TEXT))
+        tap("wish-chat")
+        assertEquals(Intent.ACTION_MAIN, started()?.action)
+
+        copyElsewhere(answer)
+        waitFor { "Tea" in page.load() }
+        tap("wish-chat")
+        assertEquals("the chat goes on from the preview", Intent.ACTION_MAIN, started()?.action)
+        say("hello")
+        say("problem", """"code":"script","detail":"x is not defined"""")
+        tap("wish-chat")
+        assertTrue(copied, "x is not defined" in copied)
+        assertEquals("and gets what does not work", Intent.ACTION_MAIN, started()?.action)
+        assertEquals("with a word on what to do there", rule.activity.getString(R.string.wish_trouble_copied), ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun whoHasSeveralAiAppsIsAskedOnceAndCanChooseAnewByTheIcon() {
+        installAi(rule.activity, AiApps.KNOWN[0], "Talk", takesText = false)
+        installAi(rule.activity, AiApps.KNOWN[1], "Chat")
+        graph.ai.look()
+        waitFor { graph.ai.installed.value.size == 2 }
+        page.load()
+        showScreen()
+        editing = true
+        rule.onNodeWithTag("wish-ai").assertDoesNotExist()
+        rule.onNodeWithTag("wish").performTextInput("Show the tea")
+        tap("wish-send")
+        assertEquals("the wish waits for the choice", null, graph.wishes.wish.value)
+        rule.onNodeWithText("Talk").performClick()
+        waitFor { graph.wishes.wish.value != null }
+        assertEquals("it goes on right there", "Show the tea", graph.wishes.wish.value?.text)
+        assertEquals("an app that takes no text just opens", Intent.ACTION_MAIN, started()?.action)
+        assertEquals(rule.activity.getString(R.string.wish_copied), ShadowToast.getTextOfLatestToast())
+
+        tap("wish-cancel")
+        editing = true
+        rule.onNodeWithText(rule.activity.getString(R.string.wish_change, "Talk")).assertExists()
+        tap("wish-ai")
+        rule.onNodeWithText("Chat").performClick()
+        waitFor { graph.ai.app?.name == "Chat" }
+        assertEquals("a change of the app sends nothing", null, graph.wishes.wish.value)
     }
 
     @Test
@@ -173,7 +236,7 @@ class DashboardScreenTest {
         fun shows(text: Int) = rule.onAllNodesWithText(rule.activity.getString(text), substring = true).fetchSemanticsNodes().isNotEmpty()
         page.load()
         showScreen()
-        wished = Wish("Tea", Wish.About.Dashboard)
+        wished = Wish("Tea", Wish.About.Dashboard())
         waitFor { graph.wishes.wish.value != null }
         copyElsewhere(answer)
         waitFor { "Tea" in page.load() && shows(R.string.wish_preview) }
@@ -189,10 +252,10 @@ class DashboardScreenTest {
         showScreen()
         wished = Wish(answer, Wish.About.NewCard())
         waitFor { "Tea" in page.load() }
-        rule.onNodeWithTag("wish-troubles").assertDoesNotExist()
+        rule.onNodeWithTag("wish-chat").assertDoesNotExist()
         say("hello")
         say("problem", """"code":"script","detail":"x is not defined"""")
-        tap("wish-troubles")
+        tap("wish-chat")
         assertTrue(copied, "x is not defined" in copied)
         assertEquals("a copy for the chat is no answer either", answer, graph.wishes.wish.value?.answer)
     }

@@ -533,7 +533,6 @@ class ExamplesTest {
         assertEquals(listOf("vacuum.robot"), values(heading, "data-vacuums"))
         assertEquals(listOf("person.alex person.sam"), values(heading, "data-people"))
         assertEquals(listOf("weather.home"), values(heading, "data-outside"))
-        assertEquals(listOf("Our Home"), values(heading, "data-home"))
         assertTrue(html.contains("""<p data-today="calendar.family"></p>"""))
     }
 
@@ -676,8 +675,8 @@ class ExamplesTest {
         val lamp = entity("light.lamp", "off", "friendly_name" to "Lamp", "supported_color_modes" to listOf("brightness"))
         val blocks = dashboard(listOf(lamp), Rooms.NONE, null)
         assertEquals(
-            listOf("Basics", "Parts", "Views").map { "Malu style · $it" } + "Your style" +
-                listOf("Core", "Touch", "More info", "Charts", "Dials", "Lists", "Players", "Views").map { "Malu script · $it" },
+            listOf("Basics", "Parts", "Views").map { "Malu style · $it" } + "Your own style" +
+                listOf("Basics", "Touch", "Details", "Charts", "Dials", "Lists", "Players", "Views").map { "Malu script · $it" },
             blocks.filter { it.kind != BlockKind.MODULE }.map { it.name },
         )
         assertEquals(
@@ -699,7 +698,7 @@ class ExamplesTest {
         assertEquals(MaluStyle.blocks(english, music = true).map { it.part }, blocks.filter { it.part != null }.map { it.part })
         assertEquals("the icons come first among the modules", "icons", blocks.first { it.kind == BlockKind.MODULE }.part)
         assertEquals(
-            listOf("Malu style · Basics", "Malu style · Parts", "Malu style · Views", "Malu style · Music", "Your style"),
+            listOf("Malu style · Basics", "Malu style · Parts", "Malu style · Views", "Malu style · Music", "Your own style"),
             blocks.filter { it.kind == BlockKind.STYLE }.map { it.name },
         )
         val quiet = dashboard(home.filter { it.domain != "media_player" })

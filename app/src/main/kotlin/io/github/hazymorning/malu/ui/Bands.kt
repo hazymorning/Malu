@@ -211,10 +211,11 @@ fun OptionRow(title: String, selected: Boolean, onSelect: () -> Unit, state: Str
 }
 
 @Composable
-fun ChoiceRow(title: String, selected: Boolean, onSelect: () -> Unit) {
+fun ChoiceRow(title: String, selected: Boolean, onSelect: () -> Unit, leading: (@Composable () -> Unit)? = null) {
     RowContent(
         modifier = Modifier.choosable(RoundedCornerShape(Radius.between), selected, onSelect),
         minHeight = Sizes.option,
+        leading = leading,
         trailing = { Tick(selected) },
     ) {
         RowTexts(title)

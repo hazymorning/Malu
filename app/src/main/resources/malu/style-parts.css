@@ -1322,6 +1322,12 @@ row {
   font: var(--type-value);
 }
 
+/* What a card is about stands large, unless it shares the width with others. */
+:is(box, :where([data-look="plain"])) :where(big:not(row *, [half] *)) {
+  font: var(--type-heading);
+  letter-spacing: -0.01em;
+}
+
 :is(box, :where([data-look="plain"])) :where(h3, h4) {
   font: var(--type-title);
 }

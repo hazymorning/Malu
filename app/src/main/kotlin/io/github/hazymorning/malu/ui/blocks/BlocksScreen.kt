@@ -39,6 +39,7 @@ import io.github.hazymorning.malu.content.Transfer
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Catalog
+import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.ui.BandRow
 import io.github.hazymorning.malu.ui.BlockAction
 import io.github.hazymorning.malu.ui.Field
@@ -53,6 +54,8 @@ import io.github.hazymorning.malu.ui.PageHeader
 import io.github.hazymorning.malu.ui.RenameQuestion
 import io.github.hazymorning.malu.ui.SettingsGroup
 import io.github.hazymorning.malu.ui.Toaster
+import io.github.hazymorning.malu.ui.WishField
+import io.github.hazymorning.malu.ui.WishSheet
 import io.github.hazymorning.malu.ui.editor.placesOf
 import io.github.hazymorning.malu.ui.groupGap
 import io.github.hazymorning.malu.ui.rememberFileSaver
@@ -69,7 +72,14 @@ import kotlinx.coroutines.withContext
 import java.io.OutputStream
 
 @Composable
-fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (id: String, find: String?) -> Unit, onAddCard: () -> Unit) {
+fun BlocksScreen(
+    graph: AppGraph,
+    kind: BlockKind,
+    onBack: () -> Unit,
+    onOpen: (id: String, find: String?) -> Unit,
+    onAddCard: () -> Unit,
+    onWish: (Wish.About, String) -> Unit,
+) {
     val toaster = rememberToaster()
     val keyboard = LocalSoftwareKeyboardController.current
     val ready by graph.ready.collectAsStateWithLifecycle()
@@ -88,8 +98,9 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
     val reorder = rememberReorderState(listState, blocks.map { it.id }) { from, to -> graph.library.move(kind, from, to) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
+    var wishing by rememberSaveable { mutableStateOf<String?>(null) }
     val import = rememberImport(graph, toaster)
-    val actionsFor = rememberBlockActions(graph, kind, toaster, onRename = { renaming = it })
+    val actionsFor = rememberBlockActions(graph, kind, toaster, onWish = { wishing = it }, onRename = { renaming = it })
 
     val statuses by produceState(emptyMap<String, BlockStatus>(), blocks, catalog) {
         value = withContext(Dispatchers.Default) { blocks.associate { it.id to statusOf(it, catalog) } }
@@ -112,6 +123,7 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
             }
             // What is found takes the place of these, right below the search and above the keyboard.
             if (hits == null) {
+                WishField(graph.ai, texts.wish, { onWish(if (kind == BlockKind.MODULE) Wish.About.NewCard() else Wish.About.Dashboard(), it) })
                 SettingsGroup {
                     if (ready && kind == BlockKind.STYLE && !MaluStyle.isOn(library)) {
                         band { MaluStyleRow(graph, library, toaster) }
@@ -198,6 +210,7 @@ fun BlocksScreen(graph: AppGraph, kind: BlockKind, onBack: () -> Unit, onOpen: (
         )
     }
     renaming?.let { library[it] }?.let { block -> RenameQuestion(graph.library, block, onDone = { renaming = null }) }
+    wishing?.let { library[it] }?.let { block -> WishSheet(graph.ai, block, onWish, onDismiss = { wishing = null }) }
 }
 
 /** The blocks whose name holds [typed], then those where only the code does, each with how often the code does. */
@@ -227,6 +240,7 @@ private fun rememberBlockActions(
     graph: AppGraph,
     kind: BlockKind,
     toaster: Toaster,
+    onWish: (id: String) -> Unit,
     onRename: (id: String) -> Unit,
 ): (block: Block, outdated: Boolean) -> List<BlockAction> {
     val context = LocalContext.current
@@ -252,6 +266,7 @@ private fun rememberBlockActions(
             },
         )
         val commonActions = listOf(
+            BlockAction(R.string.wish_with_ai, Icons.Edit) { onWish(block.id) },
             BlockAction(block.toggleLabel, block.toggleGlyph) { library.setEnabled(block.id, !block.enabled) },
             BlockAction(R.string.action_rename, Icons.Title) { onRename(block.id) },
             BlockAction(R.string.block_duplicate, Icons.Copy) { library.duplicate(block.id, resources.getString(R.string.block_copy_name, block.name)) },

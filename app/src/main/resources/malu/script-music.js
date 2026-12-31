@@ -8,17 +8,17 @@
 
   texts({
     de: {
-      nothing: "Nichts läuft", music: "Musik", openMedia: "Medien öffnen", play: "Wiedergabe",
-      chooseNow: (name) => `Lautsprecher wählen, gerade ${name}`, group: "Gruppieren",
+      nothing: "Gerade läuft nichts", music: "Musik", openMedia: "Medien öffnen", play: "Wiedergabe",
+      chooseNow: (name) => `Lautsprecher auswählen, aktuell ${name}`, group: "Gruppieren",
       groupCount: (n) => `Gruppieren, ${n} Lautsprecher spielen zusammen`, groupVolume: "Gruppe",
       allVolume: (n) => `Lautstärke aller ${n} Lautsprecher`,
       repeat: (how) => `Wiederholen: ${how}`, repeats: { off: "aus", all: "alle", one: "einen Titel" },
       bluetoothOn: "Bluetooth einschalten", bluetoothOff: "Bluetooth ausschalten", party: "Partymodus", part: "Trennen",
-      gathering: "Gruppiert …", parting: "Wird getrennt …", allTogether: "Alle Lautsprecher zusammen",
+      gathering: "Wird gruppiert …", parting: "Wird getrennt …", allTogether: "Alle Lautsprecher zusammen",
       playTogether: (n, of) => `${n < of ? `${n} von ${of}` : "Alle"} spielen zusammen`,
       grouped: (n, of) => (n < of ? `${n} von ${of} gruppiert` : "Alle gruppiert"), everyone: "Alle Lautsprecher",
       allBut: (name) => `Alle außer ${name}`, andMore: (name, n) => `${name} und ${n} weitere`, only: (name) => `Nur ${name}`,
-      togetherWith: (name) => `Zusammen mit ${name}`, join: "Dazuholen", joining: "Kommt dazu …", leaving: "Geht …",
+      togetherWith: (name) => `Zusammen mit ${name}`, join: "Hinzufügen", joining: "Wird hinzugefügt …", leaving: "Wird entfernt …",
       along: "Spielt mit", otherGroup: "Andere Gruppe", radioOn: "Radio läuft",
     },
     en: {

@@ -3,28 +3,28 @@
     <string name="licences">Lizenzen und Datenschutz</string>
     <string name="licences_detail">Freie Software, kein Tracking</string>
     <string name="licences_gpl">GNU General Public License, Version 3</string>
-    <string name="licences_gpl_detail">Malu ist freie Software: Du darfst sie nutzen, weitergeben und ändern. Sie kommt ohne Gewährleistung.</string>
+    <string name="licences_gpl_detail">Malu ist freie Software. Du darfst die App nutzen, weitergeben und verändern. Eine Gewährleistung gibt es nicht.</string>
     <string name="licences_source">Quellcode</string>
-    <string name="licences_others">Software von anderen</string>
+    <string name="licences_others">Verwendete Software</string>
 
     <!-- The privacy notice; PRIVACY.md says the same. -->
     <string name="privacy">Datenschutz</string>
-    <string name="privacy_home_assistant">Dein eigener Server. Malu meldet sich dort an, liest deine Geräte und schickt, was du schaltest. Was du auf seiner Anmeldeseite eingibst, geht nur an ihn.</string>
+    <string name="privacy_home_assistant">Malu verbindet sich mit deinem eigenen Server, zeigt deine Geräte an und überträgt, was du schaltest. Deine Zugangsdaten gibst du direkt auf der Anmeldeseite deines Servers ein. Sie gehen nur dorthin.</string>
     <string name="privacy_network">Heimnetz</string>
-    <string name="privacy_network_detail">Die lokale Adresse nutzt Malu nur in Netzen, die du als Zuhause bestätigt hast. Es erkennt sie an ihren Adressen, ohne Standort und ohne WLAN-Namen. Beim Einrichten sucht es Home Assistant nur in deinem Netz.</string>
+    <string name="privacy_network_detail">Die lokale Adresse nutzt Malu nur in Netzwerken, die du als Heimnetz bestätigt hast. Die App erkennt sie an ihren Netzwerkadressen, nicht an deinem Standort oder am WLAN-Namen. Bei der Einrichtung sucht Malu nur in deinem Netzwerk nach Home Assistant.</string>
     <string name="privacy_dashboard">Dein Dashboard</string>
-    <string name="privacy_dashboard_detail">Bilder, Schriften oder Skripte aus dem Internet, die dein Dashboard zeigt, kommen von dort. Diese Server sehen dabei deine IP-Adresse. Skripte in deinem Dashboard sehen dein Zuhause wie Malu; nutze nur Code, dem du vertraust.</string>
-    <string name="privacy_github">Nur für Updates: Malu fragt nach der neuesten Version, beim Start (abschaltbar) oder wenn du nachsiehst, und lädt sie, wenn du willst. GitHub sieht dabei nur deine IP-Adresse.</string>
+    <string name="privacy_dashboard_detail">Wenn dein Dashboard Bilder, Schriftarten oder Skripte aus dem Internet lädt, sehen die Server dort deine IP-Adresse. Skripte in deinem Dashboard haben denselben Zugriff auf dein Zuhause wie Malu. Verwende deshalb nur Code, dem du vertraust.</string>
+    <string name="privacy_github">Nur für Updates: Malu prüft beim Start oder wenn du selbst suchst, ob es eine neue Version gibt, und lädt sie erst herunter, wenn du zustimmst. Die Suche beim Start kannst du ausschalten. GitHub sieht dabei nur deine IP-Adresse.</string>
     <string name="privacy_tracking">Kein Tracking</string>
-    <string name="privacy_tracking_detail">Keine Analyse, keine Werbung, keine Absturzberichte. Auch die Webansicht schickt Google keine Nutzungsdaten.</string>
-    <string name="privacy_phone">Lokal gespeichert</string>
-    <string name="privacy_phone_detail">Deine Anmeldung (verschlüsselt im Android-Schlüsselspeicher), die Adresse des Servers und ein Zertifikat, dem du für ihn vertraut hast, dein Dashboard, Schriften und Einstellungen und für einen schnellen Start die letzten Gerätezustände, Fotos wie die deiner Räume, Cover von dem, was gerade läuft, und ein Bild der Startansicht. Nur das Dashboard kommt ins Android-Backup.</string>
+    <string name="privacy_tracking_detail">Malu enthält keine Analysedienste und keine Werbung und verschickt keine Absturzberichte. Auch die WebView sendet keine Nutzungsdaten an Google.</string>
+    <string name="privacy_phone">Auf deinem Handy gespeichert</string>
+    <string name="privacy_phone_detail">Deine Anmeldung (verschlüsselt im Android-Schlüsselspeicher), die Adresse deines Servers und das Zertifikat, dem du vertraut hast, außerdem dein Dashboard, deine Schriftarten und deine Einstellungen. Damit Malu schnell startet, merkt sich die App auch die letzten Gerätezustände, Fotos deiner Räume, Cover der laufenden Musik und ein Bild der Startseite. Im Android-Backup landet nur dein Dashboard.</string>
     <string name="privacy_wish">Wünsche an deine KI</string>
-    <string name="privacy_wish_detail">Ein Wunsch nennt deine Geräte und die Zustände, die sie haben können, nie was sie gerade zeigen, und den Code der Karten, um die es geht. Malu gibt ihn nur weiter, wenn du ihn abschickst, und an welche App, entscheidest du. Solange er auf eine Antwort wartet, sieht Malu nach, ob du eine kopiert hast.</string>
+    <string name="privacy_wish_detail">Malu gibt deinen Wunsch auf dem Handy an deine KI-App weiter, sonst an niemanden. Dazu kommen die Namen deiner Räume und Geräte, ihre möglichen Zustände und der Code, um den es geht. Was deine Geräte gerade anzeigen, gibt Malu nicht weiter. Bis die Antwort da ist, prüft Malu, ob du etwas Neues kopiert hast. Welche KI-Apps du installiert hast, bleibt auf deinem Handy.</string>
     <string name="privacy_sign_out">Beim Abmelden</string>
-    <string name="privacy_sign_out_detail">Malu meldet sich beim Server ab und löscht deine Anmeldung, die Adresse und das Zertifikat des Servers, die gemerkten Gerätezustände und zwischengespeicherte Bilder. Dein Dashboard, deine Schriften und Einstellungen bleiben.</string>
+    <string name="privacy_sign_out_detail">Malu meldet sich vom Server ab und löscht deine Anmeldung, die Adresse und das Zertifikat des Servers, die gespeicherten Gerätezustände und zwischengespeicherte Bilder. Dein Dashboard, deine Schriftarten und deine Einstellungen bleiben erhalten.</string>
 
     <!-- Software by others, as NOTICE lists it, and its licence. -->
-    <string name="licence_cabin">Cabin, die Schrift der App und des Malu-Stils</string>
+    <string name="licence_cabin">Cabin, die Schriftart der App und des Malu-Stils</string>
     <string name="licence_libraries">AndroidX, Kotlin, kotlinx, OkHttp und die Material-Symbole</string>
 </resources>

@@ -25,7 +25,7 @@
   --hairline: rgb(31 29 26 / .13);
   /* The level a card fills, on one that is on and on one at rest, and the second line of one that is on, which may lie
      over it */
-  --fill: color-mix(in srgb, var(--lamp) 20%, var(--on));
+  --fill: color-mix(in srgb, var(--lamp) 20%, transparent);
   --fill-rest: color-mix(in srgb, var(--glow) 12%, transparent);
   --ink-lit: var(--ink-muted);
   /* What is on: --glow for its glyphs, --lamp for the light of lamps and the levels of cards */

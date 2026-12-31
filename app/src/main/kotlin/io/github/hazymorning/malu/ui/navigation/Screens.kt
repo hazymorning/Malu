@@ -100,6 +100,7 @@ private fun Screen(graph: AppGraph, navigator: Navigator, route: Route, navigati
             onBack = navigation.back,
             onOpen = { id, find -> navigation.open(Route.Editor(id, find)) },
             onAddCard = { navigation.open(Route.AddCard()) },
+            onWish = { about, text -> navigator.wishFor(Wish(text, about)) },
         )
         is Route.AddCard -> AddCardScreen(
             graph,
@@ -110,7 +111,13 @@ private fun Screen(graph: AppGraph, navigator: Navigator, route: Route, navigati
             onAdded = navigator::cardAdded,
             onOwn = navigator::ownCard,
         )
-        is Route.Editor -> EditorScreen(graph, route.id, route.find, onBack = navigation.back)
+        is Route.Editor -> EditorScreen(
+            graph,
+            route.id,
+            route.find,
+            onBack = navigation.back,
+            onWish = { about, text -> navigator.wishFor(Wish(text, about)) },
+        )
         Route.Connection -> ConnectionScreen(graph, onBack = navigation.back, onNavigate = navigation.open)
         Route.Fonts -> FontsScreen(graph, onBack = navigation.back)
         Route.Licences -> LicencesScreen(onBack = navigation.back)

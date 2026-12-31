@@ -26,8 +26,9 @@ data class Wish(
         @Serializable
         data class NewCard(val after: String? = null) : About
 
+        /** Anything on the dashboard, or above all the style or the function of the user's [own]. */
         @Serializable
-        data object Dashboard : About
+        data class Dashboard(val own: String? = null) : About
     }
 }
 

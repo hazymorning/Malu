@@ -182,7 +182,7 @@ private class Placing(private var library: Library, private val wish: Wish, priv
     /** Pages, a bar and cards, each with what stands beside. The pages go first, as the dashboard opens with what was placed first. */
     private fun placeParts(parts: List<Element>) {
         val bar = barOf()
-        val leads = setOfNotNull("page", "card", "nav".takeIf { if (aim == null) wish.about == Wish.About.Dashboard else aim?.id == bar?.id })
+        val leads = setOfNotNull("page", "card", "nav".takeIf { if (aim == null) wish.about is Wish.About.Dashboard else aim?.id == bar?.id })
         val runs = parts.runs { run, next ->
             val lead = run.firstOrNull { it.name in leads }?.name
             next.name in leads && lead != null && (next.name != lead || lead != "card" && run.last().name != lead)
@@ -253,7 +253,7 @@ private class Placing(private var library: Library, private val wish: Wish, priv
         val cards = cardsIn(elements)
         val target = aim.also { aim = null }
         val place = library.placeOf(target?.id ?: (wish.about as? Wish.About.NewCard)?.after, wish.view)
-        val inSight = library.cards().filter { wish.about == Wish.About.Dashboard && (wish.view == null || wish.view in Cards.viewsOf(it.content)) }
+        val inSight = library.cards().filter { wish.about is Wish.About.Dashboard && (wish.view == null || wish.view in Cards.viewsOf(it.content)) }
         val changed = target?.let { former -> cards.firstOrNull { it.name != null && former.isCalled(it.name) } ?: cards.first() }
         val added = cards.mapNotNull { card ->
             val former = if (card === changed) target else card.name?.let { name -> inSight.singleOrNull { it.isCalled(name) } }
@@ -323,8 +323,12 @@ private class Placing(private var library: Library, private val wish: Wish, priv
         return listOfNotNull(
             back?.let { module(texts(R.string.example_back), backBar(it)) },
             title?.let { module(texts(R.string.example_header), """<header class="greeting">""" + "\n  <h1>$it</h1>\n</header>") },
-        ) + cardsIn(Markup.top(page.inner) + beside).map { module(it.name, it.html) }
+        ) + cardsIn(Markup.top(page.inner).map { it.under(title) } + beside).map { module(it.name, it.html) }
     }
+
+    /** A card with the title of its page leaves that to the page. */
+    private fun Element.under(title: String?): Element =
+        if (name != "card" || title == null || this["title"] != title) this else Element(name, attributes - "title", inner, outer.replaceFirst(TITLE, ""))
 
     private fun backBar(start: String) = """<div class="top">""" + "\n  " +
         """<a class="round key" href="#" data-view-link="$start" data-back${attr("aria-label", texts(R.string.example_back))}>${Cards.icon("back")}</a>""" + "\n</div>"
@@ -445,11 +449,12 @@ private class Placing(private var library: Library, private val wish: Wish, priv
 
     /**
      * Styles or functions for the whole dashboard. One takes the place of the block with its name that the message held or an
-     * answer made, and a style without a name that of the only one that the message held, if it sets all that this did. Any
-     * other goes after the rest, so that its rules win.
+     * answer made. One without a name takes that of the one that the wish is about, or a style that of the only one that the
+     * message held, as long as it sets all that this did. Any other goes after the rest, so that its rules win.
      */
     private fun placeOwn(kind: BlockKind, elements: List<Element>, isNew: Boolean) {
-        val held = if (isNew) emptyList() else library.handedOver(kind)
+        val meant = (wish.about as? Wish.About.Dashboard)?.own?.let { library[it] }?.takeIf { it.kind == kind }
+        val held = if (isNew) emptyList() else (listOfNotNull(meant) + library.handedOver(kind)).distinctBy { it.id }
         val known = if (isNew) emptyList() else held + library.blocks.filter { it.kind == kind && answerOf(it) != null }
         val (named, nameless) = elements.partition { it["name"] != null }
         for (element in named) {
@@ -457,8 +462,9 @@ private class Placing(private var library: Library, private val wish: Wish, priv
             place(kind, element.inner, known.firstOrNull { it.name == name }, name)
         }
         val code = codeOf(nameless) ?: return
-        val only = held.singleOrNull()?.takeIf {
-            kind == BlockKind.STYLE && wish.about == Wish.About.Dashboard && wish.text.isNotEmpty() && Pieces.covers(code, Pieces.codeIn(it))
+        val only = (meant ?: held.singleOrNull())?.takeIf {
+            if (kind == BlockKind.SCRIPT) it == meant
+            else wish.about is Wish.About.Dashboard && wish.text.isNotEmpty() && Pieces.covers(code, Pieces.codeIn(it))
         }
         place(kind, code, only ?: library.enabled(kind).firstOrNull { it.part == MaluStyle.OWN && Pieces.isEmpty(it) }, null)
     }
@@ -482,6 +488,7 @@ private class Placing(private var library: Library, private val wish: Wish, priv
         val START_KEY = Regex("""<a\b[^>]*\bhref="#"[^>]*\bdata-view-link=""")
         val START_LINK = Regex("""<a href="#" data-view-link="[^"]*" hidden></a>""")
         val HEADING = Regex("""<h[1-3]\b[^>]*>([^<{]+)</h[1-3]>""")
+        val TITLE = Regex("""\s+title\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)""", RegexOption.IGNORE_CASE)
         val LINK = Regex("""<a\b[^>]*\bhref="#([^"]*)"[^>]*>""")
         val KEY = Regex("""(?:<li\b[^>]*>\s*)?<a\b[^>]*\bhref="#[\s\S]*?</a>(?:\s*</li>)?""")
         val HREF = Regex("""\bhref="[^"]*"""")

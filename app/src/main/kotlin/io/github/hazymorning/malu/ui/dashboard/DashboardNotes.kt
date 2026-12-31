@@ -20,6 +20,7 @@ import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.design.Elevation
 import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.ha.ConnectionStatus
+import io.github.hazymorning.malu.ui.AiApps
 import io.github.hazymorning.malu.ui.FloatingNote
 import io.github.hazymorning.malu.ui.Pill
 import io.github.hazymorning.malu.ui.Route
@@ -30,7 +31,14 @@ import io.github.hazymorning.malu.ui.theme.MaluTheme
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun DashboardEmpty(building: Boolean, onWish: (String) -> Unit, onAdd: () -> Unit, onLoad: () -> Unit, modifier: Modifier = Modifier) {
+internal fun DashboardEmpty(
+    ai: AiApps,
+    building: Boolean,
+    onWish: (String) -> Unit,
+    onAdd: () -> Unit,
+    onLoad: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     if (building) {
         StateMessage(
             title = stringResource(R.string.dashboard_building),
@@ -44,7 +52,7 @@ internal fun DashboardEmpty(building: Boolean, onWish: (String) -> Unit, onAdd: 
             icon = Icons.Modules,
             action = stringResource(R.string.dashboard_empty_action) to onAdd,
             secondary = stringResource(R.string.examples_use) to onLoad,
-            field = { WishField(stringResource(R.string.wish_first), onWish) },
+            field = { WishField(ai, R.string.wish_new, onWish) },
             modifier = modifier.testTag("dashboard-empty"),
         )
     }

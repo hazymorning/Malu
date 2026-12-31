@@ -11,7 +11,7 @@
       nextDays: "Die nächsten Tage", wind: "Wind", clouds: "Bewölkung", nextWeeks: "Die nächsten zwei Wochen",
       event: "Termin", allDay: "ganztägig", rainChance: "Regenwahrscheinlichkeit", rain: "Regen",
       moreItems: (n) => (n === 1 ? "1 weiterer" : `${n} weitere`), addItem: "Hinzufügen", finished: "Erledigt",
-      removeItem: "Löschen", noWarning: "Keine Warnung", warns: "Warnung", warnsFrom: (at) => `Vorwarnung ab ${at}`,
+      removeItem: "Löschen", noWarning: "Keine Warnung", warns: "Warnung", warnsFrom: (at) => `Warnung ab ${at}`,
       warnsUntil: (at) => `Warnung bis ${at}`,
     },
     en: {

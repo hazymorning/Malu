@@ -51,6 +51,7 @@ import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.DraftStore
+import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ui.BlockAction
@@ -62,6 +63,7 @@ import io.github.hazymorning.malu.ui.RenameQuestion
 import io.github.hazymorning.malu.ui.StateMessage
 import io.github.hazymorning.malu.ui.Toaster
 import io.github.hazymorning.malu.ui.Toasts
+import io.github.hazymorning.malu.ui.WishSheet
 import io.github.hazymorning.malu.ui.copyToClipboard
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.texts
@@ -75,7 +77,7 @@ import kotlin.time.Duration.Companion.minutes
 
 /** [find] is what the user looked for in the list this comes from, and is looked for here too. */
 @Composable
-fun EditorScreen(graph: AppGraph, id: String, find: String? = null, onBack: () -> Unit) {
+fun EditorScreen(graph: AppGraph, id: String, find: String? = null, onBack: () -> Unit, onWish: (Wish.About, String) -> Unit) {
     val ready by graph.ready.collectAsStateWithLifecycle()
     val library by graph.library.library.collectAsStateWithLifecycle()
     val block = library[id]
@@ -90,18 +92,18 @@ fun EditorScreen(graph: AppGraph, id: String, find: String? = null, onBack: () -
             icon = Icons.Warning,
             action = stringResource(R.string.action_back) to onBack,
         )
-        else -> key(id) { Editor(graph, block, find, onBack) }
+        else -> key(id) { Editor(graph, block, find, onBack, onWish) }
     }
 }
 
-private enum class Asked { DISCARD, RENAME, LINE, PROBLEMS }
+private enum class Asked { DISCARD, WISH, RENAME, LINE, PROBLEMS }
 
 /**
  * Nothing here follows each key but what has to: the code keeps its place and its height while someone types, and on a phone
  * the preview takes its place instead of its room.
  */
 @Composable
-private fun Editor(graph: AppGraph, block: Block, find: String?, onBack: () -> Unit) {
+private fun Editor(graph: AppGraph, block: Block, find: String?, onBack: () -> Unit, onWish: (Wish.About, String) -> Unit) {
     val palette = MaluTheme.palette
     val toaster = rememberToaster()
     val resources = LocalResources.current
@@ -120,6 +122,7 @@ private fun Editor(graph: AppGraph, block: Block, find: String?, onBack: () -> U
     // The page of the preview takes a while to build, so it stays once it is there.
     var previewed by remember { mutableStateOf(preview) }
     val leave = { if (dirty) asked = Asked.DISCARD else onBack() }
+    val save = { graph.library.setContent(block.id, field.code) }
     BackHandler(enabled = dirty) { asked = Asked.DISCARD }
     BackHandler(enabled = preview && !beside) { preview = false }
     BackHandler(enabled = search.open, onBack = search::close)
@@ -159,8 +162,8 @@ private fun Editor(graph: AppGraph, block: Block, find: String?, onBack: () -> U
                     preview = !preview
                     previewed = true
                 },
-                more = rememberMoreActions(block, field, toaster, onLine = { asked = Asked.LINE }, onRename = { asked = Asked.RENAME }),
-                onSave = { graph.library.setContent(block.id, field.code) },
+                more = rememberMoreActions(block, field, toaster, onAsk = { asked = it }),
+                onSave = save,
                 onBack = leave,
             )
         }
@@ -214,6 +217,17 @@ private fun Editor(graph: AppGraph, block: Block, find: String?, onBack: () -> U
             },
             onKeep = dismiss,
         )
+        Asked.WISH -> WishSheet(
+            graph.ai,
+            block,
+            onWish = { about, text ->
+                // The AI gets the code as it is here, and its answer takes the place of just that.
+                if (dirty) save()
+                graph.drafts.remove(block.id)
+                onWish(about, text)
+            },
+            onDismiss = dismiss,
+        )
         Asked.RENAME -> RenameQuestion(graph.library, block, onDone = dismiss)
         Asked.LINE -> LineQuestion(
             last = field.lines,
@@ -260,10 +274,11 @@ private fun rememberDraft(drafts: DraftStore, block: Block): CodeField {
 }
 
 @Composable
-private fun rememberMoreActions(block: Block, field: CodeField, toaster: Toaster, onLine: () -> Unit, onRename: () -> Unit): List<BlockAction> {
+private fun rememberMoreActions(block: Block, field: CodeField, toaster: Toaster, onAsk: (Asked) -> Unit): List<BlockAction> {
     val context = LocalContext.current
     return listOf(
-        BlockAction(R.string.editor_go_to_line, Icons.Code, run = onLine),
+        BlockAction(R.string.wish_with_ai, Icons.Edit) { onAsk(Asked.WISH) },
+        BlockAction(R.string.editor_go_to_line, Icons.Code) { onAsk(Asked.LINE) },
         BlockAction(R.string.editor_copy, Icons.Copy) {
             val copied = copyToClipboard(context, block.name, field.code)
             // From Android 13 on, the system shows what was copied.
@@ -272,7 +287,7 @@ private fun rememberMoreActions(block: Block, field: CodeField, toaster: Toaster
                 Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> toaster.say(R.string.editor_copied)
             }
         },
-        BlockAction(R.string.action_rename, Icons.Title, run = onRename),
+        BlockAction(R.string.action_rename, Icons.Title) { onAsk(Asked.RENAME) },
     )
 }
 

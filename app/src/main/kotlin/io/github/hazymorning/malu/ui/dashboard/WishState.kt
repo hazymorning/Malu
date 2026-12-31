@@ -4,6 +4,8 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Resources
+import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -42,8 +44,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * A wish on its way. It goes to the AI app of the user's choice by the clipboard and the share sheet, and what they copy
- * there is the answer once they are back, each new copy in the place of the last one.
+ * A wish on its way. It goes right into the user's AI app, and what they copy there is the answer once they are back, each new
+ * copy in the place of the last one.
  */
 @Stable
 internal class WishState(
@@ -77,14 +79,35 @@ internal class WishState(
             if (!copy(text)) return@launch
             // The clipboard's own clock tells what is copied after this.
             graph.wishes.make(wish.copy(asked = clipboard()?.primaryClipDescription?.timestamp ?: System.currentTimeMillis()))
-            shareText(context, label, text)
+            val app = graph.ai.app
+            when {
+                app != null && graph.ai.share(app, text) -> Unit
+                app != null && graph.ai.open(app) -> sayThere(R.string.wish_copied)
+                else -> shareText(context, label, text)
+            }
+        }
+    }
+
+    /** Over the app that has just opened, where Malu's own notes are out of sight. */
+    private fun sayThere(@StringRes text: Int) = Toast.makeText(context, resources.getString(text), Toast.LENGTH_LONG).show()
+
+    /** The way back to the chat, with what does not work in the preview copied for it, as no other app can write there. */
+    fun openChat() {
+        val troubled = troubles.isNotEmpty()
+        val text = listOf(resources.getString(R.string.wish_trouble_start), troubles.joinToString("\n") { "- $it" }, resources.getString(R.string.wish_trouble_end))
+        if (troubled && !copy(text.joinToString("\n\n"))) return
+        val opened = graph.ai.app?.let(graph.ai::open) == true
+        when {
+            !troubled -> Unit
+            opened -> sayThere(R.string.wish_trouble_copied)
+            else -> toaster.say(R.string.wish_trouble_copied)
         }
     }
 
     private fun copy(text: String): Boolean =
         copyToClipboard(context, label, text, sensitive = true).also { copied -> if (!copied) toaster.say(R.string.copy_failed) }
 
-    /** Reads the clipboard once for each copy, and only one made after the wish went out. Nobody hears of a copy that is no answer. */
+    /** Reads the clipboard once for each copy, and only one made after the wish went out. */
     fun look(wish: Wish) {
         val clip = clipboard()?.primaryClipDescription ?: return
         if (clip.timestamp <= maxOf(wish.asked, seen) || clip.isOwn() || !clip.hasMimeType("text/*")) return
@@ -92,10 +115,8 @@ internal class WishState(
         copied()?.let { take(wish, it) }
     }
 
-    /** For a phone that does not say when something was copied, and for a copy that came with neither. */
     fun paste(wish: Wish) {
-        val text = copied()?.takeUnless { clipboard()?.primaryClipDescription?.isOwn() == true }.orEmpty()
-        take(wish, text) { toaster.say(R.string.wish_no_answer) }
+        take(wish, copied()?.takeUnless { clipboard()?.primaryClipDescription?.isOwn() == true }.orEmpty())
     }
 
     private fun clipboard(): ClipboardManager? = context.getSystemService(ClipboardManager::class.java)
@@ -104,11 +125,11 @@ internal class WishState(
 
     private fun ClipDescription.isOwn() = label == this@WishState.label
 
-    private fun take(wish: Wish, answer: String, onNone: () -> Unit = {}) {
+    private fun take(wish: Wish, answer: String) {
         scope.launch {
             val next = wish.copy(answer = answer)
             val holds = withContext(Dispatchers.Default) { !message.isOne(answer) && graph.library.library.value.answered(next, texts) != null }
-            if (holds) graph.wishes.make(next) else onNone()
+            if (holds) graph.wishes.make(next) else toaster.say(R.string.wish_no_answer)
         }
     }
 
@@ -143,12 +164,6 @@ internal class WishState(
 
     fun reportStopping() {
         reported += resources.getString(R.string.page_stopping_title)
-    }
-
-    /** For the chat that the answer came from, which the share sheet could not pick. */
-    fun copyTroubles() {
-        val text = listOf(resources.getString(R.string.wish_trouble_start), troubles.joinToString("\n") { "- $it" }, resources.getString(R.string.wish_trouble_end))
-        if (copy(text.joinToString("\n\n"))) toaster.say(R.string.wish_trouble_copied)
     }
 }
 

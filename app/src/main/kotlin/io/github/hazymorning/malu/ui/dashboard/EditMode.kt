@@ -35,6 +35,7 @@ import io.github.hazymorning.malu.design.Elevation
 import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ui.ActionRow
+import io.github.hazymorning.malu.ui.AiApps
 import io.github.hazymorning.malu.ui.BlockAction
 import io.github.hazymorning.malu.ui.GlyphText
 import io.github.hazymorning.malu.ui.MaluSheet
@@ -77,9 +78,9 @@ internal fun EditBar(onHeight: (Dp) -> Unit, onDone: () -> Unit) {
 }
 
 @Composable
-internal fun AddBar(onHeight: (Dp) -> Unit, onWish: (String) -> Unit, onAdd: () -> Unit) = BottomBar(onHeight) {
+internal fun AddBar(ai: AiApps, onHeight: (Dp) -> Unit, onWish: (String) -> Unit, onAdd: () -> Unit) = BottomBar(onHeight) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.action)) {
-        WishField(stringResource(R.string.wish_dashboard), onWish)
+        WishField(ai, R.string.wish_change, onWish)
         PrimaryButton(stringResource(R.string.card_add), onAdd, Modifier.fillMaxWidth(), icon = Icons.Add)
     }
 }
@@ -125,6 +126,7 @@ internal fun BottomBar(
 
 @Composable
 internal fun ModuleSheet(
+    ai: AiApps,
     block: Block,
     uses: String?,
     leads: List<String>,
@@ -150,7 +152,7 @@ internal fun ModuleSheet(
                     }
                 }
             }
-            WishField(stringResource(R.string.wish_change), onWish, Modifier.padding(horizontal = Spacing.inset))
+            WishField(ai, R.string.wish_change, onWish, Modifier.padding(horizontal = Spacing.inset))
             Column { actions.forEach { ActionRow(stringResource(it.label), it.glyph, it.run, enabled = it.enabled) } }
         }
     }

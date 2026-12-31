@@ -22,7 +22,7 @@ class WishMessageTest {
         R.string.wish_states_number to "number", R.string.wish_states_number_in to "number in %1\$s", R.string.wish_states_time to "time",
         R.string.wish_states_text to "text", R.string.wish_states_opening to "on = open, off = closed", R.string.wish_no_room to "Without a room",
         R.string.wish_more_devices to "More devices: %1\$d", R.string.wish_no_devices to "No devices", R.string.wish_fonts to "Fonts",
-        R.string.wish_now_card to "The card “%1\$s”:", R.string.wish_now_empty to "Empty", R.string.wish_now_pages to "Pages:",
+        R.string.wish_now_card to "The card “%1\$s”:", R.string.wish_now_style to "The style “%1\$s”:", R.string.wish_now_function to "The function “%1\$s”:", R.string.wish_now_empty to "Empty", R.string.wish_now_pages to "Pages:",
         R.string.wish_now_cards to "Cards in sight:", R.string.wish_now_own to "Own:", R.string.wish_now_long to "Long form",
     )
     private val message = WishMessage("[[wish]]\n--\n[[symbols]]\n--\n[[devices]]\n--\n[[now]]\n--\n[[wish]]") { words.getValue(it) }
@@ -34,7 +34,7 @@ class WishMessageTest {
     ) = builder.text(wish, library, Catalog(entities), rooms, emptyList()).split("\n--\n")
 
     private fun devices(wish: String, entities: List<EntityState>, rooms: Rooms = Rooms.NONE, library: Library = Library()) =
-        parts(Wish(wish, About.Dashboard), library, entities, rooms)[2]
+        parts(Wish(wish, About.Dashboard()), library, entities, rooms)[2]
 
     private fun now(wish: Wish, library: Library) = parts(wish, library)[3]
 
@@ -62,7 +62,7 @@ class WishMessageTest {
         val person = entity("person.anna", "Dentist Dr. Weber", """{"friendly_name":"Anna","latitude":52.52,"mood":"sleepy"}""")
         assertEquals("person.anna | Anna | home, not_home, … | mood", message.line(person, attributes = true))
         assertFalse(message.line(entity("sensor.code", "4711"), attributes = false).contains("4711"))
-        val whole = message.text(Wish("Show Anna", About.Dashboard), Library(), Catalog(listOf(person)), Rooms.NONE, emptyList())
+        val whole = message.text(Wish("Show Anna", About.Dashboard()), Library(), Catalog(listOf(person)), Rooms.NONE, emptyList())
         assertFalse(listOf("Dentist", "52.52", "sleepy").any { it in whole })
     }
 
@@ -174,11 +174,22 @@ class WishMessageTest {
 
     @Test
     fun theWholeDashboardShowsItsPagesItsCardsInSightAndWhatIsTheUsersOwn() {
-        val now = now(Wish("Calmer", About.Dashboard, view = "kitchen"), library)
+        val now = now(Wish("Calmer", About.Dashboard(), view = "kitchen"), library)
         assertTrue(now, now.startsWith("Pages:\n\n- `#kitchen`: Lights\n- `#garden`: Beds\n\nCards in sight:"))
         assertTrue(kitchen.content in now && garden.content !in now)
         assertTrue("<style name=\"Calm\">" in now && "<script name=\"Timer\">" in now)
-        assertEquals("Empty", now(Wish("A first one", About.Dashboard), Library()))
+        assertEquals("Empty", now(Wish("A first one", About.Dashboard()), Library()))
+    }
+
+    @Test
+    fun aStyleOrAFunctionThatIsToChangeComesFirstAndOnlyOnce() {
+        for (block in library.blocks.filter { it.name in setOf("Calm", "Timer") }) {
+            val now = now(Wish("Calmer", About.Dashboard(block.id), view = "kitchen"), library)
+            val (kind, tag) = if (block.kind == BlockKind.STYLE) "style" to "style" else "function" to "script"
+            assertTrue(now, now.startsWith("The $kind “${block.name}”:\n\n```html\n<$tag name=\"${block.name}\">"))
+            assertTrue("the rest of the dashboard follows", "Pages:" in now && kitchen.content in now && "Own:" in now)
+            assertEquals("Own", 1, now.split("<$tag name=\"${block.name}\">").size - 1)
+        }
     }
 
     @Test
@@ -205,7 +216,7 @@ class WishMessageTest {
         val many = (1..3_000).map { entity("sensor.s$it", "1", "friendly_name" to "Reading $it of a home with very many devices", "special" to 1) }
         val cards = (1..60).map { Block(id = "c$it", kind = BlockKind.MODULE, name = "Card $it", content = "<card>${"x".repeat(1_500)}</card>") }
         for (folder in FOLDERS) {
-            val text = WishMessage(frame(folder)) { words.getValue(it) }.text(Wish("Nicer", About.Dashboard), Library(cards), Catalog(many), Rooms.NONE, emptyList())
+            val text = WishMessage(frame(folder)) { words.getValue(it) }.text(Wish("Nicer", About.Dashboard()), Library(cards), Catalog(many), Rooms.NONE, emptyList())
             assertTrue("$folder ${text.length}", text.length in 30_000..41_000)
         }
     }
