@@ -226,6 +226,7 @@
     <string name="wish_paste">Paste answer</string>
     <string name="wish_no_answer">There’s no answer with code on the clipboard yet.</string>
     <string name="wish_preview">Not right yet? Go on writing in the same chat.</string>
+    <string name="wish_replaces">This replaces your whole dashboard.</string>
     <string name="wish_keep">Keep</string>
     <string name="wish_kept">Dashboard changed</string>
     <string name="wish_dropped">Preview discarded</string>

@@ -151,6 +151,9 @@ object Sizes {
     val stateGlyph = 28.dp
     val stateMark = 60.dp
 
+    /** The least a sentence keeps beside a button; with less, the button goes below it. */
+    val words = 120.dp
+
     /** The widest a whole screen's message gets. */
     val message = 420.dp
 

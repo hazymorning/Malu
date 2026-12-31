@@ -118,7 +118,8 @@ internal fun DashboardScreen(
     val empty = loaded && shown.cards().isEmpty()
     // Without a page, or with no card for it to draw, the screen shows as it is.
     LaunchedEffect(trouble != null, empty) { if (trouble != null || empty) onShown() }
-    val look = settings.dashboardLook(isSystemInDarkTheme())
+    val dark = isSystemInDarkTheme()
+    val look = page.look?.takeIf { it.dark == dark } ?: settings.dashboardLook(dark)
 
     // Until the page tells, one that names the settings element is taken to have its own.
     val namesSettings = remember(shown) { shown.namesSettings() }
@@ -227,13 +228,15 @@ internal fun DashboardScreen(
                 }
             }
             // The bar leaves with what it was about still in it.
-            val asked = remember { mutableStateOf(wish) }.apply { if (wish != null) value = wish }.value
+            val asked = lastOf(wish)
+            val answered = lastOf(preview)
             Appearing(wishing && !covered && !page.popups, Modifier.align(Alignment.BottomCenter), from = 0.5f) {
                 if (asked?.answer == null) {
                     WaitingBar(onHeight = { bottomBar = it }, onCancel = { asked?.let(wishes::drop) }, onPaste = { asked?.let(wishes::paste) })
                 } else {
                     PreviewBar(
                         onHeight = { bottomBar = it },
+                        replacesAll = answered?.replacesAll == true,
                         troubled = wishes.troubles.isNotEmpty(),
                         onCopyTroubles = wishes::copyTroubles,
                         onDrop = { wishes.drop(asked) },
@@ -345,7 +348,11 @@ private fun rememberDashboardPage(
 
             override fun onSettings() = settings()
 
-            override fun onLook(look: DashboardLook?, dark: Boolean) = graph.settings.update { it.withDashboardLook(look, dark) }
+            // The next start opens with the first view, as it is without a preview.
+            override fun onLook(look: DashboardLook?, dark: Boolean) {
+                page.onLook(look, dark)
+                if (!page.away && current.preview.value == null) graph.settings.update { it.withDashboardLook(look, dark) }
+            }
         }
     }
     val host = current.host
@@ -361,6 +368,14 @@ private fun rememberDashboardPage(
 
 private fun Library.namesSettings(): Boolean =
     listOf(BlockKind.MODULE, BlockKind.SCRIPT).any { kind -> enabled(kind).any { SETTINGS_MARK in it.content } }
+
+/** This value, or what it was before it went. */
+@Composable
+private fun <T : Any> lastOf(value: T?): T? {
+    val last = remember { mutableStateOf(value) }
+    if (value != null) last.value = value
+    return last.value
+}
 
 private const val SETTINGS_MARK = "malu-settings"
 private const val PREVIEW_ONLY = "preview"

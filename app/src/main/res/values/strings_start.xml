@@ -6,7 +6,7 @@
     <string name="setup_concept">Your dashboard is made of cards you can change at any time.</string>
     <string name="setup_malu">Malu dashboard</string>
     <string name="setup_recommended">Recommended</string>
-    <string name="setup_skip_line">Add cards yourself</string>
+    <string name="setup_skip_line">Describe your cards, or choose them</string>
     <string name="setup_connecting">Connecting to Home\u00A0Assistant</string>
     <string name="setup_building">Building</string>
     <string name="start_built">Your dashboard is ready</string>

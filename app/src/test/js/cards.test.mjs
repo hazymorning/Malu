@@ -82,6 +82,24 @@ test("a value reads as Malu says it, in the way a text asks for, and as the plai
   assert.deepEqual(page.errors(), []);
 });
 
+test("what is left counts only while something runs, a text that looks like a number stays as it is, and two ways count together", async (t) => {
+  const page = await board(t, [`<card><box>${["timer.tea | left", "timer.egg | left", "timer.soup | left", "sensor.over | left", "sensor.remaining | left", "sensor.remaining | time",
+    "media_player.den.media_title", "input_text.zip", "sensor.level", "sensor.bare", "light.desk.share", "sensor.warmth | round(1) | number", "sensor.warmth | int"].map((inner) => `<p>{{ ${inner} }}</p>`).join("")}
+    </box><ring value="{{ sensor.gone }}"><big>{{ sensor.gone }}</big></ring><svg><text>{{ sensor.gone }}</text></svg></card>`], { parts, states: {
+    ...HOME, "timer.tea": known("timer.tea", "active", { finishes_at: new Date(NOW + 5 * 60000).toISOString() }), "timer.egg": known("timer.egg", "idle", { duration: "0:05:00" }),
+    "timer.soup": known("timer.soup", "paused", { duration: "0:05:00", remaining: "0:02:00" }), "sensor.over": known("sensor.over", since(120), { device_class: "timestamp" }),
+    "sensor.remaining": known("sensor.remaining", "42", { unit_of_measurement: "min", device_class: "duration" }), "sensor.gone": known("sensor.gone", "unavailable", {}),
+    "media_player.den": known("media_player.den", "playing", { media_title: "1979" }), "input_text.zip": known("input_text.zip", "01067", {}),
+    "sensor.level": known("sensor.level", "1234.56", {}), "sensor.bare": known("sensor.bare", "1234", {}), "light.desk": known("light.desk", "on", { share: 0.4567 }),
+  } });
+  const time = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(NOW + 42 * 60000);
+  assert.deepEqual([...page.document.querySelectorAll("box > p")].map(text),
+    ["5 min left", "Off", "Paused", "2 h ago", "42 min left", time, "1979", "01067", "1,234.6", "1234", "0.5", "19.5", "19°"]);
+  assert.deepEqual([text(page.$("ring big")), text(page.$("svg > text"))], ["–", "–"], "a ring and a drawing have no room for more");
+  assert.equal(page.$("ring").style.getPropertyValue("--ring-value"), "unavailable", "which is no number, so that the ring stays empty");
+  assert.deepEqual(page.errors(), []);
+});
+
 test("what shows, lights up or warns follows its conditions, of the element's own device and of others", async (t) => {
   const page = await board(t, [`<card><box id="oven" entity="sensor.oven" on="=Run|Ready" alert="sensor.warmth>21">
       <p when="=Run">a</p><p when="!=Run">b</p><p when="sensor.warmth >= 19 and light.desk">c</p><p when="light.desk=on, light.hall=on">d</p>
@@ -98,6 +116,17 @@ test("what shows, lights up or warns follows its conditions, of the element's ow
   await page.tick(32);
   assert.equal(shown(), "bcdeh");
   assert.deepEqual(lit(), ["box alert", "box on", "box on"]);
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a chart asks its own device whether it shows, and the words of a choice say nothing of on", async (t) => {
+  const page = await board(t, [`<card><tile entity="light.desk"></tile><chart entity="sensor.warmth" when=">21" alert=">25">Warmth</chart>
+    <p when="select.mode">On</p><p when="select.mode=Home">Mode</p></card>`], { parts, states: { ...HOME, "select.mode": known("select.mode", "Home", { options: ["Home", "Auto"] }) } });
+  const shown = () => ["chart", "h3", "p", "p + p"].map((name) => !page.$(name).hidden);
+  assert.deepEqual(shown(), [false, false, false, true]);
+  page.push({ changed: { "sensor.warmth": known("sensor.warmth", "26", HOME["sensor.warmth"].attributes, 0) } });
+  await page.tick(32);
+  assert.deepEqual([shown(), page.$("chart").classList.contains("alert")], [[true, true, false, true], true]);
   assert.deepEqual(page.errors(), []);
 });
 
@@ -128,7 +157,7 @@ test("rings, icons, photos and loose words take their form, in nested cards and 
   assert.equal(page.$("page").className, "own bare page");
   assert.equal(page.$("page > .section-head"), null, "a page of its own has no title but its own");
   assert.equal(page.$("page > card > .section-head").textContent, "Inside");
-  assert.match(page.$("ring").getAttribute("style"), /--value: 19\.456; --max: 30/);
+  assert.deepEqual(["value", "max"].map((name) => page.$("ring").style.getPropertyValue(`--ring-${name}`)), ["19.456", "30"]);
   assert.equal(page.$("ring > svg + div > big").textContent, "19");
   assert.equal(page.$("icon use").getAttribute("href"), "#sun");
   assert.equal(text(page.$("box > p")), "It is 19.5° now");
@@ -139,6 +168,27 @@ test("rings, icons, photos and loose words take their form, in nested cards and 
   assert.deepEqual([page.$("a").childNodes.length, text(page.$("a"))], [1, "On, 19.5°"], "words and values of one text stay one line");
   assert.equal(page.$("template").content.querySelector("tile > .text > .name").textContent, "Later");
   assert.deepEqual(page.errors(), []);
+});
+
+test("loose words are one line with what stands among them, and a row of a list has its value at its end", async (t) => {
+  const page = await board(t, [`<card><box><icon name="sun"></icon> Sunny<hr><h3><icon name="clock"></icon> Oven</h3><label><input type="checkbox"> All</label>
+      <ul><li><input type="checkbox"> Milk</li><li>Take the <b>paper</b> out</li><li><icon name="drop"></icon> Water <b>5 l</b></li><li>Power <b>7 W</b></li></ul></box>
+    <box class="x"><icon name="sun"></icon> Mine</box></card>`], { parts });
+  assert.deepEqual([...page.document.querySelectorAll("[data-line]")].map((line) => [line.parentElement.localName, line.localName, line.childElementCount, text(line)]),
+    [["box", "p", 1, "Sunny"], ["h3", "span", 1, "Oven"], ["label", "span", 1, "All"], ["li", "label", 1, "Milk"], ["li", "span", 1, "Water"]]);
+  assert.deepEqual([...page.document.querySelectorAll("li")].map((row) => [row.childNodes.length, text(row)]), [[1, "Milk"], [1, "Take the paper out"], [2, "Water 5 l"], [2, "Power 7 W"]]);
+  assert.equal(page.$("box.x > [data-line]"), null, "a box that the card draws stays as it is written");
+});
+
+test("what only holds things together lays them out as the card does, unless the card's style draws it", async (t) => {
+  const page = await board(t, [`<card><div id="a"><tile entity="light.desk"></tile><tile entity="light.hall"></tile></div><div><tile entity="light.desk"></tile></div>
+      <section><box>One</box><box>Two</box></section><div class="drawn"><tile entity="light.desk"></tile></div><div style="color: red"><button>Key</button></div>
+      <div>Some <b>words</b></div><div class="mine"><p>Text</p></div><article><tile entity="light.desk"></tile></article></card>
+    <style>.drawn, article { padding: 24px; }</style>`], { parts, states: HOME });
+  assert.deepEqual([...page.$("card").children].map((part) => [part.localName, part.dataset.look, part.className]), [
+    ["div", "own", "grid"], ["div", "plain", "grid"], ["section", "plain", ""], ["div", "own", "drawn"], ["div", "own", ""], ["div", undefined, ""], ["div", undefined, "mine"],
+    ["article", "own", ""],
+  ]);
 });
 
 test("a card's script draws at once and again with what it read, asks the same only once in a while, and may write short markup", async (t) => {
@@ -168,6 +218,102 @@ test("a card's script draws at once and again with what it read, asks the same o
   assert.deepEqual(page.errors(), []);
 });
 
+test("what a script puts into a card or changes there takes its form and its values at once", async (t) => {
+  const page = await board(t, [`<card><div id="list"></div><ring id="ring" value="10"><big>10</big></ring><icon id="icon" name="sun"></icon><tile entity="light.desk"></tile><script>
+      document.getElementById("list").innerHTML = '<progress value="{{ sensor.warmth }}" max="40"></progress><p>It is {{ sensor.warmth }}</p><ring value="{{ sensor.warmth }}"></ring><tile entity="light.hall"></tile>';
+      ha.on("light.hall", () => {
+        document.querySelector("#ring").setAttribute("value", "70");
+        document.querySelector("#icon").setAttribute("name", "moon");
+        card.querySelector("card > tile").setAttribute("icon", "tv");
+      });
+      draw(async () => {
+        await null;
+        card.dataset.late = ha.state("sensor.oven");
+      });
+    </script></card>`], { parts, states: HOME });
+  const list = () => [page.$("#list progress").getAttribute("value"), text(page.$("#list p")), page.$("#list ring").style.getPropertyValue("--ring-value"), page.$("#list .tile .status").textContent];
+  assert.deepEqual(list(), ["19.456", "It is 19.5°", "19.456", "Off"]);
+  page.push({ changed: {
+    "light.hall": known("light.hall", "on", {}, 0), "sensor.warmth": known("sensor.warmth", "22", HOME["sensor.warmth"].attributes, 0), "sensor.oven": known("sensor.oven", "Off", {}, 0),
+  } });
+  await page.tick(32);
+  assert.deepEqual(list(), ["22", "It is 22°", "22", "On"]);
+  assert.deepEqual([page.$("#ring").style.getPropertyValue("--ring-value"), page.$("#icon use").getAttribute("href"), page.$("card > tile use").getAttribute("href")], ["70", "#moon", "#tv"]);
+  assert.equal(page.$("card").dataset.late, "Off", "what a script reads only after it waited has it draw again, too");
+  assert.deepEqual(page.errors(), []);
+});
+
+test("what a script loads on its own draws the card as soon as it is there, and a draw that waits for its answer runs once", async (t) => {
+  const daily = `ha.call("weather.get_forecasts", { type: "daily" }, { entity_id: "weather.home" })`;
+  const page = await board(t, [
+    `<card><p id="outside"></p><script>let days = []; let drawn = 0;
+      async function load() { days = (await ${daily})["weather.home"].forecast; }
+      load(); draw(() => { card.querySelector("p").textContent = days.length + " days, drawn " + ++drawn; });</script></card>`,
+    `<card><p id="inside"></p><script>let days = []; let drawn = 0;
+      async function load() { days = (await ${daily.replace("type", "at: new Date(Date.now()).toString(), type")})["weather.home"].forecast; }
+      draw(() => { load(); card.querySelector("p").textContent = days.length + " days, drawn " + ++drawn; });</script></card>`,
+    `<card><p id="waiting"></p><script>let drawn = 0;
+      draw(async () => { drawn += 1; const { forecast } = (await ${daily.replace("daily", "hourly")})["weather.home"]; card.querySelector("p").textContent = forecast.length + " hours, drawn " + drawn; });</script></card>`,
+  ], { parts, states: { ...HOME, "weather.home": known("weather.home", "sunny", {}) } });
+  const said = () => ["#outside", "#inside", "#waiting"].map((id) => text(page.$(id)));
+  assert.deepEqual(said(), ["0 days, drawn 1", "0 days, drawn 1", ""]);
+  for (const call of page.calls()) respond(page, call, { "weather.home": { forecast: [1, 2, 3] } });
+  for (let frame = 0; frame < 20; frame += 1) await page.tick(100);
+  assert.deepEqual(said(), ["3 days, drawn 2", "3 days, drawn 2", "3 hours, drawn 1"]);
+  assert.equal(page.calls().length, 3, "no question goes out twice");
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a script finds what it looks for in its own card first, then on any page, but never a symbol of that name", async (t) => {
+  const page = await board(t, [`<svg hidden><symbol id="clock"></symbol></svg><a href="#" data-view-link="home"></a>`, `<card data-view="home"><p id="time"></p><p id="clock"></p></card>`,
+    `<card data-view="home"><p id="time"></p><script>document.getElementById("time").textContent = "mine"; document.querySelector("#clock").textContent = "theirs";
+      document.querySelectorAll(".later").forEach((each) => { each.textContent = "found"; }); card.title = String(document.querySelector("#nowhere"));</script></card>`,
+    `<card data-view="den"><p class="later"></p></card>`], { parts: [...parts, `ha.page().getElementById("clock").title = "any";`], states: HOME });
+  assert.deepEqual([...page.document.querySelectorAll("#time")].map(text), ["", "mine"]);
+  assert.deepEqual([page.$("symbol").textContent, text(page.$("p#clock")), page.$("p#clock").title, text(page.$(".later")), page.document.querySelectorAll("card")[1].title],
+    ["", "theirs", "any", "found", "null"]);
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a note that a draw says again and again stands there once, with its last numbers, and stays away after a tap until it is news", async (t) => {
+  const page = await board(t, [`<p>Home</p>`], { parts: [...parts, `ha.script((draw, ha) => {
+      draw(() => { for (const id of ["sensor.warmth", "sensor.cold"]) if (ha.state(id) < 20) ha.note("Only " + ha.state(id) + " degrees"); });
+      ha.on("light.hall", () => ha.note("Somebody is there"));
+    });`], states: { ...HOME, "sensor.cold": known("sensor.cold", "5", {}) } });
+  const notes = () => [...page.document.querySelectorAll(".notes > .note")].map(text);
+  const warmth = async (state) => {
+    page.push({ changed: { "sensor.warmth": known("sensor.warmth", state, {}, 0) } });
+    await page.tick(32);
+  };
+  assert.deepEqual(notes(), ["Only 19.456 degrees", "Only 5 degrees"]);
+  await warmth("18");
+  assert.deepEqual(notes(), ["Only 18 degrees", "Only 5 degrees"]);
+  page.$(".note").click();
+  await warmth("17");
+  assert.deepEqual(notes(), ["Only 5 degrees"]);
+  await warmth("21");
+  await warmth("16");
+  assert.deepEqual(notes().length, 2, "it was warm in between");
+  for (const state of ["on", "off"]) {
+    page.push({ changed: { "light.hall": known("light.hall", state, {}, 0) } });
+    await page.tick(32);
+  }
+  assert.deepEqual(notes().slice(-1), ["Somebody is there"], "the same word stands there once");
+  assert.equal(notes().length, 3);
+  assert.deepEqual(page.errors(), []);
+});
+
+test("a field shows the state of what someone enters, not that of a list, and a photo of a player comes from Home Assistant", async (t) => {
+  const page = await board(t, [`<card><input id="number" entity="input_number.target" tap="input_number.set_value" data='{"value": "$value"}'>
+      <input id="item" entity="todo.list" tap="todo.add_item" data='{"item": "$value"}'><img of="media_player.den"></card>`], { parts, states: { ...HOME,
+    "input_number.target": known("input_number.target", "21", {}), "todo.list": known("todo.list", "3", {}),
+    "media_player.den": known("media_player.den", "playing", { entity_picture: "https://x.example/cover.jpg", entity_picture_local: "/api/media_player_proxy/media_player.den?token=a" }),
+  } });
+  assert.deepEqual([page.$("#number").value, page.$("#item").value], ["21", ""]);
+  assert.equal(page.$("img").getAttribute("src"), "/api/media_player_proxy/media_player.den?token=a");
+  assert.deepEqual(page.errors(), []);
+});
+
 test("a function of one's own draws with the whole page and says a word that stays until a tap", async (t) => {
   const page = await board(t, [`<p>Home</p>`], { parts: [...parts,
     `ha.script((draw, ha) => { let was; draw(() => { const now = ha.state("sensor.oven"); if (was === "Run" && now !== "Run") ha.note("Done <b>baking</b>"); was = now; }); });`], states: HOME });
@@ -183,15 +329,19 @@ test("a function of one's own draws with the whole page and says a word that sta
 test("a link and a script find a page by its address or by its title", async (t) => {
   const page = await board(t, [
     `<nav class="menu-bar"><a href="#Küche"><icon name="oven"></icon></a></nav><a href="#" data-view-link="home" hidden></a>`,
-    `<card data-view="home"><a href="#kleines-bad">Bath</a><p id="room"></p><script>card.querySelector("#room").innerHTML = '<a href="#Küche">Kitchen</a>';</script></card>`,
-    `<card data-view="kueche"><tile entity="light.desk"/></card>`, `<card data-view="kleines-bad"><tile entity="light.hall"/></card>`,
+    `<card data-view="home"><a href="#kleines-bad">Bath</a><p id="room"></p><a href="#living_room">Living room</a><a id="lost" href="#garage">Garage</a>
+      <script>card.querySelector("#room").innerHTML = '<a href="#Küche">Kitchen</a>';</script></card>`,
+    `<card data-view="kueche"><tile entity="light.desk"/></card>`, `<card data-view="kleines-bad"><tile entity="light.hall"/></card>`, `<card data-view="living_room"><tile entity="light.hall"/></card>`,
   ], { parts, states: HOME });
   await page.tick(32);
   const shown = () => [...page.document.querySelectorAll("[data-module]:not([hidden]) > [data-view]")].map((card) => card.dataset.view);
-  assert.deepEqual([...page.document.querySelectorAll("a:not([hidden])")].map((link) => link.dataset.viewLink), ["kueche", "kleines-bad", "kueche"]);
+  assert.deepEqual([...page.document.querySelectorAll("a:not([hidden])")].map((link) => link.dataset.viewLink), ["kueche", "kleines-bad", "kueche", "living_room", undefined]);
+  page.$("#lost").click();
+  await page.tick(100);
+  assert.equal(page.window.location.hash, "", "a link to a page that is not there leads nowhere");
   assert.ok(page.$(".menu-bar .icon use"), "a bar may be written in the short form, too");
   assert.deepEqual(shown(), ["home"], "no page's link is taken for the start");
-  for (const [hash, view] of [["#Kleines Bad", "kleines-bad"], ["#k%C3%BCche", "kueche"], ["#Garage", "home"], ["#kleines-bad", "kleines-bad"], ["", "home"]]) {
+  for (const [hash, view] of [["#Kleines Bad", "kleines-bad"], ["#living_room", "living_room"], ["#k%C3%BCche", "kueche"], ["#Garage", "home"], ["#kleines-bad", "kleines-bad"], ["", "home"]]) {
     page.window.location.hash = hash;
     await page.tick(100);
     assert.deepEqual(shown(), [view], hash);

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Base.Theme.Malu" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/canvas</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -9,4 +9,17 @@
     </style>
 
     <style name="Theme.Malu" parent="Base.Theme.Malu" />
+
+    <!-- The splash of a dashboard that is light at night as well, and of one that is dark by day as well -->
+    <style name="Theme.Malu.Light">
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.Malu.Dark">
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
 </resources>

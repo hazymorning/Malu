@@ -48,7 +48,11 @@ function hookChanges(records) {
       ATTRIBUTE_HOOKS[attributeName](target);
       continue;
     }
-    for (const node of addedNodes) if (node.nodeType === Node.ELEMENT_NODE && node.isConnected) hookTree(node);
+    for (const node of addedNodes) {
+      if (node.nodeType !== Node.ELEMENT_NODE || !node.isConnected) continue;
+      if (followed) unfoldInserted(node);
+      hookTree(node);
+    }
     const select = target.closest("select");
     if (select) resync(select);
   }
@@ -57,6 +61,7 @@ function hookChanges(records) {
   if (popupsOpen) reportPopups();
 }
 const observer = new MutationObserver(hookChanges);
+const watchPage = () => observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: Object.keys(ATTRIBUTE_HOOKS) });
 
 // The editor's preview of a card names it in focus: the page shows the card alone, in its view as if the dashboard
 // went there, with the rest of the dashboard in the page for what the card draws on, such as icons. A preview on the
@@ -86,7 +91,7 @@ function scrollToNew() {
 function start() {
   html.append(shield);
   parseModules();
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: Object.keys(ATTRIBUTE_HOOKS) });
+  watchPage();
   openViewOf(focusedModule ?? modules[initial.shows]);
   showView();
   for (const { source, fragment } of modules.filter(isPending)) {

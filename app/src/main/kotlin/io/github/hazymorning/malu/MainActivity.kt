@@ -18,11 +18,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
-import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.postDelayed
+import io.github.hazymorning.malu.data.Settings
 import io.github.hazymorning.malu.ui.dashboard.DashboardPage
 import io.github.hazymorning.malu.ui.navigation.MaluUi
 import io.github.hazymorning.malu.ui.theme.Appearance
@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
 
     /** The symbols in the phone's bars stand out from what lies [behind] the one at the top and the one at the bottom. */
     private fun lightBarsOn(behind: Pair<Int?, Int?>, dark: Boolean): Pair<Boolean, Boolean> {
-        fun light(background: Int?) = background?.let { ColorUtils.calculateLuminance(it) > 0.5 } ?: !dark
+        fun light(background: Int?) = background?.let(Appearance::isLight) ?: !dark
         return light(behind.first) to light(behind.second)
     }
 
@@ -174,6 +174,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         graph.save()
+        Appearance.keepSplash(this, if (graph.signedIn.value) graph.settings.settings.value else Settings())
     }
 
     override fun onDestroy() {

@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.R
@@ -58,6 +60,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
 
 /** What holds for every screen of the app, measured on each at the size of a phone. */
@@ -99,8 +102,9 @@ class ScreensTest {
             "the bar below" to { AddBar({}, {}, nothing) },
             "an empty dashboard" to { DashboardEmpty(building = false, {}, nothing, nothing) },
             "a wish on its way" to { WaitingBar({}, nothing, nothing) },
-            "a preview" to { PreviewBar({}, troubled = false, nothing, nothing, nothing) },
-            "a preview that does not work yet" to { PreviewBar({}, troubled = true, nothing, nothing, nothing) },
+            "a preview" to { PreviewBar({}, replacesAll = false, troubled = false, nothing, nothing, nothing) },
+            "a preview of a whole dashboard" to { PreviewBar({}, replacesAll = true, troubled = false, nothing, nothing, nothing) },
+            "a preview that does not work yet" to { PreviewBar({}, replacesAll = true, troubled = true, nothing, nothing, nothing) },
         )
     }
 
@@ -153,6 +157,28 @@ class ScreensTest {
         }
         assertEquals(emptyList<String>(), mute)
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "de-w360dp-h740dp-xhdpi", fontScale = 2f)
+    fun largeLettersTearNoButtonAndLeaveEverySentenceItsRoom() {
+        val torn = mutableListOf<String>()
+        onEach { screen, nodes ->
+            val buttons = nodes.filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Button }.flatMap { it.below() }.mapNotNull { it.lines() }
+            val sentences = nodes.mapNotNull { it.lines() }.filter { it.lineCount > 3 && it.lineCount >= it.words.split(" ").size }
+            (buttons.filter { it.tearsAWord } + sentences).forEach { torn += "$screen: ${it.words}" }
+        }
+        assertEquals(emptyList<String>(), torn)
+    }
+
+    private fun SemanticsNode.lines(): TextLayoutResult? {
+        val lines = mutableListOf<TextLayoutResult>()
+        val known = config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(lines) == true
+        return if (known) lines.single() else null
+    }
+
+    private val TextLayoutResult.words get() = layoutInput.text.text
+    private val TextLayoutResult.tearsAWord get() = (0 until lineCount - 1).any { words[getLineEnd(it) - 1].isLetter() }
 
     @Test
     fun aQuestionCanBeReadToItsEndInLargeLetters() {

@@ -44,6 +44,30 @@
   const writeInfo = ({ ids, from, scroll, stack }) => sessionStorage.setItem(INFO, JSON.stringify({ ids, from, scroll, stack }));
   let opened = null;
 
+  // A dashboard without a more-info view has a sheet instead, which is there as long as it is open.
+  const VIEW = ".info[data-view]";
+  let sheet = null;
+  const inView = () => html.dataset.view === "info" && document.querySelector(VIEW) !== null;
+  function hasView() {
+    dispatchEvent(new CustomEvent("malu-place", { detail: { selector: VIEW } }));
+    return document.querySelector(VIEW) !== null;
+  }
+  function openSheet(pointer) {
+    const opening = made(`<div class="sheet details" popover role="dialog" aria-labelledby="malu-info-name" tabindex="-1"><div class="section-head">`
+      + `<h2 class="info-name" id="malu-info-name"></h2><span class="info-where"></span></div><section class="info"><div class="info-body"></div></section></div>`);
+    opening.addEventListener("toggle", ({ newState }) => {
+      if (newState === "open") return;
+      if (sheet === opening) sheet = opened = null;
+      Promise.allSettled(opening.getAnimations().map(({ finished }) => finished)).then(() => opening.remove());
+    });
+    document.body.append(opening);
+    opening.showPopover();
+    sheet = opening;
+    // The finger that held the card lifts beside the sheet, which is no tap there to close it.
+    if (pointer !== undefined) sheet.setPointerCapture(pointer);
+    sheet.focus({ preventScroll: true });
+  }
+
   // On a tile that holds a key of its own for it, that key says what opens.
   const sourceOf = (card) => (card.matches(".tile") && card.querySelector(":scope > .press[data-info]")) || card;
   function idsOf(card) {
@@ -115,20 +139,26 @@
     return { ids, name: String(friendly(id)), where: "", tint: TINT_OF[domainOf(id)] || "media", icon: "", status: "", action: "", params: "" };
   }
 
-  function openInfo(card) {
+  function openInfo(card, pointer) {
     const ids = idsOf(card);
     if (!ids.length) return;
     opened = card;
-    const inside = html.dataset.view === "info";
+    const inside = sheet !== null || inView();
     const now = inside ? readInfo() : null;
     writeInfo(now
       ? { ...now, ids, stack: [...now.stack, now.ids] }
       : { ids, from: html.classList.contains("at-start") ? "" : html.dataset.view ?? "", scroll: scrollY, stack: [] });
     if (inside) showInfoAgain();
-    else location.hash = "info";
+    else if (hasView()) location.hash = "info";
+    else openSheet(pointer);
   }
   // One more-info view in place of another, as a view that opens.
   function showInfoAgain() {
+    if (sheet) {
+      detailsAgain();
+      sheet.scrollTop = 0;
+      return;
+    }
     if (!still()) {
       // One that a quick next tap skips has not failed.
       document.startViewTransition(unveil).ready.catch(() => {});
@@ -159,7 +189,7 @@
     location.replace(state?.from && state.from !== "info" ? `#${state.from}` : "#");
   }
   addEventListener("malu-back", (event) => {
-    if (html.dataset.view !== "info") return;
+    if (!inView()) return;
     event.preventDefault();
     leaveInfo();
   });
@@ -167,9 +197,9 @@
   // Holding a card opens its more-info view, but for the entity whose view it already is.
   onHold((node) => {
     const card = node.closest?.(".tile, :is(.scene, .chip)[data-entity], [data-hold]");
-    if (!card || card.closest(".sheet, .section-head") || node.closest(".keys")) return null;
+    if (!card || card.closest(".sheet:not(.details), .section-head") || node.closest(".keys")) return null;
     const [id] = idsOf(card);
-    return id && !(html.dataset.view === "info" && readInfo()?.ids[0] === id) ? () => openInfo(card) : null;
+    return id && !((sheet || inView()) && readInfo()?.ids[0] === id) ? (pointer) => openInfo(card, pointer) : null;
   });
 
   const openers = [];
@@ -397,8 +427,9 @@
     const spec = specOf(state);
     const [id] = spec.ids;
     const entity = ha.entity(id);
-    setText(section.querySelector(".info-where"), spec.where || viewTitle(state.from));
-    setText(section.querySelector(".info-name"), spec.name);
+    const holder = section.closest(".sheet") ?? section;
+    setText(holder.querySelector(".info-where"), spec.where || viewTitle(state.from));
+    setText(holder.querySelector(".info-name"), spec.name);
     let blocks = [`<p class="hint">${esc(T.missing)}</p>`];
     if (entity) {
       blocks = plainBlocks(spec);

@@ -202,20 +202,21 @@ test("a value in a style is one number, length, percentage or color: it adds no 
   );
   assert.equal(page.$("#bar").style.position, "");
   assert.equal(page.$("#bar").style.width, "10px");
-  assert.equal(page.$("#sheet").textContent, ".bar { width: px }", "the sheet keeps its one rule");
+  const inLayer = (rule) => `@layer malu {\n${rule}\n}`;
+  assert.equal(page.$("#sheet").textContent, inLayer(".bar { width: px }"), "the sheet keeps its one rule");
 
   for (const kept of ["42", "-0.5", "1e3", "12px", "50%", "#fff", "red", "rgb(1 2 3 / 50%)", "oklch(0.7 0.1 80)"]) {
     page.push(level(kept));
     await settle();
     assert.equal(page.$("#bar").style.getPropertyValue("--level").trim(), kept, kept);
   }
-  assert.equal(page.$("#sheet").textContent, ".bar { width: oklch(0.7 0.1 80)px }");
+  assert.equal(page.$("#sheet").textContent, inLayer(".bar { width: oklch(0.7 0.1 80)px }"));
   for (const refused of ["url(https://x.example/b.png)", "image-set('https://x.example/b.png' 1x)", "var(--secret)",
     "nonsense", "1px solid", "\"quoted\"", "attr(title)", "calc(1px + 2px)"]) {
     page.push(level(refused));
     await settle();
     assert.equal(page.$("#bar").style.getPropertyValue("--level").trim(), "", refused);
-    assert.equal(page.$("#sheet").textContent, ".bar { width: px }", refused);
+    assert.equal(page.$("#sheet").textContent, inLayer(".bar { width: px }"), refused);
   }
 });
 

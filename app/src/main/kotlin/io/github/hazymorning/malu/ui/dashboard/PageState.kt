@@ -6,6 +6,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.hazymorning.malu.data.DashboardLook
 import io.github.hazymorning.malu.web.PageHost
 
 @Stable
@@ -22,6 +23,10 @@ internal class PageState(private val view: View) : PageHost.Listener {
 
     /** The view in sight, if the dashboard has views. */
     var viewName by mutableStateOf<String?>(null)
+        private set
+
+    /** The look of the view in sight, which may have one of its own. Null until the page tells. */
+    var look by mutableStateOf<DashboardLook?>(null)
         private set
 
     var scrolled by mutableStateOf(false)
@@ -56,6 +61,10 @@ internal class PageState(private val view: View) : PageHost.Listener {
     override fun onView(away: Boolean, view: String?) {
         this.away = away
         viewName = view
+    }
+
+    override fun onLook(look: DashboardLook?, dark: Boolean) {
+        this.look = look
     }
 
     override fun onScrolled(scrolled: Boolean) {

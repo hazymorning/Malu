@@ -169,7 +169,7 @@ class PageHostTest {
         host.setInsets(Insets(top = 48, keyboard = true))
         view.say("hello")
         val (insets, states) = heard(2)
-        assertTrue(insets, insets.startsWith("""{"t":"insets","css":":root{--malu-inset-top:48px;""") && insets.endsWith(""","keyboard":true}"""))
+        assertTrue(insets, insets.startsWith("""{"t":"insets","css":"@layer malu {\n:root{--malu-inset-top:48px;""") && insets.endsWith(""","keyboard":true}"""))
         assertEquals("""{"t":"states"}""", states)
     }
 

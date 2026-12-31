@@ -1,8 +1,9 @@
-/* What the page needs lies lowest and Malu's own look above it. Whatever someone writes is in no layer and so wins over
-   both, however plain its selectors are. */
-@layer base, malu;
+/* This file, Malu's look and what someone writes by hand share a layer, where the closer selector wins. A style that came
+   with an answer lies above them and so wins over them, however plain its selectors are. That of a card is in no layer: it
+   wins over all, but reaches no further than the card. Lowest is what only takes away the browser's own distances. */
+@layer reset, malu, own;
 
-@layer base {
+@layer malu {
   :root {
     color-scheme: light dark;
     -webkit-text-size-adjust: 100%;

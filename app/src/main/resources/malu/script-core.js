@@ -382,6 +382,8 @@
   const number = (value) => (value === null || value === undefined || value === "" || isNaN(value) ? null : Number(value));
   const temp = (value) => (number(value) === null ? "–" : `${decimal.format(value)}°`);
   const percent = (value) => (number(value) === null ? "–" : `${whole.format(value)} %`);
+  // A number without a unit may be a year or a code, which keeps its digits.
+  const digits = (value) => (/^-?(?:0|[1-9]\d*)\.\d+$/.test(value) ? decimal.format(value) : String(value));
   const word = (value) => T.words[value] ?? T.words[String(value).toLowerCase()] ?? value ?? "–";
   const named = (value) => T.presets[value] ?? T.words[value] ?? (value ? capital(value) : "–");
   // Home Assistant tells a moment as a time, which is today's, as a date, which begins at midnight where the phone is, or as
@@ -470,6 +472,7 @@
 
   const FORMATS = {
     raw: (entity, value) => value ?? "–",
+    digits: (entity, value) => digits(value),
     temp: (entity, value) => temp(value),
     pct: (entity, value) => percent(value),
     unit: (entity, value) => {
@@ -591,21 +594,21 @@
     input_datetime: "when", scene: "last", button: "last", input_button: "last",
   };
   const isTime = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}|$)/.test(value);
-  function formatOf({ entity_id: id, state, attributes: { unit_of_measurement: unit, device_class: kind } }) {
+  function formatOf({ entity_id: id, state, attributes: { unit_of_measurement: unit, device_class: kind, state_class: measured } }) {
     const domain = domainOf(id);
     if (domain === "binary_sensor") return OPENINGS.has(kind) ? "opening" : "binary";
     if (!["sensor", "number", "input_number"].includes(domain)) return FORMAT_OF[domain] ?? "state";
     if (isTime(state)) return "when";
-    return isWarmth(id) ? "temp" : unit === "%" ? "pct" : isPower(id) ? "power" : unit || number(state) !== null ? "unit" : "state";
+    return isWarmth(id) ? "temp" : unit === "%" ? "pct" : isPower(id) ? "power" : unit || measured ? "unit" : number(state) !== null ? "digits" : "state";
   }
-  const VALUES = new Set(["temp", "pct", "power", "unit", "when", "last", "event", "raw", "timer"]);
+  const VALUES = new Set(["temp", "pct", "power", "unit", "digits", "when", "last", "event", "raw", "timer"]);
   const readable = (text) => (/^[a-z\d]+(?:_[a-z\d]+)+$/.test(text) ? capital(text.replaceAll("_", " ")) : text);
   function inText(entity, value, attribute) {
     if (value === undefined || value === null) return "–";
     if (attribute) {
       if (isTime(value)) return when(value);
       if (typeof value === "boolean") return word(value ? "on" : "off");
-      if (number(value) !== null) return /temp/.test(attribute) ? temp(value) : decimal.format(value);
+      if (number(value) !== null) return /temp/.test(attribute) ? temp(value) : digits(value);
       return readable(String(word(value)));
     }
     const format = formatOf(entity);
@@ -613,15 +616,22 @@
     if (domainOf(entity.entity_id) === "binary_sensor") return FORMATS.binary(entity);
     return readable(String(word(value === "off" ? value : entity.attributes.hvac_action ?? value)));
   }
-  // The moment that a value is about: the one it names, when a timer ends or an event begins, else when the entity became what it is.
-  const momentOf = ({ attributes: { finishes_at: ends, next_event: next, start_time: begins }, last_changed: since }, value) => moment(
-    isTime(value) || /^\d{1,2}:\d{2}(?::\d{2})?$/.test(value) ? value : ends ?? next ?? begins ?? since);
+  // The moment that a value is about: the one it names, when a timer ends or an event begins, else when the entity became what
+  // it is. A length of time leads to the one that lies so far ahead, or behind.
+  const LENGTHS = { s: 1000, min: 60000, h: HOUR, d: 24 * HOUR };
+  function momentOf({ attributes, last_changed: since }, value, way) {
+    if (isTime(value) || /^\d{1,2}:\d{2}(?::\d{2})?$/.test(value)) return moment(value);
+    const length = number(value) * LENGTHS[attributes.unit_of_measurement];
+    if (length) return new Date(Date.now() + (["ago", "since"].includes(way) ? -length : length));
+    return moment(attributes.finishes_at ?? attributes.next_event ?? attributes.start_time ?? since);
+  }
   const DAY = { day: formatter(Intl.DateTimeFormat, { weekday: "long" }), date: formatter(Intl.DateTimeFormat, { day: "numeric", month: "long" }), time: clock };
   const WAYS = {
     when: (at, value) => when(at.toISOString(), isDate(value)),
     ago: (at) => ago(at.toISOString()),
     left: (at) => {
       const minutes = Math.ceil((at - Date.now()) / 60000);
+      if (minutes < 0) return ago(at.toISOString());
       return minutes < 60 ? left(at.toISOString()) : T.hoursLeft(Math.floor(minutes / 60), String(minutes % 60).padStart(2, "0"));
     },
     since: (at) => (daysAgo(at) > 1 ? T.forDays(daysAgo(at)) : T.lasts(lengthOf(Date.now() - at))),
@@ -629,7 +639,7 @@
   };
   const rounds = [0, 1, 2, 3].map((digits) => formatter(Intl.NumberFormat, { minimumFractionDigits: digits, maximumFractionDigits: digits }));
   function said(element) {
-    const [source, way = ""] = element.dataset.say.split(" ");
+    const [source, way = "", ...more] = element.dataset.say.split(" ");
     if (source === "now") return way in DAY ? DAY[way].format(new Date()) : `${DAY.day.format(new Date())}, ${DAY.date.format(new Date())}`;
     const [domain, name, ...path] = source.split(".");
     const id = `${domain}.${name}`;
@@ -638,23 +648,27 @@
     const value = path.length ? path.reduce((at, key) => at?.[key], entity.attributes) : entity.state;
     if (way === "volume") return FORMATS.volume(entity);
     if (way === "tile") return domain === "script" ? FORMATS.last(entity, entity.attributes.last_triggered) : (FORMATS[formatOf(entity)] ?? FORMATS.state)(entity, value, element);
+    // A ring or a drawing has no room for the word.
+    if (GONE.has(value) && element.closest("ring, svg")) return "–";
     if (GONE.has(value) || !way) return inText(entity, value, path.at(-1));
-    // Without its unit, for a card that writes that small beside it.
-    if (way === "number" && number(value) !== null) return decimal.format(value);
     if (way in WAYS) {
-      const at = momentOf(entity, value);
+      if (way === "left" && domain === "timer" && value !== "active" && !path.length) return FORMATS.timer(entity);
+      const at = momentOf(entity, value, way);
       return isNaN(at) ? "–" : WAYS[way](at, value);
     }
     if (number(value) === null) return inText(entity, value, path.at(-1));
-    const unit = path.length ? "" : entity.attributes.unit_of_measurement ?? "";
-    return `${rounds[way.slice(-1)].format(value)}${/^°[CF]$/.test(unit) ? "°" : unit && ` ${unit}`}`;
+    // Without its unit, for a card that writes that small beside it.
+    const unit = path.length || [way, ...more].includes("number") ? "" : entity.attributes.unit_of_measurement ?? "";
+    return `${(rounds[way.slice(-1)] ?? decimal).format(value)}${/^°[CF]$/.test(unit) ? "°" : unit && ` ${unit}`}`;
   }
 
   // What is on of a list: groups count by their members, each device once, and a heater while it heats. An entity followed by
   // >n counts itself while its number is above n, and one followed by =a|b in those of its states.
   const isOn = (id) => {
     const action = ha.attr(id, "hvac_action");
-    return action ? !["idle", "off"].includes(action) : ha.active(ha.state(id));
+    if (action) return !["idle", "off"].includes(action);
+    // The words of a choice or a text say nothing of on.
+    return !/^(?:input_)?(?:select|text)\./.test(id) && ha.active(ha.state(id));
   };
   const itemsOf = (list) => String(list ?? "").split(/\s+/).map((item) => {
     const [, id, above, states] = item.match(/^([^>=]+)(?:>(-?\d+(?:\.\d+)?)|=(.+))?$/) ?? [];
@@ -1091,7 +1105,7 @@
   const answered = new Map();
   function onceIn(name, question, ask) {
     const named = (JSON.stringify(question).match(/[a-z_]+\.\w+/g) ?? []).filter(valid).map((id) => ha.entity(id)?.last_updated);
-    const key = JSON.stringify([name, question, named]).replace(/(T\d\d:\d\d)[^"]*/g, "$1");
+    const key = JSON.stringify([name, question, named]).replace(/([T ]\d\d:\d\d)[^"]*/g, "$1");
     for (const [old, { at }] of answered) if (Date.now() - at > MINUTE) answered.delete(old);
     if (!answered.has(key)) {
       const answer = ask();
@@ -1100,20 +1114,92 @@
     }
     return answered.get(key).answer;
   }
-  const asking = Object.create(ha, {
-    call: { value: (action, ...rest) => (/\.get_\w+$/.test(action) ? onceIn(action, rest, () => ha.call(action, ...rest)) : ha.call(action, ...rest)) },
-    history: { value: (...asked) => onceIn("history", asked, () => ha.history(...asked)) },
-  });
   function script(run, id) {
     const section = document.getElementById(id ?? "");
     const card = section?.querySelector(":scope > .own") ?? document.querySelector("[data-malu-root]");
-    run((how) => draw(section ? `#${CSS.escape(id)}` : "[data-malu-root]", () => how()), asking, card);
+    const draws = [];
+    const redrawAll = () => draws.forEach((again) => again());
+    // What it reads outside of a draw, such as after an answer it waited for, has all it draws drawn again, too.
+    const read = new Set();
+    const reading = (name) => (of, ...rest) => {
+      if (!asker && valid(of) && !read.has(of)) {
+        read.add(of);
+        redrawAll();
+      }
+      return ha[name](of, ...rest);
+    };
+    // So does an answer, once the script went on with it, unless a draw waits for it itself.
+    const seen = new WeakSet();
+    let questions = null;
+    let waits = 0;
+    const drawAfter = (answer) => {
+      if (seen.has(answer)) return;
+      seen.add(answer);
+      answer.then(() => setTimeout(redrawAll), () => {});
+    };
+    const asking = (name) => (...question) => {
+      if (name === "call" && !/\.get_\w+$/.test(question[0])) return ha.call(...question);
+      const answer = onceIn(name, question, () => ha[name](...question));
+      if (questions) questions.push(answer);
+      else if (!waits) drawAfter(answer);
+      return answer;
+    };
+    const own = Object.fromEntries([
+      ...["state", "attr", "entity"].map((name) => [name, { value: reading(name) }]), ...["call", "history"].map((name) => [name, { value: asking(name) }]),
+    ]);
+    run((how) => {
+      let notes = [];
+      const again = draw(section ? `#${CSS.escape(id)}` : "[data-malu-root]", () => {
+        read.forEach((of) => ha.state(of));
+        const texts = new Set();
+        saying = texts;
+        questions = [];
+        try {
+          const drawing = how();
+          if (drawing instanceof Promise) {
+            waits += 1;
+            drawing.finally(() => { waits -= 1; });
+          } else {
+            questions.forEach(drawAfter);
+          }
+        } finally {
+          questions = null;
+          saying = null;
+          notes = told(texts, notes);
+        }
+      });
+      draws.push(again);
+      return again;
+    }, Object.create(ha, own), card);
   }
-  function note(text) {
-    const said = made(`<button class="note" popover="manual">${esc(text)}</button>`);
+
+  // Words at the top of the page until someone taps them. What a draw says every time stands there once, with the numbers of
+  // the last, and is back after a tap only when the draw had nothing of the kind to say in between.
+  let saying = null;
+  const note = (text) => void (saying ? saying.add(text) : raised(text));
+  const shapeOf = (text) => text.replace(/\d+(?:[.,:]\d+)*/g, "#");
+  function told(texts, before) {
+    const found = new Map();
+    for (const like of [String, shapeOf]) {
+      for (const text of texts) {
+        const known = before.find((each) => !found.has(text) && ![...found.values()].includes(each) && like(each.textContent) === like(text));
+        if (known) found.set(text, known);
+      }
+    }
+    return Array.from(texts, (text) => {
+      const said = found.get(text) ?? raised(text);
+      setText(said, text);
+      return said;
+    });
+  }
+  function raised(text) {
+    const notes = document.querySelector(".notes") ?? document.body.appendChild(made('<div class="notes" role="status"></div>'));
+    const same = all(".note", notes).find((each) => each.textContent === text);
+    if (same) return same;
+    const said = made(`<button class="note">${esc(text)}</button>`);
     said.addEventListener("click", () => said.remove());
-    document.body.append(said);
-    said.showPopover();
+    notes.append(said);
+    return said;
   }
 
   // What the parts give each other and scripts of one's own, each name once.

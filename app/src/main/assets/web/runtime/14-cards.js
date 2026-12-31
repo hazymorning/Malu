@@ -61,54 +61,73 @@ function tellAwaited(ids) {
 }
 
 const isShort = (source) => SHORT_FORM.test(source);
-const uncommented = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const closed = (source) => source.replace(SELF_CLOSED, "<$1$2></$1>");
 
+// What a script of a card looks for in the document lies in that card first, else on any page, also on one that waits to be
+// opened. A symbol may have the same name, but is never meant.
+const FINDS = /\bdocument\.(?=(?:getElementById|querySelector(?:All)?)\b)/g;
+function finders(id) {
+  const find = (selector) => {
+    const own = id === undefined ? [] : [...document.getElementById(id).querySelectorAll(selector)];
+    if (own.length) return own;
+    dispatchEvent(new CustomEvent("malu-place", { detail: { selector } }));
+    return [...document.querySelectorAll(selector)].filter((element) => !element.closest("symbol"));
+  };
+  return {
+    querySelectorAll: find,
+    querySelector: (selector) => find(selector)[0] ?? null,
+    getElementById: (name) => find(`#${CSS.escape(name)}`)[0] ?? null,
+  };
+}
+
 function unfold(fragment, section) {
-  const cards = fragment.querySelectorAll("card, page");
-  if (cards.length) {
-    const styles = Array.from(fragment.querySelectorAll("style"));
-    const css = styles.map((style) => uncommented(style.textContent)).join("\n");
+  const styles = Array.from(fragment.querySelectorAll("style"));
+  const named = styles.flatMap((style) => namesIn(style.textContent));
+  drawnIn.set(section, new Set([...namesOfDashboard(), ...named]));
+  if (fragment.querySelector("card, page")) {
+    named.forEach((name) => namesOfCards.add(name));
     const scripts = Array.from(fragment.querySelectorAll("script"));
-    // A style reaches a tile, but not what the tile is made of. What stands for the whole page elsewhere is the card here.
-    for (const style of styles) style.textContent = `@scope (#${CSS.escape(section.id)}) to (.tile > *) {\n${ofCard(style.textContent)}\n}`;
-    for (const script of scripts) script.textContent = `ha.script((draw, ha, card) => {\n${script.textContent}\n}, ${JSON.stringify(section.id)});`;
+    const page = fragment.querySelector("page, card[bare]");
+    const look = page ? noted(lookOf(page, styles.map((style) => style.textContent).join("\n"))) : "";
+    if (look) section.append(make("style", {}, look));
+    for (const style of styles) style.textContent = ofCard(style.textContent, section.id);
+    const id = JSON.stringify(section.id);
+    for (const script of scripts) script.textContent = `ha.script((draw, ha, card) => {\n${script.textContent.replace(FINDS, `ha.page(${id}).`)}\n}, ${id});`;
     fragment.append(...styles, ...scripts);
-    ownStyles.push(css);
-    for (const card of cards) unfoldCard(card, /(?:^|[\s,>+~}.])box(?![\w-])/.test(css));
-    if (scripts.length) follow(section);
   }
-  for (const top of [fragment, ...Array.from(fragment.querySelectorAll("template"), ({ content }) => content)]) unfoldParts(top);
+  for (const top of [fragment, ...Array.from(fragment.querySelectorAll("template"), ({ content }) => content)]) unfoldParts(top, drawnIn.get(section));
+  follow();
 }
 
 // A page of its own, bare, has nothing around it that it did not bring.
-function unfoldCard(card, drawsBoxes) {
+function unfoldCard(card) {
   const title = take(card, "title");
   const bare = card.localName === "page" || card.hasAttribute("bare");
   hasOwnPage ||= bare;
   card.classList.add("own", bare ? "bare" : "grid");
-  card.toggleAttribute("data-boxes", drawsBoxes);
   if (title && !bare) card.prepend(make("div", { class: "section-head" }, make("h2", {}, title)));
 }
 
 const LONG_NAMES = { entity: "data-entity", tap: "data-action", data: "data-params", info: "data-info", match: "data-match" };
 const CONDITIONS = ["when", "on", "alert"];
 const LINKS = "a[href^='#']:not([href='#'], [data-view-link])";
-const PARTS = `tile:not(.tile), box:not([data-look]), chart:not(.chart), ring:not(:has(> svg)), icon:not(.icon), img[of], ${LINKS}, ${
-  [...Object.entries(LONG_NAMES).map(([short, long]) => `[${short}]:not([${long}])`), ...CONDITIONS.map((name) => `[${name}]`)].join()}`;
+const ELEMENTS = ":is(card, page):not(.own), tile:not(.tile), :is(box, ring):not([data-look]), chart:not(.chart), icon:not(:has(> svg))";
 
 // What names a device is lit while that is on, but for a key that does one thing only, such as turning it off.
 const FOLLOWS_DEVICE = "[data-entity]:not([data-on], [data-match], button[data-action]:not([data-action$='.toggle']))";
 
-// Everything of the short form in top, whether it stood in the module or a script of the card has just written it.
-function unfoldParts(top) {
+// Everything of the short form in top, whether it stood in the module or a script of the card has just written it. What the
+// card's own style lays out by a name stays as it is written.
+function unfoldParts(top, drawn = new Set()) {
+  for (const card of every(top, ":is(card, page):not(.own)")) unfoldCard(card);
   for (const tile of every(top, "tile:not(.tile)")) unfoldTile(tile);
-  for (const box of every(top, "box:not([data-look])")) unfoldBox(box);
+  for (const box of every(top, "box:not([data-look])")) unfoldBox(box, drawn);
+  for (const words of every(top, ".own :is(h1, h2, h3, h4, label, li, p):not([data-line], .chart *)")) unfoldWords(words, drawn);
   // A style finds any of these by a class of the same name, too.
   for (const element of every(top, "card, page, box, row, ring")) element.classList.add(element.localName);
   for (const chart of every(top, "chart:not(.chart)")) unfoldChart(chart);
-  for (const ring of every(top, "ring:not(:has(> svg))")) unfoldRing(ring);
-  for (const icon of every(top, "icon:not(.icon)")) unfoldIcon(icon, icon.getAttribute("name") ?? icon.textContent.trim());
+  for (const ring of every(top, "ring:not([data-look])")) unfoldRing(ring);
+  for (const icon of every(top, "icon:not(:has(> svg))")) unfoldIcon(icon, icon.getAttribute("name") ?? icon.textContent.trim());
   for (const image of every(top, "img[of]")) {
     image.dataset.pictureOf = take(image, "of").trim();
     if (!image.hasAttribute("alt")) image.alt = "";
@@ -119,9 +138,11 @@ function unfoldParts(top) {
   for (const element of every(top, "[tap]:not([data-entity])")) aimAtCard(element);
   for (const element of every(top, ":is(button, tile)[data-params]:not([data-match], [on])")) lightWhileChosen(element);
   for (const element of every(top, CONDITIONS.map((name) => `[${name}]`).join())) unfoldConditions(element);
-  for (const link of every(top, LINKS)) link.dataset.viewLink = addressOf(decoded(link.getAttribute("href")));
   for (const element of every(top, FOLLOWS_DEVICE)) if (element.closest(".own")) element.dataset.on = "";
-  for (const element of every(top, "[style*='vh']")) element.setAttribute("style", ofScreen(element.getAttribute("style")));
+  for (const element of every(top, "[style*='vh'], [style*='fixed'], [style*='sticky'], [style*='overflow'], [style*='safe-area']")) {
+    element.setAttribute("style", inWindow(fromTop(ofScreen(element.getAttribute("style")))));
+  }
+  for (const part of every(top, `.own :is(${BLOCKS}), :is(.own.grid, box) :is(${KEYS}, ${WORDS})`)) holdTogether(part.parentElement, drawn);
   unfoldValues(top);
 }
 
@@ -176,33 +197,79 @@ function unfoldTile(tile) {
   });
 }
 
-// The texts of a box lie close together, unless the card draws the box itself. Words that stand loose in it are one line with
-// what stands among them, such as a value.
-function unfoldBox(box) {
-  const drawn = box.matches("[data-boxes] *, [class], [id], [style]");
-  box.dataset.look = drawn ? "own" : "plain";
+const LEADS = "icon, svg, input:is([type='checkbox'], [type='radio'])";
+const isLoose = (node) => node.nodeType === Node.TEXT_NODE && node.data.trim() !== "";
+const isNamed = (element, drawn) =>
+  element.hasAttribute("style") || [element.localName, `#${element.id}`, ...Array.from(element.classList, (name) => `.${name}`)].some((name) => drawn.has(name));
+const isPlain = (element, drawn) => !element.matches("[class], [id]") && !isNamed(element, drawn);
+
+// The texts of a box lie close together, unless the card draws the box itself. Words that stand loose in it are one line.
+function unfoldBox(box, drawn) {
+  const plain = isPlain(box, drawn);
+  box.dataset.look = plain ? "plain" : "own";
   let line = [];
-  for (const node of drawn ? [] : [...box.childNodes, null]) {
-    if (node?.nodeType === Node.TEXT_NODE || node?.matches?.("a, b, big, em, i, icon, small, span, strong")) {
+  for (const node of plain ? [...box.childNodes, null] : []) {
+    if (node?.nodeType === Node.TEXT_NODE || node?.matches?.(`a, b, big, em, i, small, span, strong, ${LEADS}`)) {
       line.push(node);
       continue;
     }
-    if (line.some((each) => each.nodeType === Node.TEXT_NODE && each.data.trim())) {
-      line[0].before(make("p", {}));
-      line[0].previousSibling.append(...line);
-    }
+    if (line.some(isLoose)) joinWords(line, "p");
     line = [];
   }
 }
 
+// Loose words are one with what stands among them, such as a value. A symbol or a box to tick before them keeps its distance.
+function joinWords(nodes, name) {
+  const [first, ...rest] = nodes.filter((node) => isLoose(node) || node.nodeType === Node.ELEMENT_NODE);
+  const leads = first.matches?.(LEADS);
+  const line = make(leads && first.localName === "input" && !first.closest("label") ? "label" : name, leads ? { "data-line": "" } : {});
+  nodes[0].before(line);
+  if (leads) line.append(first, rest.length > 1 ? make("span", {}, ...nodes.slice(nodes.indexOf(rest[0]))) : rest[0]);
+  else line.append(...nodes);
+}
+
+// The row of a list has room between what it names and the value at its end, but none within a sentence.
+function unfoldWords(element, drawn) {
+  const said = [...element.childNodes].filter((node) => isLoose(node) || node.nodeType === Node.ELEMENT_NODE);
+  const leads = said.length > 1 && said[0].matches?.(LEADS);
+  const isSentence = element.localName === "li" && said.filter(isLoose).length > 1;
+  if (!(leads || isSentence) || !isPlain(element, drawn) || said.some((node) => node.matches?.("button, div, ol, p, row, section, table, ul"))) return;
+  const row = element.localName === "li" && !isSentence;
+  joinWords(row ? said.slice(0, 2) : [...element.childNodes], "span");
+}
+
+// What only holds things together, such as a <div> around two tiles, lays them out as the card does. One that the card draws
+// itself keeps them apart.
+const BLOCKS = "tile, .tile, box, chart, .chart, ring, row";
+const KEYS = "button:not(.tile), input, select, textarea";
+const WORDS = "b, big, h1, h2, h3, h4, p, small, strong";
+const HOLDERS = ":is(article, aside, div, footer, form, header, main, page, section):not([data-look], .section-head, .tile *, .chart, .chart *, ring > *)";
+function holdTogether(holder, drawn) {
+  if (!holder?.matches(HOLDERS)) return;
+  const holds = (parts) => holder.querySelector(`:scope > :is(${parts})`) !== null;
+  if (!isPlain(holder, drawn)) {
+    if (holds(holder.closest(".own.grid, box") ? `${BLOCKS}, ${KEYS}` : BLOCKS)) holder.dataset.look = "own";
+  } else if (![...holder.childNodes].some((node) => isLoose(node) || node.matches?.("a, br, em, i, icon, label, span"))) {
+    holder.dataset.look = "plain";
+  }
+  if (holder.dataset.look && holds("tile, .tile") && !holder.matches("page") && !isNamed(holder, drawn)) holder.classList.add("grid");
+}
+
 function unfoldChart(chart) {
   const id = take(chart, "entity")?.trim() ?? "";
-  if (chart.textContent.trim()) {
-    const title = make("h3", {}, ...chart.childNodes);
+  const title = chart.textContent.trim() ? make("h3", {}, ...chart.childNodes) : null;
+  if (title) {
     if (chart.hasAttribute("when")) title.setAttribute("when", chart.getAttribute("when"));
+    unfoldConditions(title, id);
     chart.before(title);
   }
   chart.classList.add("chart", "plain");
+  unfoldConditions(chart, id);
+  if (title && chart.parentElement.localName === "row") {
+    const holder = make("div", {});
+    title.before(holder);
+    holder.append(title, chart);
+  }
   onceKnown(id, ({ unit_of_measurement: unit, state_class: measured }, known) => {
     if (!known) return;
     if (unit === undefined && measured === undefined) chart.dataset.kind = "band";
@@ -211,12 +278,18 @@ function unfoldChart(chart) {
 }
 
 function unfoldRing(ring) {
+  ring.dataset.look = "ring";
   const inside = make("div", {}, ...ring.childNodes);
   const circle = '<circle cx="50" cy="50" r="46" pathLength="100"/>';
   ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${circle}${circle}</svg>`;
   ring.append(inside);
-  const [value, max] = [ring.getAttribute("value") ?? 0, ring.getAttribute("max") ?? 100];
-  ring.setAttribute("style", `${ring.getAttribute("style") ?? ""}; --value: ${value}; --max: ${max}`);
+  for (const name of ["value", "max"]) fillRing(ring, name);
+}
+
+// Until there is a number, the ring stays empty.
+function fillRing(ring, name) {
+  const value = ring.getAttribute(name) ?? "";
+  if (ring.matches("ring") && !value.includes("{{")) ring.style.setProperty(`--ring-${name}`, value);
 }
 
 function unfoldIcon(icon, name) {
@@ -251,10 +324,10 @@ function lightWhileChosen(key) {
 // when="on" shows an element only while its own device is on, when="sensor.x>60" while another one is as it says; on lights it
 // up, and alert has it warn. Of several conditions, parted by spaces, all must hold. An element's own device is the one it
 // names, else that of what it lies in, else the first of its card.
+const deviceOf = (element) =>
+  (element.closest("[data-entity]") ?? (element.closest(".own") ?? element.getRootNode()).querySelector("[data-entity]"))?.dataset.entity ?? "";
 const CONDITION = /^(!?)([a-z_]+\.\w+(?:\.\w+)?)?\s*(!?={1,2}|[<>]=?)?\s*(.*)$/s;
-function unfoldConditions(element) {
-  const named = element.closest("[data-entity]") ?? (element.closest(".own") ?? element.getRootNode()).querySelector("[data-entity], [data-chart]");
-  const own = named?.dataset.entity ?? named?.dataset.chart ?? "";
+function unfoldConditions(element, own = deviceOf(element)) {
   for (const name of CONDITIONS) {
     const text = take(element, name);
     if (text === null) continue;
@@ -269,14 +342,15 @@ function unfoldConditions(element) {
 
 // {{ sensor.x | when }} in a text says the value as Malu says it anywhere, in an attribute it is the plain value. What people
 // know from Home Assistant's own templates means the same here.
-const WAYS = /\|\s*(when|ago|left|since|time|day|date|round|number)\b(?:\(\s*(\d*)\s*\))?/;
+const WAYS = /\|\s*(when|ago|left|since|time|day|date|round|int)\b(?:\(\s*(\d*)\s*\))?/;
 function readValue(text) {
   const source = text.split("|")[0].trim()
     .replace(/^states\(\s*["'](.+?)["'].*\)$/, "$1")
     .replace(/^state_attr\(\s*["'](.+?)["']\s*,\s*["'](.+?)["']\s*\)$/, "$1.$2")
     .replace(/^states\.(\w+\.\w+)\.state$/, "$1");
   const [, way = "", digits = ""] = text.match(WAYS) ?? [];
-  return { source, way: way === "round" ? `round${Math.min(Number(digits), 3)}` : way };
+  const rounded = ["round", "int"].includes(way) ? `round${Math.min(Number(digits), 3)}` : way;
+  return { source, way: `${rounded}${/\|\s*number\b/.test(text) ? " number" : ""}`.trim() };
 }
 
 // Within a drawing, a part of a text is an element of the drawing.
@@ -317,42 +391,39 @@ function unfoldValues(top) {
   }
 }
 
-// The height of the screen is what the bars of the phone leave of it.
-const ofScreen = (css) => css.replace(/\b100[dsl]?vh\b/g, "var(--screen)");
-const ofCard = (css) => ofScreen(uncommented(css)).replace(/(?<=^|[{};,])(\s*)(?::root|html|body)(?=\s*[,{])/g, "$1:scope");
+// A link that names no page leads to an element of its own.
+function linkPages(top) {
+  for (const link of every(top, LINKS)) {
+    const view = viewNamed(decoded(link.getAttribute("href")));
+    if (view) link.dataset.viewLink = view;
+  }
+}
+addEventListener("click", (event) => {
+  const link = event.target instanceof Element && event.target.closest(`.own ${LINKS}`);
+  if (!link || event.defaultPrevented) return;
+  event.preventDefault();
+  link.closest(".own").querySelector(`#${CSS.escape(decoded(link.getAttribute("href")))}`)?.scrollIntoView({ behavior: "smooth" });
+});
 
-// What a script of the card writes becomes part of it before a frame shows it.
-function follow(section) {
-  new MutationObserver((records) => {
-    for (const { type, target, attributeName, addedNodes } of records) {
-      if (type === "attributes") {
-        if (target.matches("ring")) target.style.setProperty(`--${attributeName}`, target.getAttribute(attributeName));
-        continue;
-      }
-      for (const node of addedNodes) {
-        if (node.nodeType === Node.ELEMENT_NODE && node.isConnected && (every(node, PARTS).length || node.textContent.includes("{{"))) unfoldParts(node);
-      }
-    }
-  }).observe(section, { childList: true, subtree: true, attributes: true, attributeFilter: ["value", "max"] });
+// What a script writes in the short form becomes part of the page before a frame shows it, as does what it changes of a ring
+// or a symbol.
+let followed = false;
+function follow() {
+  if (followed) return;
+  followed = true;
+  Object.assign(ATTRIBUTE_HOOKS, {
+    value: (element) => fillRing(element, "value"),
+    max: (element) => fillRing(element, "max"),
+    name: (element) => element.matches("icon.icon") && unfoldIcon(element, element.getAttribute("name")),
+    icon: (element) => element.matches(".tile[icon]:has(> icon)") && unfoldIcon(element.querySelector(":scope > icon"), take(element, "icon")),
+  });
+  if (root) watchPage();
 }
 
-// A card may call a thing "day" or "value" although Malu does so too: Malu's look for that word then keeps away from what the
-// card holds, except for what a tile or a chart is made of. The style of a whole dashboard counts as well once that has a page
-// of its own.
-const ownStyles = [];
-let hasOwnPage = false;
-const SHARED = new Set(["on", "alert", "own", "bare", "grid", "wide", "tile", "icon", "chart", "section-head", "menu-bar"]);
-function keepNames() {
-  const given = hasOwnPage ? Array.from(document.querySelectorAll("style[data-stylesheet]:not([data-malu])"), (style) => uncommented(style.textContent)) : [];
-  const names = new Set([...given, ...ownStyles].join("\n").replace(/\{[^{}]*\}/g, "{}").match(/(?<=\.)[a-z][\w-]*/gi));
-  const own = [...names].filter((name) => !SHARED.has(name));
-  if (!own.length) return;
-  const named = new RegExp(`\\.(?:${own.join("|")})(?![\\w-])`, "g");
-  const keep = (rules) => {
-    for (const rule of rules) {
-      if (rule.selectorText?.match(named)) rule.selectorText = rule.selectorText.replace(named, "$&:where(:not(.own *:not(.tile *, .chart *)))");
-      if (rule.cssRules?.length) keep(rule.cssRules);
-    }
-  };
-  for (const { sheet } of document.querySelectorAll("style[data-malu]")) keep(sheet.cssRules);
+function unfoldInserted(node) {
+  const free = node.parentElement?.closest(".own") && !node.closest(".tile > *, .chart > *");
+  if (!free && !every(node, ELEMENTS).length) return;
+  unfoldParts(node, drawnIn.get(node.closest("[data-module]")));
+  linkPages(node);
+  bindTemplates(node, true);
 }

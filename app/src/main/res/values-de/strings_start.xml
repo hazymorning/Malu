@@ -6,7 +6,7 @@
     <string name="setup_concept">Dein Dashboard besteht aus Karten, die du jederzeit ändern kannst.</string>
     <string name="setup_malu">Malu-Dashboard</string>
     <string name="setup_recommended">Empfohlen</string>
-    <string name="setup_skip_line">Karten selbst hinzufügen</string>
+    <string name="setup_skip_line">Karten beschreiben oder auswählen</string>
     <string name="setup_connecting">Wird mit Home\u00A0Assistant verbunden</string>
     <string name="setup_building">Wird gebaut</string>
     <string name="start_built">Dein Dashboard ist fertig</string>

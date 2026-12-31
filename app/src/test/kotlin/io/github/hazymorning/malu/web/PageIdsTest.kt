@@ -70,6 +70,16 @@ class PageIdsTest {
     }
 
     @Test
+    fun aFunctionFromAnAnswerFindsWhatLiesOnAnyPage() {
+        fun served(content: String) = page(Block(id = "own", kind = BlockKind.SCRIPT, name = "Own", content = content)).scripts.values.single().content
+        assertEquals(
+            "${COMPILE_WHOLE}ha.script((draw, ha) => {\nha.page().querySelector(\"#a\").append(document.createElement(\"p\"))\n});",
+            served("ha.script((draw, ha) => {\ndocument.querySelector(\"#a\").append(document.createElement(\"p\"))\n});"),
+        )
+        assertEquals("one written by hand stays as it is", "${COMPILE_WHOLE}document.querySelector(\"#a\")", served("document.querySelector(\"#a\")"))
+    }
+
+    @Test
     fun aModulesNameIsWrittenAsItIs() {
         val name = "{{ input_text.door_code }} · Header"
         val html = page(lights.copy(name = name)).text()
@@ -85,7 +95,7 @@ class PageIdsTest {
         // What the page fetches comes before the styles and the states, so that it loads while the page reads those.
         val order = listOf(
             "<script defer ", "<link rel=\"preload\" href=\"/_malu/runtime.ab.js\" as=\"script\">",
-            "<link rel=\"stylesheet\" href=\"/_malu/base.cd.css\">", "<style data-stylesheet=\"Own\">", "id=\"malu-boot\"",
+            "<link rel=\"stylesheet\" href=\"/_malu/base.cd.css\">", "<style id=\"malu-insets\">", "<style data-stylesheet=\"Own\">", "id=\"malu-boot\"",
             "<script src=\"/_malu/runtime.ab.js\"></script>",
         ).map(html::indexOf)
         assertFalse(-1 in order)
@@ -95,12 +105,16 @@ class PageIdsTest {
     }
 
     @Test
-    fun whatSomeoneWritesWinsOverMalusOwnStyle() {
-        val given = Block(id = "basics", kind = BlockKind.STYLE, name = "Basics", content = "/* ${MaluStyle.MARK} */ p {}</style>")
-        val own = Block(id = "own", kind = BlockKind.STYLE, name = "Own", content = "b {}</style>")
-        val html = page(given, own).text()
-        assertTrue(html, "<style data-stylesheet=\"Basics\" data-malu>\n@layer malu {\n/* ${MaluStyle.MARK} */ p {}<\\/style>\n}\n</style>" in html)
-        assertTrue(html, "<style data-stylesheet=\"Own\">\nb {}<\\/style>\n</style>" in html)
+    fun aStyleWrittenByHandSharesTheLayerOfMalusOwnAndOneFromAnAnswerLiesAbove() {
+        fun style(name: String, content: String) = Block(id = name, kind = BlockKind.STYLE, name = name, content = content)
+        val html = page(
+            style("Basics", "/* ${MaluStyle.MARK} */ p {}</style>"),
+            style("Own", "@import url(\"a;b.css\");\nb {}</style>"),
+            style("Answer", "@layer own {\ni {}\n}"),
+        ).text()
+        assertTrue(html, "<style data-stylesheet=\"Basics\" data-malu>\n/* ${MaluStyle.MARK} */ @layer malu {\np {}<\\/style>\n}\n</style>" in html)
+        assertTrue(html, "<style data-stylesheet=\"Own\">\n@import url(\"a;b.css\");\n@layer malu {\nb {}<\\/style>\n}\n</style>" in html)
+        assertTrue(html, "<style data-stylesheet=\"Answer\">\n@layer own {\ni {}\n}\n</style>" in html)
     }
 
     @Test

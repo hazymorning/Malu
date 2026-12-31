@@ -112,13 +112,16 @@ internal class WishState(
         }
     }
 
+    /** A second tap, while the bar still shows, finds the wish gone. */
     fun keep(wish: Wish) {
+        if (graph.wishes.wish.value != wish) return
         val undo = graph.library.change { it.answered(wish, texts)?.library ?: it }
         graph.wishes.drop()
         toaster.say(R.string.wish_kept, undo = undo)
     }
 
     fun drop(wish: Wish) {
+        if (graph.wishes.wish.value != wish) return
         graph.wishes.drop()
         if (wish.answer != null) toaster.say(R.string.wish_dropped, undo = { graph.wishes.make(wish) })
     }

@@ -30,10 +30,12 @@ function parseModules() {
         reportError(error);
       }
     }
+    if (!fragment.querySelector(".own")) for (const style of fragment.querySelectorAll("style")) style.textContent = layered(style.textContent);
     const withView = Array.from(fragment.children).find((child) => child.hasAttribute("data-view"));
-    modules.push({ section, source, fragment, bound: short || source.includes("{{"), views: withView?.dataset.view.split(/\s+/) });
+    modules.push({ section, source, fragment, short, bound: short || source.includes("{{"), views: withView?.dataset.view.split(/\s+/) });
   });
-  keepNames();
+  for (const { fragment } of modules.filter(({ short }) => short)) linkPages(fragment);
+  placeStyles();
   focusedModule = modules[initial.focus] ?? null;
 }
 
@@ -74,12 +76,14 @@ function sortSections() {
 // Listeners of malu-modules find the new modules bound and hooked. Chromium takes no fragment as the context of an
 // XPath query, so the markup is bound once it is in its section.
 function insertModule(module) {
-  module.section.append(module.fragment);
+  module.section.prepend(module.fragment);
   module.fragment = null;
   if (module.bound) bindTemplates(module.section);
   hookChanges(observer.takeRecords());
   markView(module.section);
-  if (module.section.querySelector(STYLESHEETS)) reportLookSoon();
+  if (!module.section.querySelector(STYLESHEETS)) return;
+  if (side) takeSide(side, module.section);
+  reportLookSoon();
 }
 
 function announceModules(list) {
@@ -135,6 +139,7 @@ function decoded(hash) {
 
 // A page has the address that its title makes in small letters, and a link may name it by either: "#Kleines Bad" leads to
 // kleines-bad, "#Küche" to kueche.
+const viewNamed = (name) => [name, addressOf(name)].find((view) => modules.some((module) => module.views?.includes(view)));
 const SPELLED = { ä: "ae", ö: "oe", ü: "ue", ß: "ss" };
 const addressOf = (name) => name.toLowerCase().replace(/[äöüß]/g, (letter) => SPELLED[letter]).normalize("NFD").replace(/\p{M}/gu, "")
   .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
@@ -143,8 +148,7 @@ const addressOf = (name) => name.toLowerCase().replace(/[äöüß]/g, (letter) =
 function requestedView() {
   const name = decoded(location.hash);
   if (!name) return startView();
-  const known = (view) => modules.some((module) => module.views?.includes(view)) || viewLinks().some((link) => link.dataset.viewLink === view);
-  return [name, addressOf(name)].find(known) ?? startView();
+  return viewNamed(name) ?? viewLinks().find((link) => link.dataset.viewLink === name)?.dataset.viewLink ?? startView();
 }
 
 function markView(scope) {
@@ -165,6 +169,8 @@ function showView() {
   if (name === null) delete html.dataset.view;
   else html.dataset.view = name;
   for (const module of modules) module.section.hidden = focusedModule ? module !== focusedModule : !belongsToView(module, name);
+  // Before what is new goes in, as every change of side has all of it looked up again.
+  followLook();
   markView(document);
   insertModules(modules.filter((module) => isPending(module) && belongsToView(module, name)));
   reportScrolled();

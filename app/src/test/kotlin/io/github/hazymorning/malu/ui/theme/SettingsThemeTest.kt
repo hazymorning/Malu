@@ -114,9 +114,17 @@ class SettingsThemeTest {
         val night = css.substring(css.indexOf("@media (prefers-color-scheme: dark)"))
         val day = css.substring(0, css.indexOf("@media"))
         val given = Regex("""--malu-([a-z-]+): var\(--([a-z-]+)\);""").findAll(css).associate { it.groupValues[1] to it.groupValues[2] }
-        fun value(block: String, role: String): String =
-            checkNotNull(Regex("""--${given.getValue(role)}: ([^;]+);""").find(block)) { "no ${given[role]}" }.groupValues[1]
-        fun color(block: String, role: String) = (0xFF000000 or value(block, role).removePrefix("#").toLong(16)).toInt()
+        fun value(block: String, name: String): String = checkNotNull(Regex("""--$name: ([^;]+);""").find(block)) { "no $name" }.groupValues[1]
+        fun tone(block: String, name: String): Int {
+            val text = value(block, name)
+            val (color, share, ground) = MIX.matchEntire(text)?.destructured ?: return text.removePrefix("#").toInt(16)
+            val below = tone(block, ground)
+            return listOf(16, 8, 0).sumOf { shift ->
+                fun channel(of: Int) = of shr shift and 0xFF
+                (channel(color.toInt(16)) * share.toInt() + channel(below) * (100 - share.toInt()) + 50) / 100 shl shift
+            }
+        }
+        fun color(block: String, role: String) = 0xFF000000.toInt() or tone(block, given.getValue(role))
         for ((look, block) in listOf(MaluLook to day, MaluNightLook to night)) {
             assertEquals(color(block, "page"), look.page)
             assertEquals(color(block, "surface"), look.surface)
@@ -124,7 +132,7 @@ class SettingsThemeTest {
             assertEquals(color(block, "ink"), look.ink)
             assertEquals(color(block, "ink-muted"), look.inkMuted)
         }
-        assertEquals(value(day, "radius").removeSuffix("px").toFloat(), MaluLook.radius)
+        assertEquals(value(day, given.getValue("radius")).removeSuffix("px").toFloat(), MaluLook.radius)
         assertEquals(MaluLook.radius, MaluNightLook.radius)
     }
 
@@ -285,5 +293,10 @@ class SettingsThemeTest {
         assertEquals(RoundedCornerShape(6.dp), square.extraLarge)
         assertEquals(RoundedCornerShape(48.dp), settingsShapes(999f).large)
         assertEquals(RoundedCornerShape(48.dp), settingsShapes(33554400f).large)
+    }
+
+    private companion object {
+        /** A tone that follows from the one below it. */
+        val MIX = Regex("""color-mix\(in srgb, #(\w{6}) (\d+)%, var\(--([a-z-]+)\)\)""")
     }
 }

@@ -249,12 +249,12 @@ section > :is(.grid, .chips, .chart, .days, .camera, .hint) + :is(.grid, .chips,
 .grid {
   --columns: 2;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(var(--card), 100% / var(--columns) - var(--gap)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--card-width), 100% / var(--columns) - var(--gap)), 1fr));
   gap: var(--gap);
 }
 
 .grid.three {
-  --card: 128px;
+  --card-width: 128px;
   --columns: 3;
 }
 
@@ -866,13 +866,23 @@ img.coming {
   --face: transparent;
 }
 
-.sheet .hint {
+/* The details of a device in a sheet look as they do in a view of their own. */
+.sheet:where(:not(.details)) .hint {
   margin-bottom: var(--space-section);
 }
 
-.sheet .grid {
+.sheet:where(:not(.details)) .grid {
   display: flex;
   flex-direction: column;
+}
+
+.details > .section-head {
+  gap: var(--space-row);
+}
+
+.details .info-where {
+  font: var(--type-hint);
+  color: var(--ink-muted);
 }
 
 .search {
@@ -927,7 +937,7 @@ img.coming {
 }
 
 /* In a sheet's list what is chosen lies flat. */
-.sheet :is(.grid, .search) {
+.sheet:where(:not(.details)) :is(.grid, .search) {
   --shadow-on: none;
   --shadow-off: none;
 }
@@ -938,7 +948,7 @@ img.coming {
 }
 
 /* A word over a part of a list is no title: it is small, and the list's own gap lies below it. */
-.sheet h3, .todo h3 {
+.sheet:where(:not(.details)) h3, .todo h3 {
   margin: var(--space-row) 0 0;
   font: var(--type-status);
   font-weight: 600;
@@ -1045,12 +1055,18 @@ html.malu-editing .menu-bar {
   justify-content: space-evenly;
 }
 
+.menu-bar:has(> :nth-child(6)) {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 .menu-bar a, .menu-bar button {
   --at: 6px;
   position: relative;
   display: grid;
   place-items: center;
   flex: 0 1 58px;
+  min-width: 36px;
   height: 48px;
   border-radius: var(--radius-inner);
   color: var(--ink-muted);
@@ -1208,7 +1224,7 @@ html::view-transition-new(malu-menu):only-child {
   color: var(--ink);
 }
 
-.own.grid > :not(.tile, [half]) {
+:is(.own, [data-look]).grid > :not(.tile, [half]) {
   grid-column: 1 / -1;
 }
 
@@ -1222,6 +1238,28 @@ html::view-transition-new(malu-menu):only-child {
 
 .own.grid > .section-head + h3 {
   margin-top: 0;
+}
+
+/* What only holds things together lays them out as what it lies in does, and what the card draws itself keeps them apart. */
+:where([data-look="own"]:not(box)) {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+[data-look="plain"]:not(box, .grid) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  min-width: 0;
+}
+
+.own.grid > :not(.section-head) + :is([data-look="plain"]:not(box), row):has(> :is(h1, h2, h3, h4):first-child, > [data-look="plain"] > h3:first-child) {
+  margin-top: calc(var(--space-section) - var(--gap));
+}
+
+row > div:has(> .chart) {
+  align-self: start;
 }
 
 /* A card that shows only at times leaves no room behind. */
@@ -1269,30 +1307,30 @@ row {
 }
 
 /* Plain HTML in a box looks as everything else does. */
-box :where(h1, h2, h3, h4, p, big, strong, b, small) {
+:is(box, :where([data-look="plain"])) :where(h1, h2, h3, h4, p, big, strong, b, small) {
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-box :where(h1) {
+:is(box, :where([data-look="plain"])) :where(h1) {
   font: var(--type-heading);
   letter-spacing: -0.01em;
 }
 
-box :where(h2, big) {
+:is(box, :where([data-look="plain"])) :where(h2, big) {
   font: var(--type-value);
 }
 
-box :where(h3, h4) {
+:is(box, :where([data-look="plain"])) :where(h3, h4) {
   font: var(--type-title);
 }
 
-box :where(strong) {
+:is(box, :where([data-look="plain"])) :where(strong) {
   font: var(--type-name);
 }
 
-:where(.own.grid > small, box small, ring small) {
+:where(.own.grid > small, box small, ring small, [data-look="plain"] > small) {
   font: var(--type-status);
   color: var(--ink-muted);
 }
@@ -1303,12 +1341,33 @@ box :where(p, li, td) > :is(strong, b) {
 }
 
 /* Lines of text that follow each other belong together. */
-box[data-look="plain"] > :where(strong, b, big, small, p) + :where(strong, b, big, small, p) {
+[data-look="plain"] > :where(strong, b, big, small, p) + :where(strong, b, big, small, p) {
   margin-top: calc(var(--space-line) - var(--space-row));
 }
 
-box[data-look="plain"] > :where(h1, h2, h3, h4) + :where(strong, b, big, small, p) {
+[data-look="plain"] > :where(h1, h2, h3, h4) + :where(strong, b, big, small, p) {
   margin-top: calc(var(--space-tight) - var(--space-row));
+}
+
+/* Words keep their distance to a symbol or a box to tick before them, and to a field below them. */
+[data-line] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+}
+
+[data-line] > * {
+  flex: none;
+}
+
+[data-line] > span:last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+:is(.own.grid, box) label:where(:not([data-line]):has(> :is(input, select, textarea))) {
+  display: grid;
+  gap: var(--space-tight);
 }
 
 box hr {
@@ -1335,9 +1394,11 @@ box :where(ul, ol) {
 }
 
 box :where(li) {
+  --malu-line: 1px;
+  --malu-across: center;
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: var(--malu-across);
   gap: var(--space-row);
 }
 
@@ -1347,6 +1408,7 @@ box :where(table) {
 }
 
 box :where(th, td) {
+  --malu-line: 1px;
   padding: 0;
   text-align: right;
 }
@@ -1362,7 +1424,7 @@ box :where(th) {
 
 box li:not([hidden]) ~ li, box tr:not([hidden]) ~ tr > * {
   padding-top: var(--space-inline);
-  border-top: 1px solid var(--hairline);
+  border-top: var(--malu-line) solid var(--hairline);
 }
 
 box li:has(~ li:not([hidden])), box tr:has(~ tr:not([hidden])) > th, box tr:has(~ tr:not([hidden])) > td {
@@ -1401,7 +1463,7 @@ box li:has(> button:only-child) {
   padding: 0;
 }
 
-box li > button:only-child:not(.tile, .chip, .scene) {
+:is(.own.grid, box) li > button:only-child:not(.tile, .chip, .scene) {
   justify-content: flex-start;
   width: 100%;
   padding-inline: 0;
@@ -1473,14 +1535,26 @@ box progress::-webkit-progress-value {
   --tint: var(--glow);
 }
 
-box > .chart {
+box .chart {
   padding: 0;
   outline: 0;
   background: none;
   box-shadow: none;
 }
 
-/* A ring around what it is about, filled as far as its value goes. */
+/* A ring around what it is about, filled as far as its value goes, and empty as long as that is no number. */
+@property --ring-value {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --ring-max {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 100;
+}
+
 ring {
   position: relative;
   display: grid;
@@ -1507,8 +1581,8 @@ ring > svg > circle {
 ring > svg > circle + circle {
   stroke: var(--tint, var(--glow));
   stroke-linecap: round;
-  stroke-dasharray: calc(clamp(0, var(--value) / var(--max), 1) * 100) 200;
-  opacity: min(1, var(--value) * 1000);
+  stroke-dasharray: calc(clamp(0, var(--ring-value) / var(--ring-max), 1) * 100) 200;
+  opacity: min(1, var(--ring-value) * 1000);
   transition: stroke-dasharray var(--time-move) var(--ease-enter);
 }
 
@@ -1546,15 +1620,20 @@ row > ring :where(big) {
   color: var(--heat);
 }
 
-/* A word at the top of the page, until someone taps it. */
-.note[popover] {
+/* Words at the top of the page, until someone taps them. */
+.notes {
   position: fixed;
   inset: calc(var(--malu-inset-top, 0px) + var(--space-float)) var(--edge) auto;
-  width: auto;
-  margin: 0;
+  z-index: 11;
+  display: grid;
+  gap: var(--gap);
+  pointer-events: none;
+}
+
+.notes > .note {
   padding: var(--space-row) var(--space-inset);
-  border: 0;
   border-radius: var(--radius);
+  pointer-events: auto;
   background: var(--popup);
   box-shadow: var(--shadow-popup);
   color: var(--ink);
@@ -1583,17 +1662,53 @@ html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare) > .module:no
 }
 
 html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare):has(> .module:not([hidden]) > :is(.own.grid, section, header, div, nav:not(.menu-bar))) {
+  --malu-room: 0px;
   padding-bottom: calc(var(--menu-height) + var(--mini, 0px));
   background: var(--page);
 }
 
+/* The --malu-room for Malu's bars at its lower end is no padding, which the page may well set itself. For what lies in it the
+   screen ends above them. */
 .own.bare {
-  --width: calc(100vw - var(--menu-width));
+  --malu-width: calc(100vw - var(--menu-width));
+  --malu-window: var(--malu-screen);
   position: relative;
-  display: flow-root;
-  min-height: var(--screen);
-  padding-bottom: calc(var(--menu-height) + var(--mini, 0px));
+  min-height: var(--malu-screen);
+  border-bottom: var(--malu-room, calc(var(--menu-height) + var(--mini, 0px))) solid transparent;
   background: var(--page);
+  background-origin: border-box !important;
+}
+
+.own.bare > :not(dialog, [popover]) {
+  --malu-screen: calc(var(--malu-window) - var(--menu-height) - var(--mini, 0px));
+}
+
+/* What opens over the page covers Malu's bars and scrolls by itself. */
+.own :where(dialog, [popover]) {
+  --malu-screen: calc(100dvh - var(--malu-inset-top, 0px) - var(--malu-inset-bottom, 0px));
+  --menu-height: 0px;
+  --mini: 0px;
+  --malu-over: 0px;
+  --malu-under: 0px;
+}
+
+:where(.own.bare:not([data-look])) {
+  display: flow-root;
+}
+
+/* The lines of large words stand closer together than those of a text, and a key that the page draws has Malu's corners. */
+:where(.own.bare :is(h1, h2, h3, big)) {
+  line-height: 1.2;
+}
+
+:where(.own.bare button) {
+  border-radius: var(--radius-inner);
+}
+
+/* Tiles that lie on it without a card keep their distance from the edges, too. */
+.own.bare[data-look] {
+  align-content: start;
+  padding: var(--space-section) var(--edge);
 }
 
 /* While the user edits, it lies on the dashboard's color like every card, with its name above it. */
@@ -1602,7 +1717,8 @@ html.malu-editing body {
 }
 
 html.malu-editing .own.bare {
-  --width: calc(100vw - var(--menu-width) - 2 * var(--edge));
+  --malu-width: calc(100vw - var(--menu-width) - 2 * var(--edge));
+  --malu-room: 0px;
 }
 
 /* If it brings a bar of its own, Malu's steps aside for it. */
@@ -1617,9 +1733,10 @@ html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare :is(nav, .mal
 
 /* A card in it keeps its distance from what stands around it, and from the edge where it would reach that. */
 .bare .own.grid {
-  padding-inline: clamp(0px, var(--edge) - 99 * (var(--width) - 100%), var(--edge));
+  padding-inline: clamp(0px, var(--edge) - 99 * (var(--malu-width) - 100%), var(--edge));
 }
 
-.bare > .own.grid {
+.own.bare > .own.grid {
+  --malu-screen: calc(var(--malu-window) - var(--menu-height) - var(--mini, 0px) - 2 * var(--space-section));
   margin-block: var(--space-section);
 }

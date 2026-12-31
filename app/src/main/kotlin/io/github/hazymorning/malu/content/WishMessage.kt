@@ -74,7 +74,8 @@ class WishMessage(private val frame: String, private val texts: Cards.Texts) {
 
     private fun pages(cards: List<Block>): String? {
         val byView = LinkedHashMap<String, MutableList<String>>()
-        for (card in cards) for (view in Cards.viewsOf(card.content)) byView.getOrPut(view, ::mutableListOf) += plain(card.name, MOST_NAME)
+        // The details belong to no page, whatever view they show in.
+        for (card in cards) for (view in Cards.viewsOf(card.content) - Examples.INFO) byView.getOrPut(view, ::mutableListOf) += plain(card.name, MOST_NAME)
         return byView.entries.joinToString("\n") { (view, names) -> "- `#$view`: ${names.joinToString(", ")}" }.ifEmpty { null }
     }
 

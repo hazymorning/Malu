@@ -102,10 +102,11 @@ class MaluStyleTest {
     @Test
     fun everyTextHasATypeOfTheStyle() {
         // One of a kind: the numbers of a dial, the letter of a portrait and the greeting, which shrinks to its line. The two
-        // words that unfold more are lines as high as a glyph, so that a finger finds them.
+        // words that unfold more are lines as high as a glyph, so that a finger finds them. On a page of its own the size of
+        // large words is its own, too, and their lines go with that.
         val special = setOf(
             ".dial-value", ".dial-value .unit", ".dial.vacuum .dial-value .unit, .dimmer .dial-value .unit", ".portrait",
-            ".greeting h1.climate", ".more > summary", ".todo-more",
+            ".greeting h1.climate", ".more > summary", ".todo-more", ":where(.own.bare :is(h1, h2, h3, big))",
         )
         assertEquals(special, rules().filter { (_, declared) -> Regex("""(?:font-size|line-height):""").containsMatchIn(declared) }.map { it.first }.toSet())
     }

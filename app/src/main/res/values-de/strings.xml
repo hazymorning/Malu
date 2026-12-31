@@ -220,6 +220,7 @@
     <string name="wish_paste">Antwort einfügen</string>
     <string name="wish_no_answer">In der Zwischenablage ist noch keine Antwort mit Code.</string>
     <string name="wish_preview">Passt nicht? Schreib im selben Chat weiter.</string>
+    <string name="wish_replaces">Das ersetzt dein ganzes Dashboard.</string>
     <string name="wish_keep">Behalten</string>
     <string name="wish_kept">Dashboard geändert</string>
     <string name="wish_dropped">Vorschau verworfen</string>

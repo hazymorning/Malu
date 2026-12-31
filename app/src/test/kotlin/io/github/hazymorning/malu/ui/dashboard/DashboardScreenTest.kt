@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -139,7 +140,10 @@ class DashboardScreenTest {
         copyElsewhere(answer)
         waitFor { "Tea" in page.load() }
         assertEquals("the library waits for the user", listOf("Lights"), cards())
-        tap("wish-keep")
+        // The bar can still be tapped while it leaves.
+        rule.mainClock.autoAdvance = false
+        repeat(2) { tap("wish-keep") }
+        rule.mainClock.autoAdvance = true
         waitFor { graph.wishes.wish.value == null }
         assertEquals(listOf("Lights", "Tea"), cards())
         rule.onNodeWithTag("wish-keep").assertDoesNotExist()
@@ -162,6 +166,21 @@ class DashboardScreenTest {
         tap("wish-drop")
         waitFor { "Coffee" !in page.load() }
         assertEquals(listOf("Lights"), cards())
+    }
+
+    @Test
+    fun thePreviewTellsWhenItTakesThePlaceOfTheWholeDashboard() {
+        fun shows(text: Int) = rule.onAllNodesWithText(rule.activity.getString(text), substring = true).fetchSemanticsNodes().isNotEmpty()
+        page.load()
+        showScreen()
+        wished = Wish("Tea", Wish.About.Dashboard)
+        waitFor { graph.wishes.wish.value != null }
+        copyElsewhere(answer)
+        waitFor { "Tea" in page.load() && shows(R.string.wish_preview) }
+        assertFalse("a card joins what is there", shows(R.string.wish_replaces))
+        copyElsewhere("<dashboard><page title=\"Tea\"><card>all</card></page></dashboard>")
+        waitFor { "Lights" !in page.load() && shows(R.string.wish_replaces) }
+        assertTrue("and still tells how to go on", shows(R.string.wish_preview))
     }
 
     @Test
@@ -188,6 +207,19 @@ class DashboardScreenTest {
         waitFor { behind == Color.BLACK to Color.WHITE }
         editing = true
         waitFor { behind == Color.WHITE to Color.WHITE }
+    }
+
+    @Test
+    fun aViewWithALookOfItsOwnHasTheBarsFollowButTheNextStartGoesWithTheFirst() {
+        page.load()
+        showScreen()
+        say("hello")
+        say("look", """"dark":false,"look":{"page":"#ffffff"}""")
+        waitFor { behind == Color.WHITE to Color.WHITE }
+        say("view", """"away":true,"view":"cinema"""")
+        say("look", """"dark":false,"look":{"page":"#000000"}""")
+        waitFor { behind == Color.BLACK to Color.BLACK }
+        assertEquals(Color.WHITE, graph.settings.settings.value.dashboardLook(dark = false)?.page)
     }
 
     @Test

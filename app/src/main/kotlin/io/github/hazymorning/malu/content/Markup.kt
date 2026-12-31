@@ -77,32 +77,52 @@ internal object Markup {
     }
 
     private val FENCE = Regex("""```([a-zA-Z]*)[^\n]*\n([\s\S]*?)(?:```|$)""")
-    private val FIRST = Regex("""<(?:!doctype|html|dashboard|${SHORT.joinToString("|")}|nav|style|script|section|header|main|article|aside|div|svg|button|figure|form|ul|table)\b""", RegexOption.IGNORE_CASE)
+
+    /** Elements that hardly stand in a message unless it is code. */
+    private val TELLING = "!doctype|html|dashboard|${SHORT.joinToString("|")}|nav|style|script|section|header|main|article|aside|div|svg|button|figure|form|ul|table"
+    private val FIRST = Regex("""<(?:$TELLING)\b""", RegexOption.IGNORE_CASE)
+
+    /** What begins with an element is code from there on, also with one that could stand in a message. */
+    private val MARKUP_START = Regex(
+        """\s*+(?:<!--[\s\S]*?-->\s*+)*+<(?:$TELLING|h[1-6]|p|a|b|i|em|strong|small|big|span|img|picture|canvas|video|iframe|label|input|select|textarea|""" +
+            """progress|meter|details|dialog|template|footer|fieldset|ol|dl|pre|blockquote|hr|time)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val SCRIPT_START = Regex(
+        """\s*+(?:(?:/\*[\s\S]*?\*/|//[^\n]*)\s*+)*+(?:(?:const|let|var)\s+[^\s=;][^=;\n]*=|\(?(?:async\s+)?function\s*\w*\s*\(|\(?(?:async\s*)?\([^\n()]*\)\s*=>|""" +
+            """(?:ha|document|window|localStorage)\.\w+\s*[(.\[=]|(?:draw|addEventListener|setInterval|setTimeout)\()""",
+    )
+    private val STYLES = setOf("css", "scss", "less")
+    private val SCRIPTS = setOf("js", "javascript", "mjs", "jsx", "ts", "typescript")
+    private val MARKUPS = setOf("", "html", "htm", "xhtml", "xml", "svg", "vue", "jinja", "text", "txt", "plaintext")
     private val STYLE_COMMENT = Regex("""/\*[\s\S]*?\*/""")
     private val SELECTOR = Regex("""(?::root|@|[.#*]|\w)[^{};]*\{[^{}]*[:{]""")
-    private val CALLS = Regex("""\b(?:ha\.\w+|draw)\(""")
     private val DOCUMENT = Regex("""<(?:html|body)\b""", RegexOption.IGNORE_CASE)
     private val HEAD = Regex("""<head\b[\s\S]*?</head>""", RegexOption.IGNORE_CASE)
     private val BODY = Regex("""<body\b[^>]*>([\s\S]*?)(?:</body>|$)""", RegexOption.IGNORE_CASE)
     private val DOCTYPE = Regex("""<!doctype[^>]*>""", RegexOption.IGNORE_CASE)
 
-    /** The code in what an AI wrote, without the words around it and without the frame of a document of its own. */
+    /** The code in what an AI wrote, without the words around it. */
     fun codeIn(text: String): String? {
-        val blocks = FENCE.findAll(text).map { it.groupValues[2] }.toList().ifEmpty { listOf(text) }.mapNotNull(::codeOf)
-        val code = blocks.joinToString("\n").ifBlank { return null }
+        val fenced = FENCE.findAll(text).map { it.groupValues[1].lowercase() to it.groupValues[2] }.toList()
+        return fenced.ifEmpty { listOf("" to text) }.mapNotNull { (language, block) -> codeOf(block, language)?.let(::unframed) }.joinToString("\n").ifBlank { null }
+    }
+
+    /** [code] without the frame of a document of its own. */
+    private fun unframed(code: String): String {
         if (!DOCUMENT.containsMatchIn(code)) return code
         val kept = HEAD.find(code)?.let { head -> top(head.value).flatMap { top(it.inner) }.filter { it.name == "style" || it.name == "script" } }.orEmpty()
         return (listOf(BODY.find(code)?.groupValues?.get(1) ?: code.replace(HEAD, "")) + kept.map { it.outer }).joinToString("\n").replace(DOCTYPE, "").trim()
     }
 
-    private fun codeOf(text: String): String? {
-        val first = FIRST.find(text)
-        return when {
-            first != null -> text.substring(first.range.first).trim()
-            CALLS.containsMatchIn(text) -> "<script>\n${text.trim()}\n</script>"
-            isRules(text) -> "<style>\n${text.trim()}\n</style>"
-            else -> null
-        }
+    /** Its beginning tells what a block is, or else the [language] it says it is in: a script may write elements itself. */
+    private fun codeOf(text: String, language: String): String? = when {
+        text.isBlank() -> null
+        MARKUP_START.matchesAt(text, 0) -> text.trim()
+        language in SCRIPTS || language in MARKUPS && SCRIPT_START.matchesAt(text, 0) -> "<script>\n${text.trim()}\n</script>"
+        language in STYLES || language in MARKUPS && isRules(text) -> "<style>\n${text.trim()}\n</style>"
+        language in MARKUPS -> FIRST.find(text)?.let { text.substring(it.range.first).trim() }?.takeIf { "</" in it || "/>" in it }
+        else -> null
     }
 
     private fun isRules(text: String): Boolean =

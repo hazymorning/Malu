@@ -1,7 +1,7 @@
 // Malu script: views. The scenes, the rooms and the people of the overview, its greeting, favorites and searches, and the pictures of cameras.
 (window.maluStyle ??= []).push((style) => {
   const {
-    html, all, valid, exists, domainOf, friendly, listOf, setText, fill, made, esc, svg, readJSON, answers, onServer, setPicture,
+    html, all, valid, exists, domainOf, friendly, listOf, setText, fill, made, esc, svg, readJSON, answers, onServer, setPicture, cover,
     formatter, clock, mean, WEATHER, number, temp, percent, word, moment, isDay, draw, isLit, TINTS, clamp, whiteTone, mix, rgb,
     T, texts, share, topicOf,
   } = style;
@@ -367,7 +367,7 @@
   draw("img[data-picture-of]", (image) => {
     const of = image.dataset.pictureOf;
     const room = of.replace(/^area\./, "");
-    if (of === room && valid(of)) return setPicture(image, ha.attr(of, "entity_picture"));
+    if (of === room && valid(of)) return setPicture(image, domainOf(of) === "media_player" ? cover(ha.entity(of)?.attributes ?? {}) : ha.attr(of, "entity_picture"));
     setPicture(image, Object.entries(areaPictures("") ?? {}).find(([name]) => spelled(name) === spelled(room))?.[1]);
   });
 

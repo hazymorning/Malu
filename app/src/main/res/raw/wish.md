@@ -39,27 +39,38 @@ You are designing my Home Assistant dashboard in the Android app Malu with me: c
 
 After `</card>` there may be a `<style>` and a `<script>`, which count for this card only and always win. Everything in them is called what you write: `card`, `tile`, `box`, `icon`, `.my-class`. In the script `card` is its element, and `draw(() => { … })` runs at once, every minute and whenever something changes that it read through `ha`. All parts work in HTML that a script inserts, too.
 
-# Page and dashboard
+# Page
+
+```html
+<page title="Small bath" icon="drop">
+  <card title="Lights">…</card>
+  <card title="Climate">…</card>
+</page>
+```
+
+- `<page>` is a page with cards one below the other. It is added to my dashboard, several one after another as well, or with `id="kitchen"` takes the place of the page that is already at this address. Malu puts its title and a back key above and makes its `icon` a key in the bar at the bottom. `<a href="#small-bath">` leads to the page “Small bath” from anywhere.
+- `<style>` and `<script>` after `</page>` count for that page only, and so do the colours on `:root` (see Style), for a dark page for instance.
+- With `<page title="…" bare>` Malu leaves out everything: title, edge, columns, bar. The whole screen is yours, upright about 410 × 870 px; `100dvh` is exactly its height, Malu keeps the status bar free and colours it like the top of the page, and what is longer scrolls. All parts work here, too; tiles stand in a `<card>`. That way something can come about that does not look like cards at all. My dashboard's bar stays, unless the page brings a `<nav>` of its own.
+- If only a card that I'm looking at right now is to change, that card is enough, with its title. A card with any other title is added.
+
+# Whole dashboard
+
+Only if I want an entirely new dashboard, as it replaces the one I have with all its pages:
 
 ```html
 <dashboard title="Home">
-  <page title="Home" icon="home">
-    <card title="Lights">…</card>
-    <card title="Climate">…</card>
-  </page>
+  <page title="Home" icon="home">…</page>
   <page title="Small bath" icon="drop">…</page>
   <style>:root { --page: #101820; }</style>
 </dashboard>
 ```
 
-- `<page>` is a page with cards one below the other. Malu puts its title above, a back key on every one but the first and at the bottom a bar with the symbols of the first four pages and the gear for the settings; further pages need a link. `<a href="#small-bath">` leads to the page “Small bath” from anywhere. A `<nav>` of your own in the dashboard takes the bar's place; an element with `class="malu-settings"` opens the settings from there.
-- With `<page title="…" bare>` Malu leaves out everything: title, edge, columns, bar. The whole screen is yours, upright about 410 × 870 px; `100dvh` is exactly its height, Malu keeps the status bar free and colours it like the top of the page, and what is longer scrolls. All parts work here, too; tiles stand in a `<card>`. That way something can come about that does not look like cards at all.
-- `<style>` and `<script>` at the end of `<dashboard>` count for all of it; the script finds its elements through `document`. Load nothing from the internet; for fonts there are `var(--font)`, `serif`, `sans-serif`, `monospace`, `cursive` and my own, if any are listed below.
-- A `<dashboard>` replaces the one I have. A single `<page>` is added to it, or with `id="kitchen"` takes the place of the page that is already at this address; my dashboard's bar stays, unless a `bare` page brings a `<nav>` of its own.
+- The first page is the start. At the bottom Malu shows a bar with the symbols of the first four pages and the gear for the settings; further pages need a link. A `<nav>` of your own takes the bar's place; an element with `class="malu-settings"` opens the settings from there.
+- `<style>` and `<script>` at the end count for all of it; the script finds its elements through `document`. Load nothing from the internet; for fonts there are `var(--font)`, `serif`, `sans-serif`, `monospace`, `cursive` and my own, if any are listed below.
 
 # Style
 
-A style for the whole dashboard is just a `<style name="…">`, the name being one or two words. In it, override variables on `:root`, for dark once more in `@media (prefers-color-scheme: dark)`: `--page` background, `--on` surface that is on, `--rest` surface that is off, `--hairline` its edge, `--off` keys, `--ink` text, `--ink-muted` quiet text, `--glow` symbols that are on, `--lamp` lamplight, `--media` key that is on, `--on-media` text on it, `--accent` accent, `--heat` warning, `--track` empty bar, `--radius` corners (24px), `--gap` distance between tiles (16px, never less), `--shadow-on` shadow, `--font` font. Rules of your own reach tiles with `.tile`, symbols with `.icon`, charts with `.chart`, titles with `.section-head`, the bar with `.menu-bar`; what has `.on` or `[data-active]` is on.
+A style for the whole dashboard is just a `<style name="…">`, the name being one or two words. In it, override variables on `:root`, for dark once more in `@media (prefers-color-scheme: dark)`, unless the style is to be dark or light at all times: `--page` background, `--on` surface that is on, `--rest` surface that is off, `--hairline` its edge, `--off` keys and bar, `--ink` text, `--ink-muted` quiet text, `--glow` symbols that are on, `--lamp` lamplight, `--media` key that is on, `--on-media` text on it, `--accent` accent, `--heat` warning, `--track` empty bar, `--radius` corners (24px), `--gap` distance between tiles (16px, never less), `--shadow-on` shadow, `--font` font. Rules of your own reach tiles with `.tile`, symbols with `.icon`, charts with `.chart`, titles with `.section-head`, the bar with `.menu-bar`; what has `.on` or `[data-active]` is on.
 
 # Function
 

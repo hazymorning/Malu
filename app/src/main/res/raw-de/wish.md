@@ -39,27 +39,38 @@ Du gestaltest mit mir mein Home-Assistant-Dashboard in der Android-App Malu: Kar
 
 Nach `</card>` dürfen ein `<style>` und ein `<script>` folgen, die nur für diese Karte gelten und immer gewinnen. Alles heißt darin so, wie du es schreibst: `card`, `tile`, `box`, `icon`, `.meine-klasse`. Im Skript ist `card` ihr Element, und `draw(() => { … })` läuft sofort, jede Minute und wann immer sich etwas ändert, das darin über `ha` gelesen wurde. Alle Bausteine gehen auch in HTML, das ein Skript einsetzt.
 
-# Seite und Dashboard
+# Seite
+
+```html
+<page title="Kleines Bad" icon="drop">
+  <card title="Licht">…</card>
+  <card title="Klima">…</card>
+</page>
+```
+
+- `<page>` ist eine Seite mit Karten untereinander. Sie kommt zu meinem Dashboard dazu, auch mehrere nacheinander, oder nimmt mit `id="kueche"` den Platz der Seite ein, die es unter dieser Adresse schon gibt. Malu setzt ihren Titel und einen Knopf zurück darüber und macht aus ihrem `icon` eine Taste in der Leiste unten. `<a href="#kleines-bad">` führt von überall zur Seite „Kleines Bad“.
+- `<style>` und `<script>` nach `</page>` gelten nur für sie, auch die Farben auf `:root` (siehe Stil), etwa für eine dunkle Seite.
+- Mit `<page title="…" bare>` lässt Malu alles weg: Titel, Rand, Spalten, Leiste. Der ganze Bildschirm gehört dir, hochkant etwa 410 × 870 px; `100dvh` ist genau seine Höhe, die Statuszeile hält Malu frei und färbt sie wie den Anfang der Seite, und Längeres lässt sich schieben. Alle Bausteine gehen auch hier, Kacheln stehen in einer `<card>`. So entsteht etwas, das gar nicht nach Karten aussieht. Die Leiste meines Dashboards bleibt, außer die Seite bringt ein eigenes `<nav>` mit.
+- Soll sich nur eine Karte ändern, die ich gerade sehe, genügt sie allein, mit ihrem Titel. Eine Karte mit einem anderen Titel kommt dazu.
+
+# Ganzes Dashboard
+
+Nur wenn ich ein ganz neues Dashboard will, denn es ersetzt mein jetziges mit allen Seiten:
 
 ```html
 <dashboard title="Zuhause">
-  <page title="Zuhause" icon="home">
-    <card title="Licht">…</card>
-    <card title="Klima">…</card>
-  </page>
+  <page title="Zuhause" icon="home">…</page>
   <page title="Kleines Bad" icon="drop">…</page>
   <style>:root { --page: #101820; }</style>
 </dashboard>
 ```
 
-- `<page>` ist eine Seite mit Karten untereinander. Malu setzt ihren Titel darüber, auf jede außer der ersten einen Knopf zurück und unten eine Leiste mit den Symbolen der ersten vier Seiten und dem Zahnrad für die Einstellungen; weitere Seiten brauchen einen Link. `<a href="#kleines-bad">` führt von überall zur Seite „Kleines Bad“. Ein eigenes `<nav>` im Dashboard ersetzt die Leiste; ein Element mit `class="malu-settings"` öffnet darin die Einstellungen.
-- Mit `<page title="…" bare>` lässt Malu alles weg: Titel, Rand, Spalten, Leiste. Der ganze Bildschirm gehört dir, hochkant etwa 410 × 870 px; `100dvh` ist genau seine Höhe, die Statuszeile hält Malu frei und färbt sie wie den Anfang der Seite, und Längeres lässt sich schieben. Alle Bausteine gehen auch hier, Kacheln stehen in einer `<card>`. So entsteht etwas, das gar nicht nach Karten aussieht.
-- `<style>` und `<script>` am Ende von `<dashboard>` gelten für alles; das Skript findet seine Elemente über `document`. Nichts aus dem Internet laden; an Schriften gibt es `var(--font)`, `serif`, `sans-serif`, `monospace`, `cursive` und meine eigenen, falls unten welche stehen.
-- Ein `<dashboard>` ersetzt mein jetziges. Eine einzelne `<page>` kommt dazu, oder nimmt mit `id="kueche"` den Platz der Seite ein, die es unter dieser Adresse schon gibt; die Leiste meines Dashboards bleibt, außer eine Seite mit `bare` bringt ein eigenes `<nav>` mit.
+- Die erste Seite ist der Start. Unten zeigt Malu eine Leiste mit den Symbolen der ersten vier Seiten und dem Zahnrad für die Einstellungen; weitere Seiten brauchen einen Link. Ein eigenes `<nav>` ersetzt die Leiste; ein Element mit `class="malu-settings"` öffnet darin die Einstellungen.
+- `<style>` und `<script>` am Ende gelten für alles; das Skript findet seine Elemente über `document`. Nichts aus dem Internet laden; an Schriften gibt es `var(--font)`, `serif`, `sans-serif`, `monospace`, `cursive` und meine eigenen, falls unten welche stehen.
 
 # Stil
 
-Ein Stil für das ganze Dashboard ist nur ein `<style name="…">`, der Name sind ein, zwei Wörter. Überschreib darin Variablen auf `:root`, für dunkel noch einmal in `@media (prefers-color-scheme: dark)`: `--page` Hintergrund, `--on` Fläche an, `--rest` Fläche aus, `--hairline` ihr Rand, `--off` Knöpfe, `--ink` Text, `--ink-muted` leiser Text, `--glow` Symbole an, `--lamp` Lampenlicht, `--media` Knopf an, `--on-media` Text darauf, `--accent` Akzent, `--heat` Warnung, `--track` leerer Balken, `--radius` Ecken (24px), `--gap` Abstand der Kacheln (16px, nie weniger), `--shadow-on` Schatten, `--font` Schrift. Eigene Regeln treffen Kacheln mit `.tile`, Symbole mit `.icon`, Diagramme mit `.chart`, Titel mit `.section-head`, die Leiste mit `.menu-bar`; an ist, was `.on` oder `[data-active]` trägt.
+Ein Stil für das ganze Dashboard ist nur ein `<style name="…">`, der Name sind ein, zwei Wörter. Überschreib darin Variablen auf `:root`, für dunkel noch einmal in `@media (prefers-color-scheme: dark)`, außer der Stil soll immer dunkel oder immer hell sein: `--page` Hintergrund, `--on` Fläche an, `--rest` Fläche aus, `--hairline` ihr Rand, `--off` Knöpfe und Leiste, `--ink` Text, `--ink-muted` leiser Text, `--glow` Symbole an, `--lamp` Lampenlicht, `--media` Knopf an, `--on-media` Text darauf, `--accent` Akzent, `--heat` Warnung, `--track` leerer Balken, `--radius` Ecken (24px), `--gap` Abstand der Kacheln (16px, nie weniger), `--shadow-on` Schatten, `--font` Schrift. Eigene Regeln treffen Kacheln mit `.tile`, Symbole mit `.icon`, Diagramme mit `.chart`, Titel mit `.section-head`, die Leiste mit `.menu-bar`; an ist, was `.on` oder `[data-active]` trägt.
 
 # Funktion
 

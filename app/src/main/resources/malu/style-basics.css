@@ -21,7 +21,7 @@
      fields lie on --off. */
   --on: #FFFFFF;
   --rest: transparent;
-  --off: #EFEAE2;
+  --off: color-mix(in srgb, #A7875B 10%, var(--page));
   --hairline: rgb(31 29 26 / .13);
   /* The level a card fills, on one that is on and on one at rest, and the second line of one that is on, which may lie
      over it */
@@ -32,11 +32,11 @@
   --glow: #3E372F;
   --lamp: #B39669;
   /* The surface of the mini player, and what stands in the place of a cover there: its one loud key is the main one */
-  --float: #FFFFFF;
+  --float: var(--on);
   --stand-in: var(--off);
   --ink-muted-float: var(--ink-muted);
   /* In dark mode a step above --on */
-  --raised: #FFFFFF;
+  --raised: var(--on);
   /* What is active: a key that is only a glyph while it is on, and the main key of a view. A badge has it too. */
   --media: #47433D;
   /* Text and glyphs on a --media or tint fill */
@@ -111,17 +111,18 @@
   --scene-4: #B98A8F;
   --scene-5: #8A7E8F;
   --scene-6: #6B6478;
-  /* Type, by what it says: its weight, its size and the height of its lines */
+  /* Type, by what it says: its weight, its size and the height of its lines, which grows with the size for someone who
+     changes that alone */
   --font: var(--malu-font, Cabin), system-ui, sans-serif;
-  --type-heading: 600 34px/40px var(--font); /* the name of a view */
-  --type-value: 600 22px/28px var(--font); /* what a card is about, such as a reading or a song */
-  --type-title: 600 18px/24px var(--font); /* the title of a section */
-  --type-name: 600 15px/20px var(--font); /* the name on a card */
-  --type-status: 400 13px/18px var(--font); /* the line below it */
-  --type-hint: 500 14px/20px var(--font); /* a quiet word, such as an explanation or the way to more */
-  --type-small: 500 12px/16px var(--font); /* beside a drawing */
+  --type-heading: 600 34px/1.1765 var(--font); /* the name of a view */
+  --type-value: 600 22px/1.2728 var(--font); /* what a card is about, such as a reading or a song */
+  --type-title: 600 18px/1.3334 var(--font); /* the title of a section */
+  --type-name: 600 15px/1.3334 var(--font); /* the name on a card */
+  --type-status: 400 13px/1.3847 var(--font); /* the line below it */
+  --type-hint: 500 14px/1.4286 var(--font); /* a quiet word, such as an explanation or the way to more */
+  --type-small: 500 12px/1.3334 var(--font); /* beside a drawing */
   /* The least width of a card where the window has room for more than two */
-  --card: 192px;
+  --card-width: 192px;
   /* Corners: of a card, of a key or a picture inside one, and of what reaches in from the window's edge */
   --radius: 24px;
   --radius-inner: calc(var(--radius) * 2 / 3);
@@ -143,7 +144,7 @@
   /* The width of the menu, which stands at the side of a wide window */
   --rail: 96px;
   /* The height that the phone's bars leave of the window */
-  --screen: calc(100dvh - var(--malu-inset-top, 0px) - var(--malu-inset-bottom, 0px));
+  --malu-screen: calc(100dvh - var(--malu-inset-top, 0px) - var(--malu-inset-bottom, 0px));
 }
 
 /* Read by the app to give its own screens the dashboard's colors and corners */
@@ -172,7 +173,7 @@
     --ink-muted: #9C968D;
     --accent: #A9C09D;
     --on: #312E2A;
-    --off: #252422;
+    --off: color-mix(in srgb, #302F2C 50%, var(--page));
     --hairline: rgb(228 223 216 / .14);
     --fill-rest: color-mix(in srgb, var(--ink) 10%, transparent);
     --ink-lit: color-mix(in srgb, var(--ink) 66%, var(--ink-muted));
