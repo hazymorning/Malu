@@ -277,7 +277,7 @@ private fun rememberDraft(drafts: DraftStore, block: Block): CodeField {
 private fun rememberMoreActions(block: Block, field: CodeField, toaster: Toaster, onAsk: (Asked) -> Unit): List<BlockAction> {
     val context = LocalContext.current
     return listOf(
-        BlockAction(R.string.wish_with_ai, Icons.Edit) { onAsk(Asked.WISH) },
+        BlockAction(R.string.wish_with_ai, Icons.Chat) { onAsk(Asked.WISH) },
         BlockAction(R.string.editor_go_to_line, Icons.Code) { onAsk(Asked.LINE) },
         BlockAction(R.string.editor_copy, Icons.Copy) {
             val copied = copyToClipboard(context, block.name, field.code)

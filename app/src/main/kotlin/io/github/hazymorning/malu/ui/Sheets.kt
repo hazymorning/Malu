@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -39,15 +41,17 @@ import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import kotlinx.coroutines.launch
 
+/** [foot] stays in sight below what scrolls, and all of it above the keyboard. */
 @Composable
-fun MaluSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) = MaluSheet(rememberSheetState(), onDismiss, content)
+fun MaluSheet(onDismiss: () -> Unit, foot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
+    MaluSheet(rememberSheetState(), onDismiss, foot, content)
 
 @Composable
 private fun rememberSheetState(): SheetState =
     rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
 
 @Composable
-private fun MaluSheet(state: SheetState, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun MaluSheet(state: SheetState, onDismiss: () -> Unit, foot: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val palette = MaluTheme.palette
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -65,7 +69,8 @@ private fun MaluSheet(state: SheetState, onDismiss: () -> Unit, content: @Compos
         val room = if (window > 0) with(density) { (window - WindowInsets.statusBars.getTop(density)).toDp() } else Dp.Unspecified
         Column(Modifier.fillMaxWidth().heightIn(max = room).padding(vertical = Spacing.inset)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+            foot?.invoke()
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars.union(WindowInsets.ime)))
         }
     }
 }
@@ -82,14 +87,7 @@ fun SheetTitle(text: String, maxLines: Int = Int.MAX_VALUE) {
 }
 
 @Composable
-fun <T> ChoiceSheet(
-    title: String,
-    options: List<Pair<T, String>>,
-    selected: T?,
-    onChoose: (T) -> Unit,
-    onDismiss: () -> Unit,
-    leading: (@Composable (T) -> Unit)? = null,
-) {
+fun <T> ChoiceSheet(title: String, options: List<Pair<T, String>>, selected: T, onChoose: (T) -> Unit, onDismiss: () -> Unit) {
     val state = rememberSheetState()
     val scope = rememberCoroutineScope()
     MaluSheet(state, onDismiss) {
@@ -97,17 +95,12 @@ fun <T> ChoiceSheet(
             SheetTitle(title)
             Column(Modifier.selectableGroup()) {
                 options.forEach { (value, label) ->
-                    ChoiceRow(
-                        label,
-                        selected = value == selected,
-                        onSelect = {
-                            scope.launch { state.hide() }.invokeOnCompletion {
-                                onDismiss()
-                                if (value != selected) onChoose(value)
-                            }
-                        },
-                        leading = leading?.let { { it(value) } },
-                    )
+                    ChoiceRow(label, value == selected) {
+                        scope.launch { state.hide() }.invokeOnCompletion {
+                            onDismiss()
+                            if (value != selected) onChoose(value)
+                        }
+                    }
                 }
             }
         }

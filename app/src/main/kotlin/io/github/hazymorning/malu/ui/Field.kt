@@ -62,7 +62,6 @@ fun BareField(
     onKeyboardAction: KeyboardActionHandler? = null,
     enabled: Boolean = true,
     lines: TextFieldLineLimits = TextFieldLineLimits.SingleLine,
-    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val palette = MaluTheme.palette
@@ -75,7 +74,6 @@ fun BareField(
         enabled = enabled,
         textStyle = MaterialTheme.typography.bodyLarge,
         placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge, color = palette.inkFaint) } },
-        leadingIcon = leading,
         trailingIcon = trailing,
         isError = error != null,
         keyboardOptions = keyboardOptions,
@@ -83,12 +81,7 @@ fun BareField(
         lineLimits = lines,
         shape = MaterialTheme.shapes.medium,
         colors = fieldColors(palette),
-        contentPadding = PaddingValues(
-            start = if (leading == null) Spacing.inset else Spacing.glyph,
-            end = Spacing.inset,
-            top = Spacing.row,
-            bottom = Spacing.row,
-        ),
+        contentPadding = PaddingValues(horizontal = Spacing.inset, vertical = Spacing.row),
     )
 }
 

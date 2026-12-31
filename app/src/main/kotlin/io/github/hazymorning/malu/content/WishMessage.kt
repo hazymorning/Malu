@@ -52,7 +52,7 @@ class WishMessage(private val frame: String, private val texts: Cards.Texts) {
     }.ifEmpty { null }?.joinToString("\n", "## ${texts(R.string.wish_fonts)}\n")
 
     /**
-     * The card that is to change; else the dashboard around the new one, or all of it by its pages, with the cards in sight and
+     * The card that is to change; else the dashboard by its pages, with the cards in sight and the user's own functions, and
      * first of all the style or the function that is to change.
      */
     private fun now(wish: Wish, library: Library): String {
@@ -60,7 +60,7 @@ class WishMessage(private val frame: String, private val texts: Cards.Texts) {
         val card = (about as? Wish.About.Card)?.let { library[it.id] }
         val aim = (about as? Wish.About.Dashboard)?.own?.let { library[it] }
         val cards = library.cards()
-        val whole = about is Wish.About.Dashboard
+        val whole = about !is Wish.About.Card
         val own = library.handedOver(BlockKind.STYLE) + (if (whole) library.handedOver(BlockKind.SCRIPT) else emptyList()) - setOfNotNull(aim)
         val shown = card?.let(::listOf) ?: near(cards, wish)
         val parts = buildList {

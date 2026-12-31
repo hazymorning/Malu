@@ -103,6 +103,8 @@ export async function finger(page) {
       at = [x, y];
     },
     up: () => touch("touchEnd", []),
+    /** Goes there and leaves before the page has drawn anything on the way. */
+    flick: (x, y) => Promise.all([touch("touchMove", [{ x, y }]), touch("touchEnd", [])]),
   };
 }
 

@@ -54,8 +54,9 @@ import io.github.hazymorning.malu.ui.PageHeader
 import io.github.hazymorning.malu.ui.RenameQuestion
 import io.github.hazymorning.malu.ui.SettingsGroup
 import io.github.hazymorning.malu.ui.Toaster
-import io.github.hazymorning.malu.ui.WishField
 import io.github.hazymorning.malu.ui.WishSheet
+import io.github.hazymorning.malu.ui.cards.AddCard
+import io.github.hazymorning.malu.ui.cards.CardKind
 import io.github.hazymorning.malu.ui.editor.placesOf
 import io.github.hazymorning.malu.ui.groupGap
 import io.github.hazymorning.malu.ui.rememberFileSaver
@@ -77,7 +78,7 @@ fun BlocksScreen(
     kind: BlockKind,
     onBack: () -> Unit,
     onOpen: (id: String, find: String?) -> Unit,
-    onAddCard: () -> Unit,
+    onDevice: (CardKind) -> Unit,
     onWish: (Wish.About, String) -> Unit,
 ) {
     val toaster = rememberToaster()
@@ -97,6 +98,7 @@ fun BlocksScreen(
     val listState = rememberLazyListState()
     val reorder = rememberReorderState(listState, blocks.map { it.id }) { from, to -> graph.library.move(kind, from, to) }
     var creating by rememberSaveable { mutableStateOf(false) }
+    var asking by rememberSaveable { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var wishing by rememberSaveable { mutableStateOf<String?>(null) }
     val import = rememberImport(graph, toaster)
@@ -123,20 +125,19 @@ fun BlocksScreen(
             }
             // What is found takes the place of these, right below the search and above the keyboard.
             if (hits == null) {
-                WishField(graph.ai, texts.wish, { onWish(if (kind == BlockKind.MODULE) Wish.About.NewCard() else Wish.About.Dashboard(), it) })
                 SettingsGroup {
                     if (ready && kind == BlockKind.STYLE && !MaluStyle.isOn(library)) {
                         band { MaluStyleRow(graph, library, toaster) }
                     } else if (ready && MaluStyle.missingMusic(library).any { it.kind == kind }) {
                         band { MusicPartsRow(graph, toaster) }
                     }
+                    if (texts.asking != null) {
+                        band {
+                            BandRow(title = stringResource(R.string.wish_create), glyph = Icons.Chat, onClick = { asking = true }, modifier = Modifier.testTag("with-ai"))
+                        }
+                    }
                     band {
-                        BandRow(
-                            title = stringResource(texts.create),
-                            glyph = Icons.Add,
-                            onClick = { if (kind == BlockKind.MODULE) onAddCard() else creating = true },
-                            modifier = Modifier.testTag("new-block"),
-                        )
+                        BandRow(title = stringResource(texts.create), glyph = Icons.Add, onClick = { creating = true }, modifier = Modifier.testTag("new-block"))
                     }
                     band { BandRow(title = stringResource(R.string.import_file), glyph = Icons.Upload, onClick = import) }
                 }
@@ -196,7 +197,29 @@ fun BlocksScreen(
         }
     }
 
-    if (creating) {
+    if (creating && kind == BlockKind.MODULE) {
+        val done = { creating = false }
+        AddCard(
+            graph,
+            toaster,
+            after = null,
+            view = null,
+            onWish = {
+                done()
+                onWish(Wish.About.NewCard(), it)
+            },
+            onDevice = { chosen ->
+                done()
+                onDevice(chosen)
+            },
+            onAdded = { done() },
+            onOwn = { card ->
+                done()
+                onOpen(card.id, null)
+            },
+            onDismiss = done,
+        )
+    } else if (creating) {
         val starter = stringResource(texts.starter)
         NameQuestion(
             title = stringResource(texts.create),
@@ -208,6 +231,9 @@ fun BlocksScreen(
             },
             onDismiss = { creating = false },
         )
+    }
+    if (asking && texts.asking != null) {
+        WishSheet(graph.ai, texts.asking, { onWish(Wish.About.Dashboard(), it) }, onDismiss = { asking = false })
     }
     renaming?.let { library[it] }?.let { block -> RenameQuestion(graph.library, block, onDone = { renaming = null }) }
     wishing?.let { library[it] }?.let { block -> WishSheet(graph.ai, block, onWish, onDismiss = { wishing = null }) }
@@ -266,7 +292,7 @@ private fun rememberBlockActions(
             },
         )
         val commonActions = listOf(
-            BlockAction(R.string.wish_with_ai, Icons.Edit) { onWish(block.id) },
+            BlockAction(R.string.wish_with_ai, Icons.Chat) { onWish(block.id) },
             BlockAction(block.toggleLabel, block.toggleGlyph) { library.setEnabled(block.id, !block.enabled) },
             BlockAction(R.string.action_rename, Icons.Title) { onRename(block.id) },
             BlockAction(R.string.block_duplicate, Icons.Copy) { library.duplicate(block.id, resources.getString(R.string.block_copy_name, block.name)) },

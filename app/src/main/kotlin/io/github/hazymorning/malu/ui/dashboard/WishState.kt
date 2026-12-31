@@ -4,8 +4,6 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Resources
-import android.widget.Toast
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -33,7 +31,6 @@ import io.github.hazymorning.malu.ha.Rooms
 import io.github.hazymorning.malu.ui.Toaster
 import io.github.hazymorning.malu.ui.copyToClipboard
 import io.github.hazymorning.malu.ui.plainProblemText
-import io.github.hazymorning.malu.ui.shareText
 import io.github.hazymorning.malu.ui.stringOf
 import io.github.hazymorning.malu.web.EntityRefs
 import io.github.hazymorning.malu.web.PageProblem
@@ -69,7 +66,8 @@ internal class WishState(
     /** What does not work in the preview, as the AI gets to read it. */
     val troubles: List<String> get() = (lacks + reported).distinct()
 
-    fun send(wish: Wish) {
+    /** To the AI app of the user, or to one they pick now, [elsewhere] even if they have one. */
+    fun send(wish: Wish, elsewhere: Boolean = false) {
         if (holdsCode(wish.text)) return take(wish.copy(text = "", asked = System.currentTimeMillis()), wish.text)
         scope.launch {
             val rooms = withTimeoutOrNull(ROOMS_WAIT) { HomeReads.rooms(graph.connection) } ?: Rooms.NONE
@@ -79,29 +77,17 @@ internal class WishState(
             if (!copy(text)) return@launch
             // The clipboard's own clock tells what is copied after this.
             graph.wishes.make(wish.copy(asked = clipboard()?.primaryClipDescription?.timestamp ?: System.currentTimeMillis()))
-            val app = graph.ai.app
-            when {
-                app != null && graph.ai.share(app, text) -> Unit
-                app != null && graph.ai.open(app) -> sayThere(R.string.wish_copied)
-                else -> shareText(context, label, text)
-            }
+            if (elsewhere || !graph.ai.send(text)) graph.ai.pick(context, text)
         }
     }
 
-    /** Over the app that has just opened, where Malu's own notes are out of sight. */
-    private fun sayThere(@StringRes text: Int) = Toast.makeText(context, resources.getString(text), Toast.LENGTH_LONG).show()
-
     /** The way back to the chat, with what does not work in the preview copied for it, as no other app can write there. */
-    fun openChat() {
+    fun openChat(wish: Wish) {
         val troubled = troubles.isNotEmpty()
         val text = listOf(resources.getString(R.string.wish_trouble_start), troubles.joinToString("\n") { "- $it" }, resources.getString(R.string.wish_trouble_end))
         if (troubled && !copy(text.joinToString("\n\n"))) return
-        val opened = graph.ai.app?.let(graph.ai::open) == true
-        when {
-            !troubled -> Unit
-            opened -> sayThere(R.string.wish_trouble_copied)
-            else -> toaster.say(R.string.wish_trouble_copied)
-        }
+        val there = if (troubled) R.string.wish_trouble_copied else R.string.wish_go_on_there.takeIf { wish.answer != null }
+        if (!graph.ai.open(there)) if (troubled) toaster.say(R.string.wish_trouble_copied) else send(wish, elsewhere = true)
     }
 
     private fun copy(text: String): Boolean =
@@ -112,11 +98,8 @@ internal class WishState(
         val clip = clipboard()?.primaryClipDescription ?: return
         if (clip.timestamp <= maxOf(wish.asked, seen) || clip.isOwn() || !clip.hasMimeType("text/*")) return
         seen = clip.timestamp
-        copied()?.let { take(wish, it) }
-    }
-
-    fun paste(wish: Wish) {
-        take(wish, copied()?.takeUnless { clipboard()?.primaryClipDescription?.isOwn() == true }.orEmpty())
+        // The share sheet has a button of its own that copies the wish.
+        copied()?.takeUnless(message::isOne)?.let { take(wish, it) }
     }
 
     private fun clipboard(): ClipboardManager? = context.getSystemService(ClipboardManager::class.java)
@@ -133,18 +116,26 @@ internal class WishState(
         }
     }
 
-    /** A second tap, while the bar still shows, finds the wish gone. */
-    fun keep(wish: Wish) {
-        if (graph.wishes.wish.value != wish) return
+    /** False for a second tap while the bar still shows, which finds the wish gone. */
+    fun keep(wish: Wish): Boolean {
+        if (graph.wishes.wish.value != wish) return false
         val undo = graph.library.change { it.answered(wish, texts)?.library ?: it }
         graph.wishes.drop()
         toaster.say(R.string.wish_kept, undo = undo)
+        return true
     }
 
-    fun drop(wish: Wish) {
-        if (graph.wishes.wish.value != wish) return
+    /** As [keep]. The user may take that back and [onReturn] to the preview. */
+    fun drop(wish: Wish, onReturn: () -> Unit): Boolean {
+        if (graph.wishes.wish.value != wish) return false
         graph.wishes.drop()
-        if (wish.answer != null) toaster.say(R.string.wish_dropped, undo = { graph.wishes.make(wish) })
+        if (wish.answer != null) {
+            toaster.say(R.string.wish_dropped, undo = {
+                graph.wishes.make(wish)
+                onReturn()
+            })
+        }
+        return true
     }
 
     /** Looks for devices and actions in what is new in [answered] that the home does not have, which its page may never come to. */

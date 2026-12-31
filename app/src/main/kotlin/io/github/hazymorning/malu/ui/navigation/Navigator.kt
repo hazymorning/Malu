@@ -81,12 +81,6 @@ internal class Navigator(
         editDashboard()
         added = card.id
     }
-
-    /** A card the user writes opens in the editor, in place of the screen it was added on. */
-    fun ownCard(card: Block) {
-        back()
-        open(Route.Editor(card.id))
-    }
 }
 
 @Composable

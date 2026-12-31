@@ -6,7 +6,7 @@
     <string name="setup_concept">Your dashboard is made of cards. You can change them at any time.</string>
     <string name="setup_malu">Malu dashboard</string>
     <string name="setup_recommended">Recommended</string>
-    <string name="setup_skip_line">Design it yourself or have %1$s create it</string>
+    <string name="setup_skip_line">Design it with AI or add cards one by one</string>
     <string name="setup_connecting">Connecting to Home\u00A0Assistant…</string>
     <string name="setup_building">Building…</string>
     <string name="start_built">Your dashboard is ready.</string>
@@ -14,6 +14,7 @@
     <string name="action_edit">Edit</string>
     <string name="dashboard_building">Building your dashboard…</string>
     <string name="dashboard_building_message">Malu sets it up to match your rooms and devices.</string>
+    <string name="dashboard_empty">Your dashboard is still empty</string>
     <string name="card_added">“%1$s” added</string>
     <string name="examples_use_line">Built automatically from your rooms and devices</string>
     <string name="card_style_enable">Turn on the Malu style</string>

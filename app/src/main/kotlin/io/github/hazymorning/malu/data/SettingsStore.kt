@@ -20,8 +20,8 @@ data class Settings(
     val dashboardLooks: List<DashboardLook> = emptyList(),
     /** Whether the app asks GitHub for a newer version once at each start. */
     val lookForUpdates: Boolean = true,
-    /** The app that wishes go to, by its package: empty for the share sheet, and null until the user has chosen among several. */
-    val aiApp: String? = null,
+    /** Where the user's AI app takes a wish, or null until they have picked it. */
+    val wishTarget: String? = null,
 ) {
     fun dashboardLook(dark: Boolean): DashboardLook? = dashboardLooks.firstOrNull { it.dark == dark }
 

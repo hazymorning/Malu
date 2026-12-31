@@ -35,7 +35,7 @@ class StoredTest {
     fun aWishWaitsForItsAnswerEvenThroughARestart() = runTest {
         val file = File(folder.root, "wish.json")
         for (about in listOf(Wish.About.Card("a"), Wish.About.NewCard("b"), Wish.About.NewCard(), Wish.About.Dashboard(), Wish.About.Dashboard("c"))) {
-            val wish = Wish("Show the tea", about, view = "kitchen", asked = 5, answer = "<card></card>")
+            val wish = Wish("Show the tea", about, view = "kitchen", asked = 5, answer = "<card></card>", editing = true)
             WishStore(file, this).make(wish)
             advanceUntilIdle()
             assertEquals(wish, WishStore(file, this).apply { load() }.wish.value)

@@ -12,6 +12,6 @@
 
 **Stored on your phone.** Your sign-in (encrypted in the Android keystore), the address of your server and the certificate you’ve trusted, as well as your dashboard, your fonts and your settings. To start quickly, Malu also keeps the last states of your devices, photos of your rooms, covers of the music that’s playing and a picture of the start page. Only your dashboard goes into Android’s backup.
 
-**Wishes for your AI.** On your phone, Malu passes your wish on to your AI app and to no one else. It includes the names of your rooms and devices, the states they can have and the code it’s about. Malu doesn’t pass on what your devices are showing right now. Until the answer is there, Malu checks whether you’ve copied something new. Which AI apps you have installed stays on your phone.
+**Wishes for your AI.** On your phone, Malu passes your wish on to your AI app and to no one else. It includes the names of your rooms and devices, the states they can have and the code it’s about. Malu doesn’t pass on what your devices are showing right now. Until the answer is there, Malu checks whether you’ve copied something new. Malu remembers which app you chose for this, and that stays on your phone, too.
 
 **When you sign out.** Malu signs out on the server and deletes your sign-in, the server’s address and certificate, the stored device states and cached pictures. Your dashboard, your fonts and your settings are kept.

@@ -9,8 +9,8 @@ import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.util.onOneLine
 import io.github.hazymorning.malu.util.shortened
 
-/** A library with an answer in it, the card that the dashboard then opens with, and whether it takes the place of all cards. */
-class Answered(val library: Library, val shows: String?, val replacesAll: Boolean)
+/** A library with the answer to [wish] in it, the card that the dashboard then opens with, and whether it takes the place of all cards. */
+class Answered(val wish: Wish, val library: Library, val shows: String?, val replacesAll: Boolean)
 
 /** Whether [text] holds something to put on a dashboard. */
 fun holdsCode(text: String): Boolean = Markup.codeIn(text) != null
@@ -108,7 +108,7 @@ private class Placing(private var library: Library, private val wish: Wish, priv
         for ((tag, kind) in ASIDE) placeOwn(kind, own.filter { it.name == tag }, isNew = whole && kind == BlockKind.STYLE)
         letGo()
         if (MaluStyle.isOn(library)) library = MaluStyle.added(library, MaluStyle.missingMusic(library), texts)
-        return Answered(library, shows ?: aim?.id ?: inView(wish.view).firstOrNull()?.id, replacesAll = whole && before.cards().isNotEmpty())
+        return Answered(wish, library, shows ?: aim?.id ?: inView(wish.view).firstOrNull()?.id, replacesAll = whole && before.cards().isNotEmpty())
     }
 
     /**

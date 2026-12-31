@@ -36,6 +36,7 @@ object EntityRefs {
     fun unknownActions(code: String, catalog: Catalog): Set<String> =
         actions.flatMap { it.findAll(code) }.map { it.groupValues[1] }.filterTo(mutableSetOf(), catalog::lacksAction)
 
-    fun namesInModule(html: String, catalog: Catalog?): String? =
-        inModule(html, catalog).map { catalog?.entity(it)?.friendlyName ?: it }.sorted().joinToString(", ").ifEmpty { null }
+    /** What the devices in a module are called, or null if it has none or more than [most], which would say little. */
+    fun namesInModule(html: String, catalog: Catalog?, most: Int = Int.MAX_VALUE): String? = inModule(html, catalog)
+        .takeIf { it.size in 1..most }?.map { catalog?.entity(it)?.friendlyName ?: it }?.sorted()?.joinToString(", ")
 }

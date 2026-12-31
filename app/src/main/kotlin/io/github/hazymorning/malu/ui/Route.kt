@@ -1,6 +1,7 @@
 package io.github.hazymorning.malu.ui
 
 import io.github.hazymorning.malu.data.BlockKind
+import io.github.hazymorning.malu.ui.cards.CardKind
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -19,7 +20,7 @@ sealed interface Route {
     data class Editor(val id: String, val find: String? = null) : Route
 
     @Serializable
-    data class AddCard(val after: String? = null, val view: String? = null) : Route
+    data class AddCard(val kind: CardKind, val after: String? = null, val view: String? = null) : Route
 
     @Serializable
     data object Connection : Route

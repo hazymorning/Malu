@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { entity } from "../malu.mjs";
 import { dashboard, finger, insetsCss } from "./page.mjs";
 
+/** What a card's block holds above it, its name and its handles, and below. */
+const ABOVE = 64;
+const BELOW = 24;
 const card = (name, height = 120) => `<div class="card" style="height: ${height}px">${name}</div>`;
 const styles = ".card { background: #ddd; }";
 
@@ -89,7 +92,7 @@ test("a held card follows the finger while the others make room, and the app hea
   assert.deepEqual(await order(board), ["module-m1", "module-m2", "module-m0"]);
   const held = await boxOf(board, "#module-m0");
   const frame = await boxOf(board, '[data-frame="m0"]');
-  assert.equal(frame.top, held.top - 8, "its frame goes along with it");
+  assert.equal(frame.top, held.top - ABOVE, "its frame goes along with it");
 
   await hand.up();
   await settled(board);
@@ -98,22 +101,121 @@ test("a held card follows the finger while the others make room, and the app hea
   assert.deepEqual(await board.told("module"), [], "a card that was held chooses nothing");
   assert.equal(await board.page.evaluate(() => document.querySelector("[data-module]:is(.malu-lifted, [style*='translate'])")), null);
   const dropped = await boxOf(board, "#module-m0");
-  assert.equal((await boxOf(board, '[data-frame="m0"]')).top, dropped.top - 8, "frames settle where their cards settle");
+  assert.equal((await boxOf(board, '[data-frame="m0"]')).top, dropped.top - ABOVE, "frames settle where their cards settle");
 });
 
-test("a card dropped on the app's bin leaves the page", async () => {
+test("the handle beside a card's name lifts it as soon as the finger moves, and a tap there chooses it like any other", async () => {
+  const board = await editedDashboard([card("A"), card("B"), card("C")]);
+  const hand = await finger(board.page);
+  const handle = () => board.center('[data-frame="m0"] i');
+
+  await board.tap(...(await handle()));
+  assert.deepEqual((await board.told("module")).map((message) => message.id), ["m0"]);
+
+  const [x, y] = await handle();
+  await hand.down(x, y);
+  await hand.move(x, y + 140, 12);
+  await board.frames();
+  assert.deepEqual((await board.told("drag")).map((message) => message.phase), ["start"], "nobody had to wait");
+  await hand.up();
+  await settled(board);
+  assert.deepEqual((await board.told("order")).map((message) => message.ids), [["m1", "m0", "m2"]]);
+  assert.equal((await board.told("module")).length, 1);
+  assert.equal(await board.page.evaluate(() => scrollY), 0, "and the page lay still");
+});
+
+test("a card makes way once the held one's edge has passed its middle, however tall the held one is and wherever it is held", async () => {
+  const board = await editedDashboard([card("A", 300), card("B"), card("C")]);
+  const hand = await finger(board.page);
+  const [x, y] = await board.center('[data-frame="m0"] i');
+  // The edge lies 16 px above the next block, whose middle is 104 px further down.
+  await hand.down(x, y);
+  await hand.move(x, y + 115, 12);
+  assert.deepEqual(await order(board), ["module-m0", "module-m1", "module-m2"]);
+  await hand.move(x, y + 125, 2);
+  assert.deepEqual(await order(board), ["module-m1", "module-m0", "module-m2"]);
+  await hand.move(x, y + 118, 2);
+  assert.deepEqual(await order(board), ["module-m1", "module-m0", "module-m2"], "a finger that trembles changes nothing");
+  await hand.move(x, y + 100, 4);
+  assert.deepEqual(await order(board), ["module-m0", "module-m1", "module-m2"], "and the way back is as short");
+  await hand.up();
+  await settled(board);
+  assert.deepEqual((await board.told("order")).map((message) => message.ids), [["m0", "m1", "m2"]]);
+});
+
+test("a lifted card covers what it lies on, also the other cards' names, until it is back in its place", async () => {
+  const board = await editedDashboard([card("A"), card("B")]);
+  const hand = await finger(board.page);
+  const colorsAt = async (left, top, width) => {
+    const picture = (await board.page.screenshot({ clip: { x: left, y: top, width, height: 20 } })).toString("base64");
+    return board.page.evaluate(async (base64) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+      canvas.drawImage(bitmap, 0, 0);
+      const { data } = canvas.getImageData(0, 0, bitmap.width, bitmap.height);
+      return new Set(Array.from({ length: data.length / 4 }, (_, at) => data.slice(4 * at, 4 * at + 3).join())).size;
+    }, picture);
+  };
+  const name = await board.page.evaluate(() => document.querySelector('[data-frame="m1"] span').getBoundingClientRect().toJSON());
+  const colors = () => colorsAt(name.left, name.top, 40);
+  assert.ok((await colors()) > 5, "a name is drawn there");
+  const [x, y] = await board.center('[data-frame="m0"] i');
+  await hand.down(x, y);
+  await hand.move(x, y + 90, 12);
+  await board.frames();
+  assert.deepEqual(await order(board), ["module-m0", "module-m1"]);
+  assert.equal(await colors(), 1, "now the lifted card lies over it");
+  await hand.up();
+  await settled(board);
+  assert.ok((await colors()) > 5);
+});
+
+test("a card dropped on the app's bin leaves the page, also when it is held by its handle and hangs over the side", async () => {
   const board = await editedDashboard([card("A"), card("B")], { insets: { bottom: 120 } });
   const hand = await finger(board.page);
 
-  await lift(board, hand, "m1");
+  await hand.down(...(await board.center('[data-frame="m1"] i')));
   await hand.move(200, 740, 12);
   await board.frames();
   assert.deepEqual((await board.told("drag")).map((message) => [message.phase, message.bin]), [["start", undefined], ["over", true]]);
+  assert.deepEqual(await board.page.evaluate(() => [innerWidth, innerHeight, document.scrollingElement.scrollWidth]), [400, 800, 400], "the page stays as wide as the screen");
   await hand.up();
   await board.frames();
   assert.deepEqual(await board.told("remove"), [{ t: "remove", id: "m1", load: 1 }]);
   assert.ok(await board.page.evaluate(() => document.getElementById("module-m1").hidden));
   assert.ok(!(await board.page.isVisible('[data-frame="m1"]')), "and so does its frame");
+});
+
+test("a card that leaves its place to a bar fixed to the screen can be lifted as any other, and has it back afterwards", async () => {
+  const board = await editedDashboard([card("A"), `<nav style="position: fixed; inset: auto 0 0; height: 60px">Bar</nav>`], {
+    styles: `${styles} [data-module]:has(> nav) { display: contents; }`,
+  });
+  const hand = await finger(board.page);
+
+  await hand.down(...(await board.center('[data-frame="m1"] i')));
+  await hand.move(...(await frameAt(board, "m0")), 8);
+  await hand.up();
+  await settled(board);
+  assert.deepEqual((await board.told("order")).map(({ ids }) => ids), [["m1", "m0"]]);
+  await board.native({ t: "editing", on: false });
+  assert.deepEqual(await board.page.evaluate(() => ["#module-m1", "nav"].map((selector) => getComputedStyle(document.querySelector(selector))).map(({ display, position }) => [display, position])),
+    [["contents", "static"], ["block", "fixed"]]);
+});
+
+test("a card falls where the finger leaves it, however quick that is", async () => {
+  const board = await editedDashboard([card("A"), card("B"), card("C")], { insets: { bottom: 120 } });
+  const hand = await finger(board.page);
+  const flick = async (id, x, y) => {
+    await hand.down(...(await board.center(`[data-frame="${id}"] i`)));
+    await hand.flick(x, y);
+    await settled(board);
+  };
+
+  const [, y] = await frameAt(board, "m2");
+  await flick("m0", 2, y + 40);
+  assert.deepEqual((await board.told("order")).map(({ ids }) => ids), [["m1", "m2", "m0"]], "past the last card and at the edge of the screen");
+  await flick("m1", 200, 740);
+  assert.deepEqual((await board.told("remove")).map(({ id }) => id), ["m1"]);
 });
 
 test("a card still held when editing ends goes back to its place, and the app hears the drag end but no order", async () => {
@@ -145,7 +247,7 @@ test("a card that the app moves glides to its place with its frame, and what the
   const [first] = await board.page.evaluate(() => [document.querySelector("#module-m1").getBoundingClientRect().top]);
   assert.ok(Math.abs(first - before.top) < 20, "it begins where it lay");
   await settled(board);
-  const tops = await Promise.all(["m1", "m0", "m2"].map(async (id) => [(await boxOf(board, `#module-${id}`)).top, (await boxOf(board, `[data-frame="${id}"]`)).top + 8]));
+  const tops = await Promise.all(["m1", "m0", "m2"].map(async (id) => [(await boxOf(board, `#module-${id}`)).top, (await boxOf(board, `[data-frame="${id}"]`)).top + ABOVE]));
   assert.deepEqual(tops.map(([own]) => own), tops.map(([, frame]) => frame), "each frame lies on its card");
   assert.ok(tops[0][0] < tops[1][0] && tops[1][0] < tops[2][0]);
   assert.equal(await board.page.innerText('[data-frame="m1"]'), "Bad");
@@ -229,18 +331,18 @@ test("frames follow their modules as one grows and as the insets change, also on
 
   await board.page.evaluate(() => (document.querySelector("#module-m0 .card").style.height = "220px"));
   await board.frames(3);
-  assert.equal(await gap("m1"), -8);
-  assert.equal((await boxOf(board, '[data-frame="m0"]')).height, 236);
+  assert.equal(await gap("m1"), -ABOVE);
+  assert.equal((await boxOf(board, '[data-frame="m0"]')).height, ABOVE + 220 + BELOW);
 
   await board.native({ t: "insets", css: insetsCss({ top: 60 }), keyboard: false });
   await board.frames(3);
-  assert.equal(await gap("m0"), -8);
+  assert.equal(await gap("m0"), -ABOVE);
 
   const short = await editedDashboard([card("A")]);
   await short.native({ t: "insets", css: insetsCss({ top: 60 }), keyboard: false });
   await short.frames(3);
   const frame = await boxOf(short, '[data-frame="m0"]');
-  assert.equal(frame.top, (await boxOf(short, "#module-m0")).top - 8);
+  assert.equal(frame.top, (await boxOf(short, "#module-m0")).top - ABOVE);
 });
 
 test("a tap on a frame chooses its module, and so does a key, but a card that was held does not", async () => {

@@ -480,6 +480,12 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
   pointer-events: none;
 }
 
+/* Among the blocks of edit mode, its card lies as any other, without the room it keeps to the screen's edges. */
+html.malu-editing .mini {
+  margin: calc(-1 * var(--space-row)) calc(-1 * var(--edge)) 0;
+  padding-bottom: 0;
+}
+
 /* The next card waits beyond the window's edge. The track would cut off the shadow, so it leaves it room, which counts as
    none. */
 .mini-track {

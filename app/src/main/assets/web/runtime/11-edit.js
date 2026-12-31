@@ -1,5 +1,6 @@
-const FRAME_OUTSET = 8;
-const NAME_ROOM = 32;
+// A card's block: its name and handles above the card, and air on the other sides.
+const NAME_ROOM = 64;
+const FRAME_ROOM = 24;
 const HOLD_TO_DRAG = 380;
 const SCROLL_EDGE = 72;
 const EASING = "cubic-bezier(0.2, 0, 0, 1)";
@@ -59,7 +60,7 @@ function stopEditing() {
   editing.listening.abort();
   editing.resizes.disconnect();
   editing.layer.remove();
-  for (const element of document.querySelectorAll(".malu-unpinned")) element.classList.remove("malu-unpinned");
+  for (const element of document.querySelectorAll(".malu-unpinned, .malu-boxed")) element.classList.remove("malu-unpinned", "malu-boxed");
   editing = null;
   html.classList.remove("malu-editing");
   document.body.inert = false;
@@ -135,13 +136,14 @@ function updateFrames() {
     const frame = editing.frames.get(id) ?? (box && addFrame(id, section.dataset.module));
     if (frame) frame.hidden = !box;
     if (!box) continue;
-    const x = box.left + (box.fixed ? 0 : pageX) - FRAME_OUTSET;
-    const y = box.top + (box.fixed ? 0 : pageY) - FRAME_OUTSET;
+    const x = box.left + (box.fixed ? 0 : pageX) - FRAME_ROOM;
+    const y = box.top + (box.fixed ? 0 : pageY) - NAME_ROOM;
     frame.classList.toggle("malu-fixed", box.fixed);
     frame.classList.toggle("malu-selected", id === editing.selected);
+    frame.classList.toggle("malu-above", section.classList.contains("malu-lifted"));
     frame.style.transform = `translate(${x}px, ${y}px)`;
-    frame.style.width = `${box.width + 2 * FRAME_OUTSET}px`;
-    frame.style.height = `${box.height + 2 * FRAME_OUTSET}px`;
+    frame.style.width = `${box.width + 2 * FRAME_ROOM}px`;
+    frame.style.height = `${box.height + NAME_ROOM + FRAME_ROOM}px`;
   }
 }
 
@@ -152,7 +154,9 @@ function addFrame(id, name) {
   frame.setAttribute("role", "button");
   frame.setAttribute("tabindex", "0");
   frame.setAttribute("aria-label", name);
-  frame.append(Object.assign(document.createElement("span"), { textContent: name }));
+  const head = document.createElement("header");
+  head.append(document.createElement("i"), Object.assign(document.createElement("span"), { textContent: name }), document.createElement("b"));
+  frame.append(head);
   editing.layer.append(frame);
   editing.frames.set(id, frame);
   return frame;
@@ -160,14 +164,17 @@ function addFrame(id, name) {
 
 const fixedToScreen = (element) => getComputedStyle(element).position === "fixed";
 
-// While editing, a fixed or sticky module or child, such as a bar at the bottom, lies in the page flow.
+// While editing, a fixed or sticky module or child, such as a bar at the bottom, lies in the page flow, and a module that
+// leaves its place to its children has a box, or nobody could lift it.
 const PINNED_POSITIONS = new Set(["fixed", "sticky"]);
 
 function unpin(section) {
   const pinned = [section, ...section.children]
     .filter((element) => !element.hasAttribute("popover") && PINNED_POSITIONS.has(getComputedStyle(element).position));
   for (const element of pinned) element.classList.add("malu-unpinned");
-  return pinned.length > 0;
+  const boxless = getComputedStyle(section).display === "contents";
+  section.classList.toggle("malu-boxed", boxless);
+  return pinned.length > 0 || boxless;
 }
 
 // Where a module lies: its own box or, where it has none, the one around its children.
@@ -222,6 +229,7 @@ function holdCard(event) {
   const frame = event.target.closest("[data-frame]");
   if (!frame || editing.heldCard || !event.isPrimary || event.button > 0) return;
   const held = { frame, id: frame.dataset.frame, pointer: event.pointerId, x: event.clientX, y: event.clientY };
+  held.byHandle = event.target.matches(".malu-frame > header > i");
   held.timer = setTimeout(() => liftCard(held), HOLD_TO_DRAG);
   editing.heldCard = held;
 }
@@ -230,12 +238,8 @@ function liftCard(held) {
   const section = sectionOf(held.id);
   editing.animations.get(section)?.cancel();
   const box = section.getBoundingClientRect();
-  if (!box.width || !box.height) {
-    editing.heldCard = null;
-    return;
-  }
   Object.assign(held, {
-    section, lifted: true, moved: false, bin: false, dirty: false, dx: 0, dy: 0,
+    section, lifted: true, moved: false, bin: false, dirty: false, dx: 0, dy: 0, at: held.y + scrollY, down: true,
     offsetX: held.x - box.left, offsetY: held.y - box.top,
   });
   section.classList.add("malu-lifted");
@@ -249,25 +253,46 @@ function liftCard(held) {
 function moveCard(event) {
   const held = editing.heldCard;
   if (!held || event.pointerId !== held.pointer) return;
+  const way = Math.hypot(event.clientX - held.x, event.clientY - held.y);
+  if (!held.lifted && way <= (held.byHandle ? 4 : 10)) return;
+  if (!held.lifted) {
+    clearTimeout(held.timer);
+    if (held.byHandle) liftCard(held);
+    else editing.heldCard = null;
+  }
   if (held.lifted) {
     held.x = event.clientX;
     held.y = event.clientY;
     held.dirty = true;
-  } else if (Math.hypot(event.clientX - held.x, event.clientY - held.y) > 10) {
-    clearTimeout(held.timer);
-    editing.heldCard = null;
   }
 }
 
-function cardAt(x, y, dragged) {
-  const wideCard = root.clientWidth * 0.6;
+// What the held card would lie before, itself if it stays. A wide one goes to the block nearest to its leading edge, and past
+// it once that has reached its middle, however large the two are and however far the finger has jumped. Among narrow ones,
+// which lie beside each other, the finger decides once it is over one. Every block counts where the page lays it, not where
+// it still glides.
+function placeOf(held) {
+  const own = held.section;
+  const box = own.getBoundingClientRect();
+  const [shiftX, shiftY] = [box.left - held.dx - own.offsetLeft, box.top - held.dy - own.offsetTop];
+  const isWide = (width) => width > root.clientWidth * 0.6;
+  const wide = isWide(box.width);
+  const top = held.y - held.offsetY;
+  const edge = held.down ? top + box.height + FRAME_ROOM : top - NAME_ROOM;
+  const y = wide ? edge : held.y;
+  let nearest = { away: wide ? Infinity : 1, before: own };
   for (const section of sectionsInPage()) {
-    if (section === dragged) continue;
-    const box = section.getBoundingClientRect();
-    if (!box.width || !box.height || x < box.left || x > box.right || y < box.top || y > box.bottom) continue;
-    return { section, after: box.width > wideCard ? y > box.top + box.height / 2 : x > box.left + box.width / 2 };
+    const { offsetWidth: width, offsetHeight: height } = section;
+    const left = section.offsetLeft + shiftX - FRAME_ROOM;
+    const right = left + width + 2 * FRAME_ROOM;
+    const above = section.offsetTop + shiftY - NAME_ROOM;
+    const below = above + NAME_ROOM + height + FRAME_ROOM;
+    const away = Math.hypot(Math.max(left - held.x, 0, held.x - right), Math.max(above - y, 0, y - below));
+    if (!width || !height || away >= nearest.away) continue;
+    const after = wide || isWide(width) ? y > (above + below) / 2 : held.x > (left + right) / 2;
+    nearest = { away, before: section !== own && after ? section.nextElementSibling : section };
   }
-  return null;
+  return nearest.before;
 }
 
 function animateCards(change, held = null) {
@@ -285,20 +310,22 @@ function animateCards(change, held = null) {
 }
 
 function animateFrom(section, dx, dy, duration) {
-  if (!dx && !dy) return;
-  editing.animations.set(section, section.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration, easing: EASING }));
+  if (!dx && !dy) return null;
+  const animation = section.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], { duration, easing: EASING });
+  editing.animations.set(section, animation);
+  return animation;
 }
 
 // The card's box includes its own shift, which is taken out to find where the page lays it.
 function positionHeldCard(held) {
   const section = held.section;
-  const target = cardAt(held.x, held.y, section);
-  if (target) {
-    const before = target.after ? target.section.nextElementSibling : target.section;
-    if (before !== section && section.nextElementSibling !== before) {
-      animateCards(() => root.insertBefore(section, before), section);
-      held.moved = true;
-    }
+  const at = held.y + scrollY;
+  if (at !== held.at) held.down = at > held.at;
+  held.at = at;
+  const before = placeOf(held);
+  if (before !== section && before !== section.nextElementSibling) {
+    animateCards(() => root.insertBefore(section, before), section);
+    held.moved = true;
   }
   const box = section.getBoundingClientRect();
   held.dx += held.x - held.offsetX - box.left;
@@ -334,18 +361,29 @@ function dropCard(event, cancelled) {
     if (!cancelled) chooseModule(held.id);
     return;
   }
+  // The finger may leave before a frame has followed it.
+  if (held.dirty && !cancelled) positionHeldCard(held);
   const section = held.section;
-  section.classList.remove("malu-lifted", "malu-binned");
+  section.classList.remove("malu-binned");
   section.style.translate = "";
   if (held.bin && !cancelled) {
+    section.classList.remove("malu-lifted");
     animateCards(() => (section.hidden = true), section);
     send({ t: "remove", id: held.id });
   } else {
-    animateFrom(section, held.dx, held.dy, 180);
+    layDown(section, animateFrom(section, held.dx, held.dy, 180));
     if (held.moved) send({ t: "order", ids: sectionsInPage().map(moduleIdOf) });
   }
   send({ t: "drag", phase: "end" });
   updateFramesSoon();
+}
+
+// The card lies above the others until it is back among them, unless it is lifted again on its way.
+async function layDown(section, animation) {
+  await animation?.finished.catch(() => {});
+  if (editing?.heldCard?.section === section) return;
+  section.classList.remove("malu-lifted");
+  if (editing) updateFramesSoon();
 }
 
 // The editor's preview can take a tap for the element under it, whose place in the card's code the element names. The

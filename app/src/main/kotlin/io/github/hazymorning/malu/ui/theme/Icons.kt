@@ -78,9 +78,10 @@ object Icons {
     )
     val Warning by icon("M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z")
     val Home by icon("M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z")
-    val Send by icon("M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z")
-    val MoveUp by icon("M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z")
-    val MoveDown by icon("M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z")
+    val ChevronUp by icon("M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z")
+    val ChevronDown by icon("M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z")
+    val MoveUp by icon("M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z")
+    val MoveDown by icon("M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z")
     val Left by icon("M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6z")
     val SelectMore by icon(
         "M3 5h2V3c-1.1 0-2 .9-2 2zm0 8h2v-2H3v2zm4 8h2v-2H7v2zM3 9h2V7H3v2zm10-6h-2v2h2V3zm6 0v2h2c0-1.1-.9-2-2-2zM5 21v-2H" +
@@ -136,6 +137,8 @@ object Icons {
             "6.41V10h2V3h-7z",
     )
     val Fonts by icon("M2.5 4v3h5v12h3V7h5V4H2.5zm19 5h-9v3h3v7h3v-7h3V9z")
+    val Close by icon("M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z")
+    val Chat by icon("M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H5.17L4 17.17V4h16v12z")
     val Check by icon("M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z")
     val Search by icon(
         "M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-" +
@@ -148,10 +151,6 @@ object Icons {
             "-109.5-110T180-580q0-125 87.5-212.5T480-880q125 0 212.5 87.5T780-580q0 81-40.5 150T630-320H330Zm" +
             "24-80h252q45-32 69.5-79T700-580q0-92-64-156t-156-64q-92 0-156 64t-64 156q0 54 24.5 101t69.5 79Zm" +
             "126 0Z",
-    )
-    val Power by symbol(
-        "M360-240h240v-108l-120-120-120 120v108Zm-80 80v-220l120-120v-140h-80v-160h80v120h80v-120h80v120h80v120h80v" +
-            "160h-80v140l120 120v220H280Zm80-80h240-240Z",
     )
     val Thermostat by symbol(
         "M480-80q-83 0-141.5-58.5T280-280q0-48 21-89.5t59-70.5v-320q0-50 35-85t85-35q50 0 85 35t35 85v320q38 2" +

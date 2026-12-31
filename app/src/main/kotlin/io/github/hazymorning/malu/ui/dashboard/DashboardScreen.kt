@@ -2,15 +2,12 @@ package io.github.hazymorning.malu.ui.dashboard
 
 import android.view.View
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -24,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +45,7 @@ import io.github.hazymorning.malu.data.DashboardLook
 import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.design.Spacing
+import io.github.hazymorning.malu.ui.Asking
 import io.github.hazymorning.malu.ui.PageFrame
 import io.github.hazymorning.malu.ui.PageHostEffect
 import io.github.hazymorning.malu.ui.PageTrouble
@@ -56,13 +55,13 @@ import io.github.hazymorning.malu.ui.StartNotices
 import io.github.hazymorning.malu.ui.StateMessage
 import io.github.hazymorning.malu.ui.Toaster
 import io.github.hazymorning.malu.ui.Toasts
-import io.github.hazymorning.malu.ui.rememberAiChoice
+import io.github.hazymorning.malu.ui.WishSheet
+import io.github.hazymorning.malu.ui.cards.AddCard
 import io.github.hazymorning.malu.ui.rememberProblemText
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.theme.Appearing
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
-import io.github.hazymorning.malu.ui.theme.Motion
 import io.github.hazymorning.malu.ui.theme.SettingsTheme
 import io.github.hazymorning.malu.web.EntityRefs
 import io.github.hazymorning.malu.web.PageHost
@@ -126,28 +125,35 @@ internal fun DashboardScreen(
     val namesSettings = remember(shown) { shown.namesSettings() }
     val ownSettings = page.ownSettings ?: namesSettings
     val wishing = wish != null && !editing
-    // The app's own bars over the page lie behind the phone's as well.
-    LaunchedEffect(look, editing, wishing) { onBackground(if (editing) look?.page else look?.top, if (editing || wishing) look?.page else look?.top) }
-    var editBar by remember { mutableStateOf(Spacing.editRoom) }
-    var bottomBar by remember { mutableStateOf(Spacing.editRoom) }
+    val toolsShow = editing || wishing
+    // The page lies behind the phone's bars as well.
+    LaunchedEffect(look, toolsShow) { onBackground(look?.top, if (toolsShow) look?.page else look?.top) }
+    var toolRoom by remember { mutableStateOf(Spacing.toolRoom) }
     val insets by rememberPageInsets()
-    val barRoom = ceil(bottomBar.value).toInt()
+    val barRoom = ceil(toolRoom.value).toInt()
     val settingsRoom = Spacing.settingsRoom.value.roundToInt()
     val pageInsets = when {
-        editing -> insets.copy(top = insets.top + ceil(editBar.value).toInt(), bottom = insets.bottom + barRoom)
+        editing -> insets.copy(bottom = insets.bottom + barRoom)
         wishing -> insets.copy(bottom = insets.bottom + barRoom, room = barRoom)
         !ownSettings -> insets.copy(bottom = insets.bottom + settingsRoom, room = settingsRoom)
         else -> insets
     }
     LaunchedEffect(pageInsets, loaded) { if (loaded) host.setInsets(pageInsets) }
-    // The app's button for the settings comes with the page, and without one that does not get ready.
-    var waited by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    // The app's button for the settings and the question about a preview come with the page, and without one that does not get ready.
+    val waited = remember(wish?.answer) { mutableStateOf(false) }
+    LaunchedEffect(waited) {
         delay(PAGE_LIMIT)
-        waited = true
+        waited.value = true
     }
 
     val card = cards.chosen?.let { library[it] }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var asking by rememberSaveable { mutableStateOf<Asking?>(null) }
+    val close = {
+        adding = false
+        asking = null
+        cards.close()
+    }
     LaunchedEffect(editing) { if (!editing) cards.end() }
     LaunchedEffect(focus, covered) {
         if (focus == null || covered) return@LaunchedEffect
@@ -167,9 +173,16 @@ internal fun DashboardScreen(
     // What the AI is told of the home, and what its answer is checked with.
     LaunchedEffect(editing, empty, preview != null) { if (editing || empty || preview != null) graph.catalog.refreshIfOlderThan(1.minutes) }
     val send = { about: Wish.About, text: String ->
-        cards.close()
+        close()
         onEditingChange(false)
-        wishes.send(Wish(text, about, page.viewName))
+        wishes.send(Wish(text, about, page.viewName, editing = editing))
+    }
+    // Who was editing goes on from there, with the card that has changed in sight.
+    val settle = { settled: Wish, changed: String? ->
+        if (settled.editing) {
+            cards.mark(changed)
+            onEditingChange(true)
+        }
     }
     BackHandler(enabled = editing && !covered) { onEditingChange(false) }
     BackHandler(enabled = page.away && !covered) { host.back() }
@@ -181,6 +194,7 @@ internal fun DashboardScreen(
     KeepStartPicture(graph.startPicture, host, current.key.collectAsStateWithLifecycle().value, atStart)
     val unreadable by graph.library.loadFailed.collectAsStateWithLifecycle()
     val editable = editing && !covered
+    val picked = graph.ai.isPicked()
     Box(Modifier.fillMaxSize()) {
         if (trouble == null) {
             val description = stringResource(R.string.dashboard_description)
@@ -193,13 +207,19 @@ internal fun DashboardScreen(
             }
         }
         if (trouble != null || empty) {
-            PageReplacement(graph, host, trouble, unreadable, toaster, if (wishing) bottomBar else Spacing.settingsRoom, onWish = { send(Wish.About.Dashboard(), it) }, onNavigate)
+            PageReplacement(
+                graph, host, trouble, unreadable, toaster,
+                below = if (toolsShow) toolRoom else Spacing.settingsRoom,
+                onWish = { asking = Asking.START },
+                onAdd = { adding = true },
+                onNavigate,
+            )
         }
         // What the app puts over the page takes on the page's look.
         SettingsTheme(look) {
             Appearing(
                 visible = trouble == null && !hidden && !editing && !wishing && !page.popups &&
-                    if (empty) !unreadable else !ownSettings && (page.ownSettings != null || waited),
+                    if (empty) !unreadable else !ownSettings && (page.ownSettings != null || waited.value),
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Spacing.float),
             ) {
                 SettingsButton(onClick = { onNavigate(Route.Settings) })
@@ -213,63 +233,89 @@ internal fun DashboardScreen(
             ) {
                 ConnectionHint(connectionProblem, onRetry = { graph.connection.retry() }, onNavigate)
             }
-            Appearing(editable, Modifier.align(Alignment.TopCenter), from = -0.5f) {
-                EditBar(onHeight = { editBar = it }, onDone = { onEditingChange(false) })
-            }
             Appearing(editable, Modifier.align(Alignment.BottomCenter), from = 0.5f) {
-                AnimatedContent(page.dragging, transitionSpec = { Motion.show() togetherWith Motion.hide() }) { held ->
-                    if (held) {
-                        BinBar(onHeight = { bottomBar = it }, page.overBin)
-                    } else {
-                        AddBar(
-                            graph.ai,
-                            onHeight = { bottomBar = it },
-                            onWish = { send(Wish.About.Dashboard(), it) },
-                            onAdd = { onNavigate(Route.AddCard(view = page.viewName)) },
-                        )
-                    }
-                }
+                EditBar(
+                    page.dragging,
+                    page.overBin,
+                    onHeight = { toolRoom = it },
+                    onAdd = { adding = true },
+                    onLook = { asking = Asking.LOOK },
+                    onDone = { onEditingChange(false) },
+                )
             }
-            // The bar leaves with what it was about still in it.
-            val asked = lastOf(wish)
-            val answered = lastOf(preview)
-            val ai = rememberAiChoice(graph.ai)
-            Appearing(wishing && !covered && !page.popups, Modifier.align(Alignment.BottomCenter), from = 0.5f) {
+            // The bar leaves with what it was about still in it, and asks about an answer as soon as that is in sight.
+            val inSight = waited.value || trouble != null || page.drawn && preview?.wish == wish
+            val asked = lastOf(wish?.takeIf { it.answer == null || inSight })
+            val answered = lastOf(preview?.takeIf { it.wish == asked })
+            val drop = { dropped: Wish -> wishes.drop(dropped, onReturn = { onEditingChange(false) }) }
+            Appearing(wishing && asked != null && !covered && !page.popups, Modifier.align(Alignment.BottomCenter), from = 0.5f) {
                 if (asked?.answer == null) {
                     WaitingBar(
-                        ai,
-                        onHeight = { bottomBar = it },
-                        onCancel = { asked?.let(wishes::drop) },
-                        onPaste = { asked?.let(wishes::paste) },
-                        onChat = wishes::openChat,
+                        picked,
+                        onHeight = { toolRoom = it },
+                        onCancel = { if (asked != null && drop(asked)) settle(asked, null) },
+                        onOther = { asked?.let { wishes.send(it, elsewhere = true) } },
+                        onChat = { asked?.let(wishes::openChat) },
                     )
                 } else {
                     PreviewBar(
-                        ai,
-                        onHeight = { bottomBar = it },
+                        picked,
+                        onHeight = { toolRoom = it },
                         replacesAll = answered?.replacesAll == true,
                         troubled = wishes.troubles.isNotEmpty(),
-                        onChat = wishes::openChat,
-                        onDrop = { wishes.drop(asked) },
-                        onKeep = { wishes.keep(asked) },
+                        onChat = { wishes.openChat(asked) },
+                        onDrop = { if (drop(asked)) settle(asked, null) },
+                        onKeep = { if (wishes.keep(asked)) settle(asked, answered?.shows) },
                     )
                 }
             }
             val bars = WindowInsets.navigationBars
-            Toasts(toaster, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(if (editing || wishing) bars.add(WindowInsets(bottom = bottomBar)) else bars))
-            if (editable && card != null) {
-                ModuleSheet(
-                    graph.ai,
-                    block = card,
-                    uses = remember(card.content, catalog) { EntityRefs.namesInModule(card.content, catalog) },
+            Toasts(toaster, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(if (toolsShow) bars.add(WindowInsets(bottom = toolRoom)) else bars))
+            when {
+                covered -> Unit
+                adding -> AddCard(
+                    graph,
+                    toaster,
+                    after = card?.id,
+                    view = page.viewName,
+                    onWish = { send(Wish.About.NewCard(card?.id), it) },
+                    onDevice = { kind ->
+                        close()
+                        onNavigate(Route.AddCard(kind, card?.id, page.viewName))
+                    },
+                    onAdded = { added ->
+                        close()
+                        onEditingChange(true)
+                        cards.added(added.id)
+                    },
+                    onOwn = { own ->
+                        close()
+                        onNavigate(Route.Editor(own.id))
+                    },
+                    onDismiss = close,
+                )
+                asking == Asking.CHANGE && card != null ->
+                    WishSheet(graph.ai, Asking.CHANGE, onWish = { send(Wish.About.Card(card.id), it) }, onDismiss = close, called = card.name)
+                else -> asking?.let { WishSheet(graph.ai, it, onWish = { text -> send(Wish.About.Dashboard(), text) }, onDismiss = close) }
+            }
+            if (editable && card != null && !adding && asking == null) {
+                CardSheet(
+                    card,
+                    library,
+                    uses = remember(card.content, catalog) { EntityRefs.namesInModule(card.content, catalog, most = MOST_NAMED) },
                     leads = cards.leadsOf(card),
                     onLead = { index ->
-                        cards.close()
+                        close()
                         host.openLead(card.id, index)
                     },
-                    onWish = { send(Wish.About.Card(card.id), it) },
-                    actions = cards.actionsFor(card, onNavigate),
-                    onDismiss = cards::close,
+                    onWish = { asking = Asking.CHANGE },
+                    cards,
+                    onCode = {
+                        close()
+                        onNavigate(Route.Editor(card.id))
+                    },
+                    onAdd = { adding = true },
+                    onDismiss = close,
                 )
             }
             cards.renaming?.let { library[it] }?.let { block ->
@@ -287,7 +333,8 @@ private fun PageReplacement(
     unreadable: Boolean,
     toaster: Toaster,
     below: Dp,
-    onWish: (String) -> Unit,
+    onWish: () -> Unit,
+    onAdd: () -> Unit,
     onNavigate: (Route) -> Unit,
 ) {
     val context = LocalContext.current
@@ -307,12 +354,11 @@ private fun PageReplacement(
             secondary = stringResource(R.string.action_dismiss) to graph.library::dismissLoadFailure,
         )
         else -> DashboardEmpty(
-            graph.ai,
             building = building,
             onWish = onWish,
-            onAdd = { onNavigate(Route.AddCard()) },
+            onAdd = onAdd,
             onLoad = graph.onboarding::loadExamples,
-            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.add(WindowInsets(bottom = below))).imePadding(),
+            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.add(WindowInsets(bottom = below))),
         )
     }
 }
@@ -393,5 +439,6 @@ private fun <T : Any> lastOf(value: T?): T? {
 private const val SETTINGS_MARK = "malu-settings"
 private const val PREVIEW_ONLY = "preview"
 private const val PAGE_LIMIT = 3_000L
+private const val MOST_NAMED = 3
 private const val WEBVIEW_IN_STORE = "market://details?id=com.google.android.webview"
 private const val WEBVIEW_ON_WEB = "https://play.google.com/store/apps/details?id=com.google.android.webview"

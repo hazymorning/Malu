@@ -41,9 +41,9 @@ fun PrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
     enabled: Boolean = true,
     busy: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     Button(
         onClick = { if (!busy) onClick() },
@@ -53,12 +53,8 @@ fun PrimaryButton(
         contentPadding = PaddingValues(horizontal = Spacing.inset, vertical = Spacing.row),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = Elevation.none, pressedElevation = Elevation.none),
     ) {
-        if (busy) {
-            Spinner(MaluTheme.palette.onAccent)
-        } else if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(Sizes.glyphSmall))
-        }
-        if (busy || icon != null) Spacer(Modifier.size(Spacing.inline))
+        if (busy) Spinner(MaluTheme.palette.onAccent) else leading?.invoke()
+        if (busy || leading != null) Spacer(Modifier.size(Spacing.inline))
         Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
     }
 }

@@ -4,7 +4,7 @@
     <string name="settings_group_code">Code</string>
     <string name="settings_group_general">Allgemein</string>
 
-    <string name="settings_edit_dashboard_detail">Karten verschieben, ändern oder von %1$s erstellen lassen</string>
+    <string name="settings_edit_dashboard_detail">Karten verschieben, ändern und hinzufügen</string>
     <string name="settings_backup_detail">Speichern, teilen oder importieren</string>
     <string name="blocks_none">Noch keine</string>
     <string name="blocks_in_use">%1$d aktiv</string>

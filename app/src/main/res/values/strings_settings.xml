@@ -4,7 +4,7 @@
     <string name="settings_group_code">Code</string>
     <string name="settings_group_general">General</string>
 
-    <string name="settings_edit_dashboard_detail">Move and change cards, or have %1$s create them</string>
+    <string name="settings_edit_dashboard_detail">Move, change and add cards</string>
     <string name="settings_backup_detail">Save, share or import</string>
     <string name="blocks_none">None yet</string>
     <string name="blocks_in_use">%1$d on the dashboard</string>

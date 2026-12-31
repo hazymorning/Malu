@@ -35,7 +35,7 @@ import io.github.hazymorning.malu.ha.ServerTrust
 import io.github.hazymorning.malu.ha.TrustedCertificate
 import io.github.hazymorning.malu.ha.httpClient
 import io.github.hazymorning.malu.ha.normalizeServerUrl
-import io.github.hazymorning.malu.ui.AiApps
+import io.github.hazymorning.malu.ui.AiApp
 import io.github.hazymorning.malu.ui.dashboard.StartPicture
 import io.github.hazymorning.malu.ui.theme.Appearance
 import io.github.hazymorning.malu.web.Following
@@ -78,7 +78,7 @@ class AppGraph(private val app: Application) {
     val settings = SettingsStore(File(local, "settings.json"), io)
     val drafts = DraftStore(File(local, "drafts.json"), io)
     val wishes = WishStore(File(local, "wish.json"), io)
-    val ai = AiApps(app, settings, scope)
+    val ai = AiApp(app, settings)
     val library = LibraryStore(File(shared, "library.json"), io)
     val fonts = FontStore(File(shared, "fonts"))
     private val stateCache = StateCache(File(local, "states.json"), entities)
@@ -132,7 +132,6 @@ class AppGraph(private val app: Application) {
             if (signedIn.value) onboarding.ask()
             ready.value = true
             catalog.load()
-            ai.look()
             Transfer.forgetShared(app.cacheDir)
         }
         scope.launch { connection.status.collect(::onStatus) }
@@ -274,8 +273,6 @@ class AppGraph(private val app: Application) {
             if (SystemClock.elapsedRealtime() - leftAt > BACKGROUND_GRACE) connection.stop()
             if (signedIn.value) connection.start()
             updates.setInFront(true)
-            // The user may come back from the store with another one. At the start, the dashboard goes first.
-            if (ready.value) ai.look()
         }
 
         override fun onStop(owner: LifecycleOwner) {

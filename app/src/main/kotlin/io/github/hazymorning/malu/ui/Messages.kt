@@ -41,9 +41,7 @@ fun StateMessage(
     message: String? = null,
     icon: ImageVector? = null,
     loading: Boolean = false,
-    action: Pair<String, () -> Unit>? = null,
-    secondary: Pair<String, () -> Unit>? = null,
-    field: (@Composable () -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null,
 ) {
     val palette = MaluTheme.palette
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -71,18 +69,27 @@ fun StateMessage(
                     )
                     if (message != null) Text(message, style = MaterialTheme.typography.bodyLarge, color = palette.inkMuted, textAlign = TextAlign.Center)
                 }
-                field?.invoke()
             }
-            if (action != null || secondary != null) {
+            if (actions != null) {
                 Spacer(Modifier.size(Spacing.action))
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.sibling)) {
-                    if (action != null) PrimaryButton(action.first, action.second)
-                    if (secondary != null) QuietButton(secondary.first, secondary.second)
-                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.sibling)) { actions() }
             }
         }
     }
 }
+
+@Composable
+fun StateMessage(
+    title: String,
+    action: Pair<String, () -> Unit>?,
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    icon: ImageVector? = null,
+    secondary: Pair<String, () -> Unit>? = null,
+) = StateMessage(title, modifier, message, icon, actions = if (action == null && secondary == null) null else ({
+    if (action != null) PrimaryButton(action.first, action.second)
+    if (secondary != null) QuietButton(secondary.first, secondary.second)
+}))
 
 @Composable
 private fun StateMark(icon: ImageVector) {

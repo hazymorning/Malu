@@ -241,8 +241,8 @@ internal fun SearchBar(search: Search, onReplacedAll: (Int) -> Unit) {
     val found = search.found
     val any = found != null && found.places.isNotEmpty()
     Bar {
-        Key(Icons.MoveUp, stringResource(R.string.editor_previous), search::previous, enabled = any)
-        Key(Icons.MoveDown, stringResource(R.string.editor_next), search::next, enabled = any)
+        Key(Icons.ChevronUp, stringResource(R.string.editor_previous), search::previous, enabled = any)
+        Key(Icons.ChevronDown, stringResource(R.string.editor_next), search::next, enabled = any)
         Text(
             when {
                 found == null -> ""

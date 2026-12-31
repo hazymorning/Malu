@@ -1724,7 +1724,7 @@ html.malu-editing body {
 }
 
 html.malu-editing .own.bare {
-  --malu-width: calc(100vw - var(--menu-width) - 2 * var(--edge));
+  --malu-width: calc(100vw - var(--menu-width) - 2 * var(--edge) - 2 * var(--malu-step-back, 0px));
   --malu-room: 0px;
 }
 

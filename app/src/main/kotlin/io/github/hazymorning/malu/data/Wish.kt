@@ -16,6 +16,8 @@ data class Wish(
     /** When it was handed over: a clip from before is no answer to it, and the cards of the answer are named after it. */
     val asked: Long = 0,
     val answer: String? = null,
+    /** It came up while the dashboard was edited, which goes on once it is settled. */
+    val editing: Boolean = false,
 ) {
     @Serializable
     sealed interface About {

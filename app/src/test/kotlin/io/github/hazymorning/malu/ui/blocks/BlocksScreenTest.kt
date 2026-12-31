@@ -10,7 +10,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -74,8 +73,8 @@ class BlocksScreenTest {
         rule.setContent { MaluTheme { key(kind) { BlocksScreen(graph, kind, {}, { _, _ -> }, {}, { about, _ -> wishes += about }) } } }
 
         fun wish() {
-            rule.onAllNodesWithTag("wish").onLast().performTextInput("Make it round")
-            rule.onAllNodesWithTag("wish-send").onLast().performClick()
+            rule.onNodeWithTag("wish").performTextInput("Make it round")
+            rule.onNodeWithTag("wish-send").performClick()
             rule.waitForIdle()
         }
 
@@ -85,12 +84,15 @@ class BlocksScreenTest {
             wish()
         }
 
+        rule.onNodeWithTag("new-block").performClick()
+        rule.onNodeWithTag("with-ai").performClick()
         wish()
         assertEquals(listOf<Wish.About>(Wish.About.NewCard()), wishes)
         wishFor(card.name)
         assertEquals(Wish.About.Card(card.id), wishes.last())
         kind = BlockKind.SCRIPT
         rule.waitForIdle()
+        rule.onNodeWithTag("with-ai").performClick()
         wish()
         assertEquals(Wish.About.Dashboard(), wishes.last())
         wishFor(own.name)

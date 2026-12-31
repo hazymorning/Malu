@@ -165,11 +165,11 @@ class WishMessageTest {
     }
 
     @Test
-    fun aNewCardGetsToSeeTheCardsAroundIt() {
+    fun whatIsNewGetsToSeeTheCardsAroundItAndWhatIsThereAlready() {
         val now = now(Wish("Who is home?", About.NewCard(), view = "garden"), library)
         assertTrue(garden.content in now)
         assertFalse("cards of other pages are left out", kitchen.content in now)
-        assertFalse("functions of the dashboard do not matter to a card", "Timer" in now)
+        assertTrue("it may be a page or a function as well", "- `#kitchen`: Lights" in now && "<script name=\"Timer\">" in now)
     }
 
     @Test
