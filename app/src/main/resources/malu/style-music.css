@@ -26,13 +26,7 @@ html.music:not(.malu-editing) .tint {
 
 /* On that color the faces of the keys let it through; on the plain page they would look as they do elsewhere. */
 html.music:not(.malu-editing) :is(.top, .player) {
-  --key: rgb(147 108 54 / .08);
-}
-
-@media (prefers-color-scheme: dark) {
-  html.music:not(.malu-editing) :is(.top, .player) {
-    --key: rgb(209 208 191 / .06);
-  }
+  --key: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
 .top {

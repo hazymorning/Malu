@@ -73,7 +73,7 @@ test("the color behind the player glides as its covers do, and a cover that lift
     { styles });
   const seen = await board.page.evaluate(async () => {
     const [tint, art] = ["tint", "art"].map((id) => document.getElementById(id));
-    const shape = () => getComputedStyle(art).boxShadow.replace(/rgba?\([^)]*\)/g, "").trim();
+    const shape = () => getComputedStyle(art).boxShadow.replace(/(rgba?|color)\([^)]*\)/g, "").trim();
     art.style.transition = "none";
     const rest = shape();
     art.classList.add("playing");

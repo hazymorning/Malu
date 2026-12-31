@@ -22,7 +22,7 @@
   --on: #FFFFFF;
   --rest: transparent;
   --off: color-mix(in srgb, #A7875B 10%, var(--page));
-  --hairline: rgb(31 29 26 / .13);
+  --hairline: color-mix(in srgb, var(--ink) 13%, transparent);
   /* The level a card fills, on one that is on and on one at rest, and the second line of one that is on, which may lie
      over it */
   --fill: color-mix(in srgb, var(--lamp) 20%, transparent);
@@ -45,10 +45,10 @@
   --heat: #A5563F;
   --life: var(--accent);
   --menu: color-mix(in srgb, var(--ink) 1.5%, var(--off));
-  --avatar: #E4DCCD;
-  --avatar-figure: #9C8C72;
-  --track: rgb(31 29 26 / .1);
-  --scrim: rgb(31 29 26 / .32);
+  --avatar: color-mix(in srgb, var(--lamp) 18%, var(--off));
+  --avatar-figure: color-mix(in srgb, var(--ink-muted) 60%, var(--avatar));
+  --track: color-mix(in srgb, var(--ink) 10%, transparent);
+  --scrim: color-mix(in srgb, var(--ink) 32%, transparent);
   /* A key's face: --key, and --lit for one with a word while its menu is open */
   --key: var(--off);
   --lit: var(--on);
@@ -61,26 +61,31 @@
   /* Shadows: one light from above, and one height for a card, for what floats over the page and for what opens over it. A
      card at rest has the shadow of one that is on, without its color, and so has a cover: as they lift, only a color
      changes, while a blur that grows would be drawn anew for every frame. */
-  --shadow-on: 0 2px 3px -1px rgb(74 56 32 / .12), 0 10px 16px -6px rgb(74 56 32 / .16);
+  --shade-near: color-mix(in srgb, var(--ink) 10%, transparent);
+  --shade-low: color-mix(in srgb, var(--ink) 14%, transparent);
+  --shade-high: color-mix(in srgb, var(--ink) 18%, transparent);
+  --shadow-on: 0 2px 3px -1px var(--shade-near), 0 10px 16px -6px var(--shade-low);
   --shadow-off: 0 2px 3px -1px transparent, 0 10px 16px -6px transparent;
   --shadow-room: var(--space-section); /* for it, above and below a row that scrolls, which would cut it off there */
-  --shadow-float: 0 2px 3px -1px rgb(74 56 32 / .12), 0 14px 32px -6px rgb(74 56 32 / .2);
+  --shadow-float: 0 2px 3px -1px var(--shade-near), 0 14px 32px -6px var(--shade-high);
   --shadow-float-off: 0 2px 3px -1px transparent, 0 14px 32px -6px transparent;
   --float-room: 44px;
-  --shadow-popup: 0 2px 3px -1px rgb(74 56 32 / .12), 0 18px 32px -4px rgb(74 56 32 / .24);
-  --shadow-menu: 0 -10px 32px -10px rgb(74 56 32 / .16);
-  --shadow-rail: 10px 0 32px -10px rgb(74 56 32 / .16);
-  --shadow-dot: 0 1px 3px rgb(74 56 32 / .16);
+  --shadow-popup: 0 2px 3px -1px var(--shade-near), 0 18px 32px -4px var(--shade-high);
+  --shadow-menu: 0 -10px 32px -10px var(--shade-low);
+  --shadow-rail: 10px 0 32px -10px var(--shade-low);
+  --shadow-dot: 0 1px 3px var(--shade-low);
   /* How far the cover's color reaches into the media view's background */
   --tint-share: 24%;
   /* A room's photo steps back behind its name: it is pale, under a haze, and runs out into a shade as light as a card, so
      that the words have the colors of any other card. A room with nothing on is paler still. */
   --picture-filter: contrast(.88) brightness(1.12) saturate(.66);
-  --photo-shade: rgb(255 254 252 / .94);
-  --photo-haze: rgb(255 254 252 / .16);
+  --photo-tone: color-mix(in srgb, var(--off) 4%, #FFFFFF);
+  --photo-shade: color-mix(in srgb, var(--photo-tone) 94%, transparent);
+  --photo-haze: color-mix(in srgb, var(--photo-tone) 16%, transparent);
   --rest-filter: contrast(.84) brightness(1.12) saturate(.18);
-  --rest-shade: rgb(241 237 230 / .94);
-  --rest-haze: rgb(241 237 230 / .28);
+  --rest-tone: color-mix(in srgb, var(--off) 75%, var(--page));
+  --rest-shade: color-mix(in srgb, var(--rest-tone) 94%, transparent);
+  --rest-haze: color-mix(in srgb, var(--rest-tone) 28%, transparent);
   --tone-shade: transparent;
   --on-photo: var(--ink);
   /* How much tint the area under a chart's line takes at its top */
@@ -98,12 +103,12 @@
   --ease-enter: cubic-bezier(.2, 0, 0, 1);
   --ease-exit: cubic-bezier(.4, 0, 1, 1);
   /* Tones for rooms without a picture, picked by number in the markup */
-  --room-1: #E7E0D3;
-  --room-2: #E8DDD6;
-  --room-3: #DFE2D8;
-  --room-4: #DADFE0;
-  --room-5: #E9E1C9;
-  --room-6: #E0DBE2;
+  --room-1: color-mix(in srgb, #C7B897 20%, var(--off));
+  --room-2: color-mix(in srgb, #CCA9A6 20%, var(--off));
+  --room-3: color-mix(in srgb, #9FC2B0 20%, var(--off));
+  --room-4: color-mix(in srgb, #86B3D8 20%, var(--off));
+  --room-5: color-mix(in srgb, #D1BD65 20%, var(--off));
+  --room-6: color-mix(in srgb, #A49FE2 20%, var(--off));
   /* Tones of the scene dots, picked by number in the markup (data-tone) */
   --scene-1: #E3B866;
   --scene-2: #C99A4E;
@@ -174,23 +179,22 @@
     --accent: #A9C09D;
     --on: #312E2A;
     --off: color-mix(in srgb, #302F2C 50%, var(--page));
-    --hairline: rgb(228 223 216 / .14);
     --fill-rest: color-mix(in srgb, var(--ink) 10%, transparent);
     --ink-lit: color-mix(in srgb, var(--ink) 66%, var(--ink-muted));
     --glow: #E4D6BF;
     --lamp: var(--glow);
     --float: color-mix(in srgb, var(--ink) 6.7%, var(--on));
     --stand-in: var(--raised);
-    --ink-muted-float: #A8A298;
+    --ink-muted-float: color-mix(in srgb, var(--ink) 16%, var(--ink-muted));
     --raised: color-mix(in srgb, var(--ink) 12.3%, var(--on));
     --media: #E6E0D7;
     --on-media: #312E2A;
     --air: #93B6C9;
     --heat: #D9967F;
     --menu: color-mix(in srgb, var(--off) 55%, var(--page));
-    --avatar: #3A3631;
-    --avatar-figure: #9C9282;
-    --track: rgb(255 255 255 / .12);
+    --avatar: color-mix(in srgb, var(--lamp) 11%, var(--off));
+    --avatar-figure: var(--ink-muted);
+    --track: color-mix(in srgb, var(--ink) 14%, transparent);
     --scrim: rgb(0 0 0 / .5);
     --lit: var(--raised);
     --tray: var(--off);
@@ -207,20 +211,18 @@
     --shadow-dot: none;
     --tint-share: 18%;
     --picture-filter: brightness(.56) saturate(.62);
-    --photo-shade: color-mix(in srgb, var(--page) 92%, transparent);
-    --photo-haze: color-mix(in srgb, var(--page) 12%, transparent);
+    --photo-tone: var(--page);
     --rest-filter: brightness(.38) saturate(.18);
-    --rest-shade: color-mix(in srgb, color-mix(in srgb, var(--ink) 4.5%, var(--page)) 92%, transparent);
-    --rest-haze: color-mix(in srgb, color-mix(in srgb, var(--ink) 4.5%, var(--page)) 24%, transparent);
+    --rest-tone: color-mix(in srgb, var(--ink) 4.5%, var(--page));
     --tone-shade: var(--photo-shade);
     --chart-fill: 24%;
     --press-tone: brightness(1.12);
-    --room-1: #38332C;
-    --room-2: #3A322E;
-    --room-3: #31352F;
-    --room-4: #2F3436;
-    --room-5: #3A3629;
-    --room-6: #35313A;
+    --room-1: color-mix(in srgb, #AD8F6A 14%, var(--off));
+    --room-2: color-mix(in srgb, #BB8878 14%, var(--off));
+    --room-3: color-mix(in srgb, #7B9D7F 14%, var(--off));
+    --room-4: color-mix(in srgb, #6D96B1 14%, var(--off));
+    --room-5: color-mix(in srgb, #BBA454 14%, var(--off));
+    --room-6: color-mix(in srgb, #9781CE 14%, var(--off));
   }
 }
 
