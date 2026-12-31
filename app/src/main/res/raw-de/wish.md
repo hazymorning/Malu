@@ -78,6 +78,8 @@ Ein Stil für das ganze Dashboard besteht nur aus `<style name="…">`, der Name
 
 `--page` Hintergrund, `--on` Fläche an, `--rest` Fläche aus, `--hairline` ihr Rand, `--off` Knöpfe und Leiste, `--ink` Text, `--ink-muted` Nebentext, `--glow` Symbole an, `--lamp` Lampenlicht, `--media` Knopf an, `--on-media` Text darauf, `--accent` Akzent, `--heat` Warnung, `--track` leerer Balken, `--radius` Ecken (24px), `--gap` Abstand zwischen Kacheln (16px, nie weniger), `--shadow-on` Schatten, `--font` Schriftart.
 
+`--ink`, `--ink-muted`, `--glow` und `--media` liegen auch auf `--on` und müssen dort gut zu sehen sein. Ist `--on` kräftig, brauchen sie also eine ganz andere Helligkeit.
+
 Eigene Regeln schreibst du für `.tile` (Kacheln), `.icon` (Symbole), `.chart` (Diagramme), `.section-head` (Titel) und `.menu-bar` (Leiste). Was an ist, hat `.on` oder `[data-active]`.
 
 # Funktion

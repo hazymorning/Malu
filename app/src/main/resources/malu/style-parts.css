@@ -225,8 +225,9 @@ section > :is(.grid, .chips, .chart, .days, .camera, .hint) + :is(.grid, .chips,
   margin-top: var(--gap);
 }
 
-/* The room a word takes for touches is no distance: it reaches into the distances around it. */
+/* The room a word takes for touches is no distance: it reaches into the distances around it, over a row that scrolls there. */
 .section-head a, .section-head button {
+  position: relative;
   margin-block: calc(-1 * var(--space-reach));
   padding: var(--space-reach) 0 var(--space-reach) var(--space-reach);
   font: var(--type-hint);

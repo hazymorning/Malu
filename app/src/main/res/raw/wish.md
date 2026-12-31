@@ -78,6 +78,8 @@ A style for the whole dashboard is just a `<style name="…">`, with a name of o
 
 `--page` background, `--on` surface that is on, `--rest` surface that is off, `--hairline` its edge, `--off` buttons and bar, `--ink` text, `--ink-muted` secondary text, `--glow` symbols that are on, `--lamp` lamplight, `--media` button that is on, `--on-media` text on it, `--accent` accent, `--heat` warning, `--track` empty bar, `--radius` corners (24px), `--gap` space between tiles (16px, never less), `--shadow-on` shadow, `--font` font.
 
+`--ink`, `--ink-muted`, `--glow` and `--media` also lie on `--on` and must stand out there. So if `--on` is a strong color, they need a clearly different brightness.
+
 Write your own rules for `.tile` (tiles), `.icon` (symbols), `.chart` (charts), `.section-head` (titles) and `.menu-bar` (bar). Whatever is on has `.on` or `[data-active]`.
 
 # Function

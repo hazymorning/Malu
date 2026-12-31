@@ -63,7 +63,7 @@
      changes, while a blur that grows would be drawn anew for every frame. */
   --shadow-on: 0 2px 3px -1px rgb(74 56 32 / .12), 0 10px 16px -6px rgb(74 56 32 / .16);
   --shadow-off: 0 2px 3px -1px transparent, 0 10px 16px -6px transparent;
-  --shadow-room: 20px; /* how far it reaches below a card: a row that scrolls would cut it off there */
+  --shadow-room: var(--space-section); /* for it, above and below a row that scrolls, which would cut it off there */
   --shadow-float: 0 2px 3px -1px rgb(74 56 32 / .12), 0 14px 32px -6px rgb(74 56 32 / .2);
   --shadow-float-off: 0 2px 3px -1px transparent, 0 14px 32px -6px transparent;
   --float-room: 44px;
@@ -207,11 +207,11 @@
     --shadow-dot: none;
     --tint-share: 18%;
     --picture-filter: brightness(.56) saturate(.62);
-    --photo-shade: rgb(26 24 22 / .92);
-    --photo-haze: rgb(26 24 22 / .12);
+    --photo-shade: color-mix(in srgb, var(--page) 92%, transparent);
+    --photo-haze: color-mix(in srgb, var(--page) 12%, transparent);
     --rest-filter: brightness(.38) saturate(.18);
-    --rest-shade: rgb(35 34 32 / .92);
-    --rest-haze: rgb(35 34 32 / .24);
+    --rest-shade: color-mix(in srgb, color-mix(in srgb, var(--ink) 4.5%, var(--page)) 92%, transparent);
+    --rest-haze: color-mix(in srgb, color-mix(in srgb, var(--ink) 4.5%, var(--page)) 24%, transparent);
     --tone-shade: var(--photo-shade);
     --chart-fill: 24%;
     --press-tone: brightness(1.12);

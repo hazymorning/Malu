@@ -11,9 +11,9 @@
     <string name="updates_at_start">Check for updates automatically</string>
 
     <string name="update_install">Install</string>
-    <string name="update_not_downloaded">Malu %1$s couldn’t be downloaded</string>
-    <string name="update_not_installed">Malu %1$s couldn’t be installed</string>
-    <string name="update_not_ours">Malu %1$s wasn’t installed because its signature doesn’t match</string>
-    <string name="update_not_newer">Malu %1$s wasn’t installed because your version is the same or newer</string>
-    <string name="update_no_installer">Malu %1$s couldn’t be installed because Android’s installer didn’t open</string>
+    <string name="update_not_downloaded">Malu %1$s couldn’t be downloaded.</string>
+    <string name="update_not_installed">Malu %1$s couldn’t be installed.</string>
+    <string name="update_not_ours">Malu %1$s wasn’t installed because its signature doesn’t match.</string>
+    <string name="update_not_newer">Malu %1$s wasn’t installed because your version is the same or newer.</string>
+    <string name="update_no_installer">Malu %1$s couldn’t be installed because Android’s installer didn’t open.</string>
 </resources>

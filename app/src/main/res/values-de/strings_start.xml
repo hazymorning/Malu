@@ -9,7 +9,7 @@
     <string name="setup_skip_line">Selbst gestalten oder von %1$s erstellen lassen</string>
     <string name="setup_connecting">Verbindung zu Home\u00A0Assistant wird hergestellt\u00A0…</string>
     <string name="setup_building">Wird erstellt\u00A0…</string>
-    <string name="start_built">Dein Dashboard ist fertig</string>
+    <string name="start_built">Dein Dashboard ist fertig.</string>
     <string name="start_restored">Dein Dashboard ist wieder da.</string>
     <string name="action_edit">Bearbeiten</string>
     <string name="dashboard_building">Dein Dashboard wird erstellt\u00A0…</string>

@@ -93,8 +93,8 @@ p[data-today] > span {
 .rooms, .scenes {
   display: flex;
   gap: var(--gap);
-  margin: calc(-1 * var(--space-line)) calc(-1 * var(--edge)) calc(-1 * var(--shadow-room));
-  padding: var(--space-line) var(--edge) var(--shadow-room);
+  margin: calc(-1 * var(--shadow-room)) calc(-1 * var(--edge));
+  padding: var(--shadow-room) var(--edge);
   scroll-padding-left: var(--edge);
 }
 

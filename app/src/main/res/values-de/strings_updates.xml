@@ -11,9 +11,9 @@
     <string name="updates_at_start">Automatisch nach Updates suchen</string>
 
     <string name="update_install">Installieren</string>
-    <string name="update_not_downloaded">Malu %1$s konnte nicht heruntergeladen werden</string>
-    <string name="update_not_installed">Malu %1$s konnte nicht installiert werden</string>
-    <string name="update_not_ours">Malu %1$s wurde nicht installiert, weil die Signatur nicht stimmt</string>
-    <string name="update_not_newer">Malu %1$s wurde nicht installiert, weil deine Version genauso neu oder neuer ist</string>
-    <string name="update_no_installer">Malu %1$s konnte nicht installiert werden, weil sich die Installation nicht starten ließ</string>
+    <string name="update_not_downloaded">Malu %1$s konnte nicht heruntergeladen werden.</string>
+    <string name="update_not_installed">Malu %1$s konnte nicht installiert werden.</string>
+    <string name="update_not_ours">Malu %1$s wurde nicht installiert, weil die Signatur nicht stimmt.</string>
+    <string name="update_not_newer">Malu %1$s wurde nicht installiert, weil deine Version genauso neu oder neuer ist.</string>
+    <string name="update_no_installer">Malu %1$s konnte nicht installiert werden, weil sich die Installation nicht starten ließ.</string>
 </resources>

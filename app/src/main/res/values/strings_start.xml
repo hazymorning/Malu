@@ -9,7 +9,7 @@
     <string name="setup_skip_line">Design it yourself or have %1$s create it</string>
     <string name="setup_connecting">Connecting to Home\u00A0Assistant…</string>
     <string name="setup_building">Building…</string>
-    <string name="start_built">Your dashboard is ready</string>
+    <string name="start_built">Your dashboard is ready.</string>
     <string name="start_restored">Your dashboard is back.</string>
     <string name="action_edit">Edit</string>
     <string name="dashboard_building">Building your dashboard…</string>
