@@ -35,8 +35,11 @@ import io.github.hazymorning.malu.signedIn
 import io.github.hazymorning.malu.ui.blocks.BlocksScreen
 import io.github.hazymorning.malu.ui.cards.AddCardScreen
 import io.github.hazymorning.malu.ui.dashboard.AddBar
+import io.github.hazymorning.malu.ui.dashboard.DashboardEmpty
 import io.github.hazymorning.malu.ui.dashboard.EditBar
 import io.github.hazymorning.malu.ui.dashboard.ModuleSheet
+import io.github.hazymorning.malu.ui.dashboard.PreviewBar
+import io.github.hazymorning.malu.ui.dashboard.WaitingBar
 import io.github.hazymorning.malu.ui.editor.EditorScreen
 import io.github.hazymorning.malu.ui.onboarding.SetupScreen
 import io.github.hazymorning.malu.ui.onboarding.WelcomeScreen
@@ -77,7 +80,7 @@ class ScreensTest {
             "styles" to { BlocksScreen(graph, BlockKind.STYLE, nothing, { _, _ -> }, nothing) },
             "the editor" to { EditorScreen(graph, graph.library.library.value.of(BlockKind.STYLE).first().id, onBack = nothing) },
             "a search in the editor" to { EditorScreen(graph, graph.library.library.value.of(BlockKind.STYLE).first().id, find = "color", onBack = nothing) },
-            "add a card" to { AddCardScreen(graph, null, nothing, {}, {}) },
+            "add a card" to { AddCardScreen(graph, after = null, view = null, nothing, {}, {}, {}) },
             "start" to { SetupScreen(graph, Setup.Choose) },
             "welcome" to { WelcomeScreen(graph) {} },
             "a card's sheet" to {
@@ -85,7 +88,7 @@ class ScreensTest {
                     BlockAction(R.string.block_move_up, Icons.MoveUp, run = nothing),
                     BlockAction(R.string.block_move_down, Icons.MoveDown, enabled = false, run = nothing),
                 )
-                ModuleSheet(card, "Lampe", listOf("Bad"), {}, actions, nothing)
+                ModuleSheet(card, "Lampe", listOf("Bad"), {}, {}, actions, nothing)
             },
             "updates" to { UpdatesSheet(graph, nothing) },
             "a question" to { DiscardQuestion(nothing, nothing) },
@@ -93,7 +96,11 @@ class ScreensTest {
                 PageTrouble(rememberPageHost(graph, object : PageHost.Listener {}), PageHost.Trouble.STOPPING, nothing, "Einstellungen" to nothing)
             },
             "the bar of edit mode" to { EditBar({}, nothing) },
-            "the bar below" to { AddBar(nothing) },
+            "the bar below" to { AddBar({}, {}, nothing) },
+            "an empty dashboard" to { DashboardEmpty(building = false, {}, nothing, nothing) },
+            "a wish on its way" to { WaitingBar({}, nothing, nothing) },
+            "a preview" to { PreviewBar({}, troubled = false, nothing, nothing, nothing) },
+            "a preview that does not work yet" to { PreviewBar({}, troubled = true, nothing, nothing, nothing) },
         )
     }
 

@@ -21,6 +21,7 @@ function engine(window, painted) {
     return { updateCallbackDone: done, ready: done, finished: done, skipTransition() {} };
   };
   window.document.getAnimations = () => [];
+  window.document.elementFromPoint = () => null;
   window.Element.prototype.checkVisibility = function () {
     return !this.closest("[hidden]");
   };
@@ -63,9 +64,9 @@ function paint(color, painted) {
 
 export async function dashboard(
   modules,
-  { states = {}, missing = [], styles = "", stub = () => {}, serve = null, opening = false, preview = false, hidden = false, painted = {}, focus, favorites, answer = {}, lang = "" } = {},
+  { states = {}, missing = [], styles = "", stub = () => {}, serve = null, opening = false, preview = false, hidden = false, painted = {}, focus, shows, favorites, answer = {}, lang = "" } = {},
 ) {
-  const boot = JSON.stringify({ states, missing, modules, favorites, focus }).replaceAll("<", "\\u003c");
+  const boot = JSON.stringify({ states, missing, modules, favorites, focus, shows }).replaceAll("<", "\\u003c");
   const sent = [];
   const push = (message) => window.maluNative.onmessage({ data: JSON.stringify({ t: "states", ...message }) });
   const postMessage = (message) => {

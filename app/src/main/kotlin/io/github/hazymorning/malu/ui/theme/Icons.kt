@@ -78,6 +78,7 @@ object Icons {
     )
     val Warning by icon("M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z")
     val Home by icon("M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z")
+    val Send by icon("M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z")
     val MoveUp by icon("M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z")
     val MoveDown by icon("M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z")
     val Left by icon("M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6z")

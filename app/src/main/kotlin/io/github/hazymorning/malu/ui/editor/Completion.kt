@@ -14,17 +14,17 @@ data class Symbol(val before: String, val after: String = "") {
 object Completion {
     private const val LIMIT = 40
     private val actionContext = listOf(
-        Regex("""data-action\s*=\s*["']\s*$"""),
+        Regex("""\b(?:data-action|tap)\s*=\s*["']\s*$"""),
         Regex("""\bha\.call\(\s*["']$"""),
     )
     private val entityContext = listOf(
         Regex("""\{\{\s*$"""),
-        Regex("""data-entity\s*=\s*["']\s*$"""),
+        Regex("""\b(?:entity|info|when|on|alert)\s*=\s*["']\s*$"""),
         Regex("""\bha\.(state|attr|entity|on)\(\s*(\[\s*)?(["'][^"']*["']\s*,\s*)*["']$"""),
     )
     private val attributeContext = Regex("""\bha\.attr\(\s*["']([a-z_][a-z0-9_]*\.[a-z0-9_]+)["']\s*,\s*["']$""")
-    private val paramsContext = Regex("""data-params\s*=\s*'[^']*"$""")
-    private val tagAction = Regex("""data-action\s*=\s*["']([a-z_][a-z0-9_]*\.[a-z0-9_]+)["']""")
+    private val paramsContext = Regex("""\b(?:data-params|data)\s*=\s*'[^']*"$""")
+    private val tagAction = Regex("""\b(?:data-action|tap)\s*=\s*["']([a-z_][a-z0-9_]*\.[a-z0-9_]+)["']""")
 
     private const val MAX_NAME = 64
     private val plainName = Regex("""[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*""")

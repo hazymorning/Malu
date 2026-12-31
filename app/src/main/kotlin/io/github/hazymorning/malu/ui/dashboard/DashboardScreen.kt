@@ -7,8 +7,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +33,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -41,6 +45,7 @@ import io.github.hazymorning.malu.content.cards
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.DashboardLook
 import io.github.hazymorning.malu.data.Library
+import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.ui.PageFrame
 import io.github.hazymorning.malu.ui.PageHostEffect
@@ -65,6 +70,7 @@ import io.github.hazymorning.malu.web.openLink
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * [covered]: another screen is over the dashboard or on its way. [hidden]: it has come all the way. A hidden page is
@@ -80,13 +86,17 @@ internal fun DashboardScreen(
     onEditingChange: (Boolean) -> Unit,
     focus: String?,
     onFocused: () -> Unit,
+    wished: Wish?,
+    onWished: () -> Unit,
     onNavigate: (Route) -> Unit,
     onShown: () -> Unit,
-    onBackground: (Int?) -> Unit,
+    onBackground: (top: Int?, bottom: Int?) -> Unit,
 ) {
     val view = LocalView.current
     val toaster = rememberToaster()
     val library by graph.library.library.collectAsStateWithLifecycle()
+    val wish by graph.wishes.wish.collectAsStateWithLifecycle()
+    val catalog by graph.catalog.catalog.collectAsStateWithLifecycle()
     val loaded by graph.ready.collectAsStateWithLifecycle()
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     if (!covered) {
@@ -96,27 +106,34 @@ internal fun DashboardScreen(
 
     val page = remember { PageState(view) }
     val cards = rememberCardEditState(graph.library, toaster)
+    val wishes = rememberWishState(graph, toaster)
     val current = rememberDashboardPage(
-        graph, dashboard, page, cards, toaster, covered, onShown,
+        graph, dashboard, page, cards, wishes, toaster, covered, editing, onShown,
         onSettings = { if (!editing && !covered) onNavigate(Route.Settings) },
     )
     val host = current.host
     val trouble = host.trouble.collectAsStateWithLifecycle().value
-    val empty = loaded && library.cards().isEmpty()
+    val preview by current.preview.collectAsStateWithLifecycle()
+    val shown = preview?.library ?: library
+    val empty = loaded && shown.cards().isEmpty()
     // Without a page, or with no card for it to draw, the screen shows as it is.
     LaunchedEffect(trouble != null, empty) { if (trouble != null || empty) onShown() }
     val look = settings.dashboardLook(isSystemInDarkTheme())
-    LaunchedEffect(look?.page) { onBackground(look?.page) }
 
     // Until the page tells, one that names the settings element is taken to have its own.
-    val namesSettings = remember(library) { library.namesSettings() }
+    val namesSettings = remember(shown) { shown.namesSettings() }
     val ownSettings = page.ownSettings ?: namesSettings
+    val wishing = wish != null && !editing
+    // The app's own bars over the page lie behind the phone's as well.
+    LaunchedEffect(look, editing, wishing) { onBackground(if (editing) look?.page else look?.top, if (editing || wishing) look?.page else look?.top) }
     var editBar by remember { mutableStateOf(Spacing.editRoom) }
+    var bottomBar by remember { mutableStateOf(Spacing.editRoom) }
     val insets by rememberPageInsets()
-    val addRoom = Spacing.editRoom.value.roundToInt()
+    val barRoom = ceil(bottomBar.value).toInt()
     val settingsRoom = Spacing.settingsRoom.value.roundToInt()
     val pageInsets = when {
-        editing -> insets.copy(top = insets.top + ceil(editBar.value).toInt(), bottom = insets.bottom + addRoom)
+        editing -> insets.copy(top = insets.top + ceil(editBar.value).toInt(), bottom = insets.bottom + barRoom)
+        wishing -> insets.copy(bottom = insets.bottom + barRoom, room = barRoom)
         !ownSettings -> insets.copy(bottom = insets.bottom + settingsRoom, room = settingsRoom)
         else -> insets
     }
@@ -136,12 +153,27 @@ internal fun DashboardScreen(
         onFocused()
     }
     LaunchedEffect(editing, card?.id, cards.marked) { host.setEditing(editing, card?.id ?: cards.marked) }
+    LaunchedEffect(wished) {
+        if (wished == null) return@LaunchedEffect
+        wishes.send(wished)
+        onWished()
+    }
+    LookForAnswer(wishes, wish, covered)
+    LaunchedEffect(preview, catalog) { wishes.check(preview, library, catalog) }
+    LaunchedEffect(trouble) { if (trouble == PageHost.Trouble.STOPPING && preview != null) wishes.reportStopping() }
+    // What the AI is told of the home, and what its answer is checked with.
+    LaunchedEffect(editing, empty, preview != null) { if (editing || empty || preview != null) graph.catalog.refreshIfOlderThan(1.minutes) }
+    val send = { about: Wish.About, text: String ->
+        cards.close()
+        onEditingChange(false)
+        wishes.send(Wish(text, about, page.viewName))
+    }
     BackHandler(enabled = editing && !covered) { onEditingChange(false) }
     BackHandler(enabled = page.away && !covered) { host.back() }
     BackHandler(enabled = page.popups && !editing && !covered) { host.closePopups() }
 
     val (connectionProblem, problemLasts) = rememberConnectionProblem(graph)
-    val atStart = page.drawn && !hidden && !empty && !covered && !editing && !page.popups && !page.away && !page.scrolled &&
+    val atStart = page.drawn && !hidden && !empty && !covered && !editing && !wishing && !page.popups && !page.away && !page.scrolled &&
         !problemLasts && !insets.keyboard && toaster.state.currentSnackbarData == null
     KeepStartPicture(graph.startPicture, host, current.key.collectAsStateWithLifecycle().value, atStart)
     val unreadable by graph.library.loadFailed.collectAsStateWithLifecycle()
@@ -149,7 +181,7 @@ internal fun DashboardScreen(
     Box(Modifier.fillMaxSize()) {
         if (trouble == null) {
             val description = stringResource(R.string.dashboard_description)
-            val background = look?.page ?: MaluTheme.palette.canvas.toArgb()
+            val background = look?.top ?: MaluTheme.palette.canvas.toArgb()
             // The page takes its new height once, not anew for every frame of the keyboard's way.
             val room = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.imeAnimationTarget)
             PageFrame(host, room.semantics { contentDescription = description }) {
@@ -157,11 +189,13 @@ internal fun DashboardScreen(
                 it.setBackgroundColor(background)
             }
         }
-        if (trouble != null || empty) PageReplacement(graph, host, trouble, unreadable, toaster, onNavigate)
+        if (trouble != null || empty) {
+            PageReplacement(graph, host, trouble, unreadable, toaster, if (wishing) bottomBar else Spacing.settingsRoom, onWish = { send(Wish.About.Dashboard, it) }, onNavigate)
+        }
         // What the app puts over the page takes on the page's look.
         SettingsTheme(look) {
             Appearing(
-                visible = trouble == null && !hidden && !editing && !page.popups &&
+                visible = trouble == null && !hidden && !editing && !wishing && !page.popups &&
                     if (empty) !unreadable else !ownSettings && (page.ownSettings != null || waited),
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Spacing.float),
             ) {
@@ -181,18 +215,35 @@ internal fun DashboardScreen(
             }
             Appearing(editable, Modifier.align(Alignment.BottomCenter), from = 0.5f) {
                 AnimatedContent(page.dragging, transitionSpec = { Motion.show() togetherWith Motion.hide() }) { held ->
-                    if (held) BinBar(page.overBin) else AddBar(onAdd = { onNavigate(Route.AddCard()) })
+                    if (held) {
+                        BinBar(onHeight = { bottomBar = it }, page.overBin)
+                    } else {
+                        AddBar(
+                            onHeight = { bottomBar = it },
+                            onWish = { send(Wish.About.Dashboard, it) },
+                            onAdd = { onNavigate(Route.AddCard(view = page.viewName)) },
+                        )
+                    }
                 }
             }
-            Toasts(
-                toaster,
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .then(if (editing) Modifier.padding(bottom = Spacing.editRoom) else Modifier),
-            )
+            // The bar leaves with what it was about still in it.
+            val asked = remember { mutableStateOf(wish) }.apply { if (wish != null) value = wish }.value
+            Appearing(wishing && !covered && !page.popups, Modifier.align(Alignment.BottomCenter), from = 0.5f) {
+                if (asked?.answer == null) {
+                    WaitingBar(onHeight = { bottomBar = it }, onCancel = { asked?.let(wishes::drop) }, onPaste = { asked?.let(wishes::paste) })
+                } else {
+                    PreviewBar(
+                        onHeight = { bottomBar = it },
+                        troubled = wishes.troubles.isNotEmpty(),
+                        onCopyTroubles = wishes::copyTroubles,
+                        onDrop = { wishes.drop(asked) },
+                        onKeep = { wishes.keep(asked) },
+                    )
+                }
+            }
+            val bars = WindowInsets.navigationBars
+            Toasts(toaster, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(if (editing || wishing) bars.add(WindowInsets(bottom = bottomBar)) else bars))
             if (editable && card != null) {
-                val catalog by graph.catalog.catalog.collectAsStateWithLifecycle()
                 ModuleSheet(
                     block = card,
                     uses = remember(card.content, catalog) { EntityRefs.namesInModule(card.content, catalog) },
@@ -201,6 +252,7 @@ internal fun DashboardScreen(
                         cards.close()
                         host.openLead(card.id, index)
                     },
+                    onWish = { send(Wish.About.Card(card.id), it) },
                     actions = cards.actionsFor(card, onNavigate),
                     onDismiss = cards::close,
                 )
@@ -219,6 +271,8 @@ private fun PageReplacement(
     trouble: PageHost.Trouble?,
     unreadable: Boolean,
     toaster: Toaster,
+    below: Dp,
+    onWish: (String) -> Unit,
     onNavigate: (Route) -> Unit,
 ) {
     val context = LocalContext.current
@@ -239,9 +293,10 @@ private fun PageReplacement(
         )
         else -> DashboardEmpty(
             building = building,
+            onWish = onWish,
             onAdd = { onNavigate(Route.AddCard()) },
             onLoad = graph.onboarding::loadExamples,
-            modifier = Modifier.navigationBarsPadding().padding(bottom = Spacing.settingsRoom),
+            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.add(WindowInsets(bottom = below))).imePadding(),
         )
     }
 }
@@ -252,8 +307,10 @@ private fun rememberDashboardPage(
     dashboard: () -> DashboardPage,
     page: PageState,
     cards: CardEditState,
+    wishes: WishState,
     toaster: Toaster,
     covered: Boolean,
+    editing: Boolean,
     onShown: () -> Unit,
     onSettings: () -> Unit,
 ): DashboardPage {
@@ -261,7 +318,10 @@ private fun rememberDashboardPage(
     val shown by rememberUpdatedState(onShown)
     val settings by rememberUpdatedState(onSettings)
     val current = remember { dashboard() }
-    SideEffect { current.covered.value = covered }
+    SideEffect {
+        current.covered.value = covered
+        current.editing.value = editing
+    }
     val listener = remember {
         object : PageHost.Listener by page {
             override fun covered(): Boolean = current.covered.value
@@ -271,7 +331,9 @@ private fun rememberDashboardPage(
                 shown()
             }
 
-            override fun onProblem(problem: PageProblem) = toaster.problem(describe(problem))
+            // What fails in a preview is for the AI that wrote it, other than a tap that a preview does not carry out.
+            override fun onProblem(problem: PageProblem) =
+                if (current.preview.value == null || problem.code == PREVIEW_ONLY) toaster.problem(describe(problem)) else wishes.report(problem)
 
             override fun onModule(id: String, leads: List<String>) = cards.choose(id, leads)
 
@@ -301,6 +363,7 @@ private fun Library.namesSettings(): Boolean =
     listOf(BlockKind.MODULE, BlockKind.SCRIPT).any { kind -> enabled(kind).any { SETTINGS_MARK in it.content } }
 
 private const val SETTINGS_MARK = "malu-settings"
+private const val PREVIEW_ONLY = "preview"
 private const val PAGE_LIMIT = 3_000L
 private const val WEBVIEW_IN_STORE = "market://details?id=com.google.android.webview"
 private const val WEBVIEW_ON_WEB = "https://play.google.com/store/apps/details?id=com.google.android.webview"

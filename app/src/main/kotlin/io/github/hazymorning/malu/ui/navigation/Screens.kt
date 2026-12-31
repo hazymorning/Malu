@@ -13,6 +13,7 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import io.github.hazymorning.malu.AppGraph
+import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.ui.ReadingColumn
 import io.github.hazymorning.malu.ui.Route
 import io.github.hazymorning.malu.ui.blocks.BlocksScreen
@@ -100,7 +101,15 @@ private fun Screen(graph: AppGraph, navigator: Navigator, route: Route, navigati
             onOpen = { id, find -> navigation.open(Route.Editor(id, find)) },
             onAddCard = { navigation.open(Route.AddCard()) },
         )
-        is Route.AddCard -> AddCardScreen(graph, route.after, onBack = navigation.back, onAdded = navigator::cardAdded, onOwn = navigator::ownCard)
+        is Route.AddCard -> AddCardScreen(
+            graph,
+            route.after,
+            route.view,
+            onBack = navigation.back,
+            onWish = { text -> navigator.wishFor(Wish(text, Wish.About.NewCard(route.after), route.view)) },
+            onAdded = navigator::cardAdded,
+            onOwn = navigator::ownCard,
+        )
         is Route.Editor -> EditorScreen(graph, route.id, route.find, onBack = navigation.back)
         Route.Connection -> ConnectionScreen(graph, onBack = navigation.back, onNavigate = navigation.open)
         Route.Fonts -> FontsScreen(graph, onBack = navigation.back)

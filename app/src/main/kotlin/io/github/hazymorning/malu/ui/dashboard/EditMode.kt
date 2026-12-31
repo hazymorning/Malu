@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +42,7 @@ import io.github.hazymorning.malu.ui.Note
 import io.github.hazymorning.malu.ui.Pill
 import io.github.hazymorning.malu.ui.PrimaryButton
 import io.github.hazymorning.malu.ui.SheetTitle
+import io.github.hazymorning.malu.ui.WishField
 import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import io.github.hazymorning.malu.ui.theme.Motion
@@ -74,12 +77,15 @@ internal fun EditBar(onHeight: (Dp) -> Unit, onDone: () -> Unit) {
 }
 
 @Composable
-internal fun AddBar(onAdd: () -> Unit) = BottomBar {
-    PrimaryButton(stringResource(R.string.card_add), onAdd, Modifier.fillMaxWidth(), icon = Icons.Add)
+internal fun AddBar(onHeight: (Dp) -> Unit, onWish: (String) -> Unit, onAdd: () -> Unit) = BottomBar(onHeight) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.action)) {
+        WishField(stringResource(R.string.wish_dashboard), onWish)
+        PrimaryButton(stringResource(R.string.card_add), onAdd, Modifier.fillMaxWidth(), icon = Icons.Add)
+    }
 }
 
 @Composable
-internal fun BinBar(over: Boolean) = BottomBar {
+internal fun BinBar(onHeight: (Dp) -> Unit, over: Boolean) = BottomBar(onHeight) {
     val palette = MaluTheme.palette
     val tone by animateColorAsState(if (over) palette.ink else palette.surface, Motion.enter())
     Surface(
@@ -96,11 +102,24 @@ internal fun BinBar(over: Boolean) = BottomBar {
     }
 }
 
+/** A bar at the bottom of the dashboard, above the keyboard. The page keeps clear of its height. */
 @Composable
-private fun BottomBar(content: @Composable () -> Unit) {
+internal fun BottomBar(
+    onHeight: (Dp) -> Unit,
+    padding: PaddingValues = PaddingValues(horizontal = Spacing.edge, vertical = Spacing.row),
+    content: @Composable () -> Unit,
+) {
     val palette = MaluTheme.palette
+    val density = LocalDensity.current
     Surface(color = palette.canvas, shadowElevation = palette.lifted(Elevation.bar)) {
-        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.edge, vertical = Spacing.row)) { content() }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .onSizeChanged { onHeight(with(density) { it.height.toDp() }) }
+                .padding(padding),
+        ) { content() }
     }
 }
 
@@ -110,6 +129,7 @@ internal fun ModuleSheet(
     uses: String?,
     leads: List<String>,
     onLead: (index: Int) -> Unit,
+    onWish: (String) -> Unit,
     actions: List<BlockAction>,
     onDismiss: () -> Unit,
 ) {
@@ -130,6 +150,7 @@ internal fun ModuleSheet(
                     }
                 }
             }
+            WishField(stringResource(R.string.wish_change), onWish, Modifier.padding(horizontal = Spacing.inset))
             Column { actions.forEach { ActionRow(stringResource(it.label), it.glyph, it.run, enabled = it.enabled) } }
         }
     }

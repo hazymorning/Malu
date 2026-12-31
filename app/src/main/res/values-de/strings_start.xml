@@ -16,8 +16,6 @@
     <string name="dashboard_building_message">Aus deinen Räumen und Geräten.</string>
     <string name="card_added">„%1$s“ hinzugefügt</string>
     <string name="examples_use_line">Fertig, aus deinen Räumen und Geräten</string>
-    <string name="template_copy_line">Damit eine KI Karten für dich schreibt</string>
-    <string name="template_next">Füge sie in einen KI-Chat ein und schreibe dazu, was du möchtest.</string>
     <string name="card_style_enable">Malu-Stil einschalten</string>
     <string name="card_style_enabled">Malu-Stil eingeschaltet</string>
 </resources>

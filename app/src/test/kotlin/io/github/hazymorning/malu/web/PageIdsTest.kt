@@ -1,5 +1,6 @@
 package io.github.hazymorning.malu.web
 
+import io.github.hazymorning.malu.content.MaluStyle
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Library
@@ -94,6 +95,15 @@ class PageIdsTest {
     }
 
     @Test
+    fun whatSomeoneWritesWinsOverMalusOwnStyle() {
+        val given = Block(id = "basics", kind = BlockKind.STYLE, name = "Basics", content = "/* ${MaluStyle.MARK} */ p {}</style>")
+        val own = Block(id = "own", kind = BlockKind.STYLE, name = "Own", content = "b {}</style>")
+        val html = page(given, own).text()
+        assertTrue(html, "<style data-stylesheet=\"Basics\" data-malu>\n@layer malu {\n/* ${MaluStyle.MARK} */ p {}<\\/style>\n}\n</style>" in html)
+        assertTrue(html, "<style data-stylesheet=\"Own\">\nb {}<\\/style>\n</style>" in html)
+    }
+
+    @Test
     fun aPageBuiltWhileTheKeyboardIsUpKnowsIt() {
         assertTrue("<html lang=\"en\" class=\"keyboard\">" in page(lights, insets = Insets(keyboard = true)).text())
         assertTrue("<html lang=\"en\">" in page(lights).text())
@@ -128,5 +138,18 @@ class PageIdsTest {
         assertEquals(listOf("<p>Lights</p>"), styled["modules"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertFalse("focus" in styled)
         assertFalse("focus" in boot(page(lights, heating)))
+    }
+
+    @Test
+    fun theDashboardWithAnAnswerIsAPreviewThatOpensWhereTheAnswerIs() {
+        val hidden = heating.copy(id = "hidden", enabled = false)
+        fun answered(shows: String?) =
+            PageBuilder.dashboard(Library(listOf(hidden, lights, heating)), EntitySnapshot(), Insets(), "en", preview = true, shows = shows)
+        assertTrue(answered(null).preview)
+        assertTrue("<meta name=\"malu-load\" content=\"1\" data-preview>" in answered(null).text())
+        assertEquals("counted without the hidden ones", 1, boot(answered("heating"))["shows"]!!.jsonPrimitive.int)
+        assertFalse("shows" in boot(answered("hidden")))
+        assertFalse("shows" in boot(answered(null)))
+        assertFalse(page(lights, heating).preview)
     }
 }

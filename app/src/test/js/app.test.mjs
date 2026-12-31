@@ -24,7 +24,7 @@ test("an element of the page's own opens the settings, and the app hears whether
 
 test("a page without an element of its own for the settings says so, and the page's colors come only with its look", async () => {
   const page = await dashboard([`<p>Home</p>`]);
-  assert.deepEqual(page.told("ready")[0], { t: "ready", away: false, settings: false, load: 1 });
+  assert.deepEqual(page.told("ready")[0], { t: "ready", away: false, view: "", settings: false, load: 1 });
 });
 
 test("an element for the settings in a module still to come counts from the start", async () => {

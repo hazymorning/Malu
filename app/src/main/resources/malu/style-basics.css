@@ -1,6 +1,7 @@
 /*
  * Malu style: basics. The colors, the type, the spacing, the corners and the shadows of the default dashboard: the
- * place to change how it looks.
+ * place to change how it looks. What follows from another color is mixed from it, so that a style of one's own needs to
+ * name only a few.
  */
 
 /* Cabin © The Cabin Project Authors, under the SIL Open Font License 1.1. */
@@ -25,7 +26,7 @@
   /* The level a card fills, on one that is on and on one at rest, and the second line of one that is on, which may lie
      over it */
   --fill: color-mix(in srgb, var(--lamp) 20%, var(--on));
-  --fill-rest: rgb(74 56 32 / .12);
+  --fill-rest: color-mix(in srgb, var(--glow) 12%, transparent);
   --ink-lit: var(--ink-muted);
   /* What is on: --glow for its glyphs, --lamp for the light of lamps and the levels of cards */
   --glow: #3E372F;
@@ -43,7 +44,7 @@
   --air: #4B7B96;
   --heat: #A5563F;
   --life: var(--accent);
-  --menu: #ECE7DE;
+  --menu: color-mix(in srgb, var(--ink) 1.5%, var(--off));
   --avatar: #E4DCCD;
   --avatar-figure: #9C8C72;
   --track: rgb(31 29 26 / .1);
@@ -141,6 +142,8 @@
   --edge: 24px; /* between the window's edge and the page */
   /* The width of the menu, which stands at the side of a wide window */
   --rail: 96px;
+  /* The height that the phone's bars leave of the window */
+  --screen: calc(100dvh - var(--malu-inset-top, 0px) - var(--malu-inset-bottom, 0px));
 }
 
 /* Read by the app to give its own screens the dashboard's colors and corners */
@@ -171,19 +174,19 @@
     --on: #312E2A;
     --off: #252422;
     --hairline: rgb(228 223 216 / .14);
-    --fill-rest: rgb(228 223 216 / .1);
+    --fill-rest: color-mix(in srgb, var(--ink) 10%, transparent);
     --ink-lit: color-mix(in srgb, var(--ink) 66%, var(--ink-muted));
     --glow: #E4D6BF;
     --lamp: var(--glow);
-    --float: #3D3934;
+    --float: color-mix(in srgb, var(--ink) 6.7%, var(--on));
     --stand-in: var(--raised);
     --ink-muted-float: #A8A298;
-    --raised: #47433D;
+    --raised: color-mix(in srgb, var(--ink) 12.3%, var(--on));
     --media: #E6E0D7;
     --on-media: #312E2A;
     --air: #93B6C9;
     --heat: #D9967F;
-    --menu: #201F1D;
+    --menu: color-mix(in srgb, var(--off) 55%, var(--page));
     --avatar: #3A3631;
     --avatar-figure: #9C9282;
     --track: rgb(255 255 255 / .12);

@@ -20,6 +20,10 @@ internal class PageState(private val view: View) : PageHost.Listener {
     var away by mutableStateOf(false)
         private set
 
+    /** The view in sight, if the dashboard has views. */
+    var viewName by mutableStateOf<String?>(null)
+        private set
+
     var scrolled by mutableStateOf(false)
         private set
 
@@ -49,8 +53,9 @@ internal class PageState(private val view: View) : PageHost.Listener {
         popups = open
     }
 
-    override fun onView(away: Boolean) {
+    override fun onView(away: Boolean, view: String?) {
         this.away = away
+        viewName = view
     }
 
     override fun onScrolled(scrolled: Boolean) {

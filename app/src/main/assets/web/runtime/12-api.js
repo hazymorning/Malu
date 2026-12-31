@@ -63,6 +63,12 @@ window.ha = Object.freeze({
     }
     return () => list.forEach((id) => listeners.get(id).delete(callback));
   },
+  // Runs a script of a card, or a function of one's own, once the style is there. The style gives it draw, which has what it
+  // is given run now and again whenever something changes that this read through ha, an ha that answers a question asked
+  // again and again only once in a while, and the card.
+  script: (run, id) => (window.maluStyle ??= []).push((style) => style.script(run, id)),
+  // A word at the top of the page that stays until someone taps it.
+  note: (text) => (window.maluStyle ??= []).push((style) => style.note(String(text))),
   startView,
   // The favorites the user chose on the page, as entity IDs in their order, null until then. The app keeps them with the
   // dashboard and its backups.

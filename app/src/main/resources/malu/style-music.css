@@ -656,6 +656,15 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
   background: var(--ink-muted);
 }
 
+/* The mini player steps aside with the menu bar for a page that brings a bar of its own. */
+html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare :is(nav, .malu-settings)) {
+  --mini: 0px;
+}
+
+html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare :is(nav, .malu-settings)) .mini {
+  display: none;
+}
+
 /* On a phone the mini player belongs to the start view like the menu bar, and the player's view closes when pulled down. */
 @media (max-width: 599px) {
   html:not(.malu-editing, .at-start) .board {

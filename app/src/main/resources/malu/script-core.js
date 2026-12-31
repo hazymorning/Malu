@@ -272,6 +272,7 @@
       },
       today: "Heute", tomorrow: "Morgen", yesterday: "gestern", minutesAgo: (n) => `vor ${n} Min.`,
       hoursAgo: (n) => `vor ${n} Std.`, daysAgo: (n) => `vor ${n} Tagen`, minutesLeft: (n) => `noch ${n} Min.`,
+      hoursLeft: (hours, minutes) => `noch ${hours}:${minutes} Std.`, lasts: (length) => `seit ${length}`,
       minutes: (n) => `${n} Min.`, hours: (n) => `${n} Std.`, days: (n) => `${n} Tage`, sinceThen: (when) => `seit ${when}`,
       forDays: (n) => `seit ${n} Tagen`,
       almostDone: "Gleich fertig", last: (when) => `Zuletzt ${when}`, never: "Noch nie", since: (stamp) => `Seit ${stamp}`,
@@ -322,6 +323,7 @@
       },
       today: "Today", tomorrow: "Tomorrow", yesterday: "yesterday", minutesAgo: (n) => `${n} min ago`,
       hoursAgo: (n) => `${n} h ago`, daysAgo: (n) => `${n} days ago`, minutesLeft: (n) => `${n} min left`,
+      hoursLeft: (hours, minutes) => `${hours}:${minutes} h left`, lasts: (length) => `for ${length}`,
       minutes: (n) => `${n} min`, hours: (n) => `${n} h`, days: (n) => `${n} days`, sinceThen: (when) => `since ${when}`,
       forDays: (n) => `for ${n} days`,
       almostDone: "Almost done", last: (when) => `Last ${when}`, never: "Never", since: (stamp) => `Since ${stamp}`,
@@ -581,6 +583,73 @@
     setText(element, String((FORMATS[format] || FORMATS.state)(entity, value, element)));
   }
 
+  // What a card in the short form says of an entity: the line of a tile all there is to it, a text only a word or a value, as
+  // the text says the rest.
+  const FORMAT_OF = {
+    light: "light", fan: "fan", cover: "cover", vacuum: "vacuum", weather: "weather", timer: "timer", media_player: "media", climate: "heating",
+    switch: "power", calendar: "event", todo: "todo", person: "stays", device_tracker: "stays", input_select: "raw", select: "raw", counter: "raw",
+    input_datetime: "when", scene: "last", button: "last", input_button: "last",
+  };
+  const isTime = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}|$)/.test(value);
+  function formatOf({ entity_id: id, state, attributes: { unit_of_measurement: unit, device_class: kind } }) {
+    const domain = domainOf(id);
+    if (domain === "binary_sensor") return OPENINGS.has(kind) ? "opening" : "binary";
+    if (!["sensor", "number", "input_number"].includes(domain)) return FORMAT_OF[domain] ?? "state";
+    if (isTime(state)) return "when";
+    return isWarmth(id) ? "temp" : unit === "%" ? "pct" : isPower(id) ? "power" : unit || number(state) !== null ? "unit" : "state";
+  }
+  const VALUES = new Set(["temp", "pct", "power", "unit", "when", "last", "event", "raw", "timer"]);
+  const readable = (text) => (/^[a-z\d]+(?:_[a-z\d]+)+$/.test(text) ? capital(text.replaceAll("_", " ")) : text);
+  function inText(entity, value, attribute) {
+    if (value === undefined || value === null) return "–";
+    if (attribute) {
+      if (isTime(value)) return when(value);
+      if (typeof value === "boolean") return word(value ? "on" : "off");
+      if (number(value) !== null) return /temp/.test(attribute) ? temp(value) : decimal.format(value);
+      return readable(String(word(value)));
+    }
+    const format = formatOf(entity);
+    if (VALUES.has(format)) return FORMATS[format](entity, value);
+    if (domainOf(entity.entity_id) === "binary_sensor") return FORMATS.binary(entity);
+    return readable(String(word(value === "off" ? value : entity.attributes.hvac_action ?? value)));
+  }
+  // The moment that a value is about: the one it names, when a timer ends or an event begins, else when the entity became what it is.
+  const momentOf = ({ attributes: { finishes_at: ends, next_event: next, start_time: begins }, last_changed: since }, value) => moment(
+    isTime(value) || /^\d{1,2}:\d{2}(?::\d{2})?$/.test(value) ? value : ends ?? next ?? begins ?? since);
+  const DAY = { day: formatter(Intl.DateTimeFormat, { weekday: "long" }), date: formatter(Intl.DateTimeFormat, { day: "numeric", month: "long" }), time: clock };
+  const WAYS = {
+    when: (at, value) => when(at.toISOString(), isDate(value)),
+    ago: (at) => ago(at.toISOString()),
+    left: (at) => {
+      const minutes = Math.ceil((at - Date.now()) / 60000);
+      return minutes < 60 ? left(at.toISOString()) : T.hoursLeft(Math.floor(minutes / 60), String(minutes % 60).padStart(2, "0"));
+    },
+    since: (at) => (daysAgo(at) > 1 ? T.forDays(daysAgo(at)) : T.lasts(lengthOf(Date.now() - at))),
+    ...Object.fromEntries(Object.entries(DAY).map(([name, format]) => [name, (at) => format.format(at)])),
+  };
+  const rounds = [0, 1, 2, 3].map((digits) => formatter(Intl.NumberFormat, { minimumFractionDigits: digits, maximumFractionDigits: digits }));
+  function said(element) {
+    const [source, way = ""] = element.dataset.say.split(" ");
+    if (source === "now") return way in DAY ? DAY[way].format(new Date()) : `${DAY.day.format(new Date())}, ${DAY.date.format(new Date())}`;
+    const [domain, name, ...path] = source.split(".");
+    const id = `${domain}.${name}`;
+    const entity = valid(id) ? ha.entity(id) : null;
+    if (!entity) return ha.missing(id) ? `⚠ ${id}` : "";
+    const value = path.length ? path.reduce((at, key) => at?.[key], entity.attributes) : entity.state;
+    if (way === "volume") return FORMATS.volume(entity);
+    if (way === "tile") return domain === "script" ? FORMATS.last(entity, entity.attributes.last_triggered) : (FORMATS[formatOf(entity)] ?? FORMATS.state)(entity, value, element);
+    if (GONE.has(value) || !way) return inText(entity, value, path.at(-1));
+    // Without its unit, for a card that writes that small beside it.
+    if (way === "number" && number(value) !== null) return decimal.format(value);
+    if (way in WAYS) {
+      const at = momentOf(entity, value);
+      return isNaN(at) ? "–" : WAYS[way](at, value);
+    }
+    if (number(value) === null) return inText(entity, value, path.at(-1));
+    const unit = path.length ? "" : entity.attributes.unit_of_measurement ?? "";
+    return `${rounds[way.slice(-1)].format(value)}${/^°[CF]$/.test(unit) ? "°" : unit && ` ${unit}`}`;
+  }
+
   // What is on of a list: groups count by their members, each device once, and a heater while it heats. An entity followed by
   // >n counts itself while its number is above n, and one followed by =a|b in those of its states.
   const isOn = (id) => {
@@ -798,7 +867,7 @@
   // A tap on what has data-info opens its more-info view, unless it has an action too: then the tap acts, and holding opens.
   const OPENS = "[data-info]:not([data-action])";
   // What a tile looks like: lit while on, by its match where it has one. The stylesheet asks the same.
-  const isLit = (tile) => tile.matches(".on, [data-active]:not([data-match])");
+  const isLit = (tile) => tile.matches(".on, [data-active]:not([data-match], [data-on])");
   // What shows a choice is lit while the choice holds, and a button that makes it says so to screen readers; one that opens
   // a more-info view does not switch anything.
   const showChosen = (element, on) => {
@@ -938,6 +1007,38 @@
     const now = entity.attributes[attribute];
     return any(value, (each) => (near === undefined ? lower(each) === lower(now) : number(now) !== null && Math.abs(now - each) <= near));
   }
+  // What an element of a card asks for: data-when shows it only while all of it holds, data-on lights it up and data-alert has
+  // it warn. With nothing in it data-on goes by the element's own device.
+  const COMPARE = { "<": (a, b) => a < b, "<=": (a, b) => a <= b, ">": (a, b) => a > b, ">=": (a, b) => a >= b };
+  function isMet({ not, id, test, value }) {
+    const [domain, name, attribute] = id.split(".");
+    const of = `${domain}.${name}`;
+    const state = !valid(of) ? undefined : attribute ? ha.attr(of, attribute) : ha.state(of);
+    if (state === undefined) return false;
+    const met = test in COMPARE ? COMPARE[test](Number(state), Number(value))
+      : value.split("|").some((each) => lower(each) === lower(state) || (each === "on" && !attribute && isOn(of)));
+    return met !== not;
+  }
+  const allMet = (asked) => JSON.parse(asked).every(isMet);
+  draw("[data-when]", (element) => element.toggleAttribute("hidden", !allMet(element.dataset.when)));
+  draw("[data-on]", (element) => showChosen(element, element.dataset.on ? allMet(element.dataset.on) : isOn(element.dataset.entity)));
+  draw("[data-alert]", (element) => element.classList.toggle("alert", allMet(element.dataset.alert)));
+  draw("[data-say]", (element) => setText(element, said(element)));
+  // The strip behind the phone's status bar goes on with the color that a page of its own begins with from edge to edge, unless
+  // a card stands above the page.
+  draw(".own.bare", (page) => {
+    if (scrollY && document.body.style.backgroundColor) return;
+    const { top, width } = page.getBoundingClientRect();
+    const colorAtTop = (element) => {
+      const box = element.getBoundingClientRect();
+      if (box.top > top + 1 || box.bottom <= top + 1 || box.width < Math.floor(width)) return "";
+      const own = getComputedStyle(element).backgroundColor;
+      return [...element.children].reduce((color, child) => colorAtTop(child) || color, /^rgba|\//.test(own) ? "" : own);
+    };
+    const first = [...page.closest("[data-malu-root]").children].find((module) => module.offsetHeight);
+    document.body.style.backgroundColor = first?.contains(page) ? colorAtTop(page) : "";
+  }, { last: true });
+  addEventListener("malu-view", () => document.body.style.removeProperty("background-color"));
   draw("[data-match]", (element) => {
     const match = matchOf(element);
     const id = match.of || element.dataset.entity;
@@ -953,8 +1054,13 @@
   draw(".menu-bar :is(a, button)", labelOf);
 
   ha.on("*", (entity, previous, id) => mark(id));
-  // Every value moves on with the clock, and reads that failed are tried again after their wait.
-  setInterval(redraw, 30000);
+  // Every value moves on with the clock, as its minute begins, and reads that failed are tried again after their wait.
+  const HALF = 30000;
+  const onTheClock = () => setTimeout(() => {
+    redraw();
+    onTheClock();
+  }, HALF - (Date.now() % HALF));
+  onTheClock();
   const again = () => {
     if (document.visibilityState !== "visible") return;
     failures.clear();
@@ -979,6 +1085,37 @@
     pass();
   }, { capture: true, once: true });
 
+  // The script of a card, or a function of one's own, which has the page for its card. A question that it asks each time it
+  // draws goes out again after a minute, or once an entity that the question names has changed.
+  const MINUTE = 60000;
+  const answered = new Map();
+  function onceIn(name, question, ask) {
+    const named = (JSON.stringify(question).match(/[a-z_]+\.\w+/g) ?? []).filter(valid).map((id) => ha.entity(id)?.last_updated);
+    const key = JSON.stringify([name, question, named]).replace(/(T\d\d:\d\d)[^"]*/g, "$1");
+    for (const [old, { at }] of answered) if (Date.now() - at > MINUTE) answered.delete(old);
+    if (!answered.has(key)) {
+      const answer = ask();
+      answered.set(key, { at: Date.now(), answer });
+      answer.catch(() => answered.delete(key));
+    }
+    return answered.get(key).answer;
+  }
+  const asking = Object.create(ha, {
+    call: { value: (action, ...rest) => (/\.get_\w+$/.test(action) ? onceIn(action, rest, () => ha.call(action, ...rest)) : ha.call(action, ...rest)) },
+    history: { value: (...asked) => onceIn("history", asked, () => ha.history(...asked)) },
+  });
+  function script(run, id) {
+    const section = document.getElementById(id ?? "");
+    const card = section?.querySelector(":scope > .own") ?? document.querySelector("[data-malu-root]");
+    run((how) => draw(section ? `#${CSS.escape(id)}` : "[data-malu-root]", () => how()), asking, card);
+  }
+  function note(text) {
+    const said = made(`<button class="note" popover="manual">${esc(text)}</button>`);
+    said.addEventListener("click", () => said.remove());
+    document.body.append(said);
+    said.showPopover();
+  }
+
   // What the parts give each other and scripts of one's own, each name once.
   const style = {};
   const share = (names) => {
@@ -999,7 +1136,7 @@
     STAND_INS, cover, LOCALE, T, formatter, decimal, whole, clock, listed, capital, mean, WEATHER, OPENINGS, DETECTIONS, number,
     temp, percent, word, named, isDate, moment, daysAgo, isDay, dayOf, when, left, stamp, lengthOf, STARTS, sinceOf, besides, isPower, isWarmth, isOpening, pausedBy, FORMATS, TELLS,
     topicOf, attempt, draw, redraw, unveil, OPENS, isLit, showChosen, supports, TINTS, TINT_OF, tintOf, attributes, live, grid, chips, nameOf, tile: tileMarkup,
-    chip, chart, GONE, offered, TIMED, step, drawing,
+    chip, chart, GONE, offered, TIMED, step, drawing, script, note,
   });
 
   // A part that comes before the core waits in window.maluStyle; one that comes later has the page drawn again.

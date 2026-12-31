@@ -61,7 +61,7 @@ internal fun MaluUi(
     settingsAsked: MutableStateFlow<Boolean>,
     dashboard: () -> DashboardPage,
     onShown: () -> Unit,
-    onDashboardBackground: (Int?) -> Unit,
+    onDashboardBackground: (top: Int?, bottom: Int?) -> Unit,
     onDashboardVisible: (Boolean) -> Unit,
     onScreenBackground: (Int?) -> Unit,
 ) {
@@ -110,7 +110,7 @@ private fun SignedIn(
     settingsAsked: MutableStateFlow<Boolean>,
     dashboard: () -> DashboardPage,
     onShown: () -> Unit,
-    onDashboardBackground: (Int?) -> Unit,
+    onDashboardBackground: (top: Int?, bottom: Int?) -> Unit,
     onDashboardVisible: (Boolean) -> Unit,
     onScreenBackground: (Int?) -> Unit,
 ) {
@@ -152,6 +152,8 @@ private fun SignedIn(
             onEditingChange = { navigator.editing = it },
             focus = navigator.added,
             onFocused = { navigator.added = null },
+            wished = navigator.wish,
+            onWished = { navigator.wish = null },
             onNavigate = navigator::open,
             onShown = {
                 dashboardShown.tryEmit(Unit)

@@ -43,6 +43,7 @@ fun StateMessage(
     loading: Boolean = false,
     action: Pair<String, () -> Unit>? = null,
     secondary: Pair<String, () -> Unit>? = null,
+    field: (@Composable () -> Unit)? = null,
 ) {
     val palette = MaluTheme.palette
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -70,6 +71,7 @@ fun StateMessage(
                     )
                     if (message != null) Text(message, style = MaterialTheme.typography.bodyLarge, color = palette.inkMuted, textAlign = TextAlign.Center)
                 }
+                field?.invoke()
             }
             if (action != null || secondary != null) {
                 Spacer(Modifier.size(Spacing.action))

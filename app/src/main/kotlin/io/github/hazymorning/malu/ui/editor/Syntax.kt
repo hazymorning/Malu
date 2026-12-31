@@ -6,8 +6,6 @@ internal class Quote(val end: Int, val kind: Kind) {
 }
 
 internal object Syntax {
-    val voidElements = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr")
-
     private val operators = "(,=:[!&|?{};+-*%<>~^".toSet()
     private val keywords = setOf("return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "instanceof", "yield", "await")
 

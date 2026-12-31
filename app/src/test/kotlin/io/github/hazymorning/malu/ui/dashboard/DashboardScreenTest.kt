@@ -1,20 +1,36 @@
 package io.github.hazymorning.malu.ui.dashboard
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Color
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.core.view.descendants
 import io.github.hazymorning.malu.AppGraph
+import io.github.hazymorning.malu.R
+import io.github.hazymorning.malu.content.cards
 import io.github.hazymorning.malu.data.BlockKind
+import io.github.hazymorning.malu.data.DashboardLook
+import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.end
 import io.github.hazymorning.malu.signedIn
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import io.github.hazymorning.malu.web.WebViewStandIn
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -22,8 +38,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter.from
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -46,11 +65,16 @@ class DashboardScreenTest {
     @After
     fun end() = graph.end()
 
+    private var editing by mutableStateOf(false)
+    private var wished by mutableStateOf<Wish?>(null)
+    private var behind: Pair<Int?, Int?>? = null
+
     private fun showScreen() = rule.setContent {
         MaluTheme {
             DashboardScreen(
-                graph, { dashboard }, covered = false, hidden = false, editing = false, onEditingChange = {}, focus = null, onFocused = {},
-                onNavigate = {}, onShown = { shown++ }, onBackground = {},
+                graph, { dashboard }, covered = false, hidden = false, editing, onEditingChange = { editing = it }, focus = null, onFocused = {},
+                wished, onWished = { wished = null }, onNavigate = {}, onShown = { shown++ },
+                onBackground = { top, bottom -> behind = top to bottom },
             )
         }
     }
@@ -73,6 +97,97 @@ class DashboardScreenTest {
         assertEquals("a page that is ready has yet to be drawn", 0, shown)
         page.drawn!!()
         assertEquals(1, shown)
+    }
+
+    private val clipboard get() = rule.activity.getSystemService(ClipboardManager::class.java)
+    private val copied get() = clipboard.primaryClip?.getItemAt(0)?.text.toString()
+    private val answer = "Here it is:\n```html\n<card title=\"Tea\"><tile entity=\"light.a\"></tile></card>\n```"
+
+    private fun waitFor(what: () -> Boolean) = rule.waitUntil(timeoutMillis = 10_000, what)
+    private fun tap(tag: String) = rule.onNodeWithTag(tag).performClick()
+    private fun cards() = graph.library.library.value.cards().map { it.name }
+
+    private fun focus(on: Boolean) {
+        ReflectionHelpers.callInstanceMethod<Unit>(rule.activity.window.decorView.parent, "windowFocusChanged", from(Boolean::class.java, on))
+        rule.waitForIdle()
+    }
+
+    /** As the user does in another app, during which this one is out of sight of the clipboard. */
+    private fun copyElsewhere(text: String) {
+        focus(false)
+        SystemClock.sleep(5)
+        clipboard.setPrimaryClip(ClipData.newPlainText("Chat", text))
+        focus(true)
+    }
+
+    @Test
+    fun aWishGoesToAnotherAppAndItsAnswerShowsInPlaceUntilTheUserKeepsIt() {
+        assertFalse("Tea" in page.load())
+        showScreen()
+        editing = true
+        rule.onNodeWithTag("wish").performTextInput("Show the tea")
+        tap("wish-send")
+        waitFor { graph.wishes.wish.value != null }
+        assertFalse("edit mode ends", editing)
+        assertTrue("the wish, the card in sight and how to write one", listOf("Show the tea", "<p>Lights</p>", "<tile entity").all { it in copied })
+        val sent = shadowOf(rule.activity).nextStartedActivity
+        assertEquals(copied, sent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.getStringExtra(Intent.EXTRA_TEXT))
+        rule.onNodeWithTag("wish-paste").assertExists()
+
+        copyElsewhere("Sure, one moment.")
+        assertEquals("a copy without code is no answer", null, graph.wishes.wish.value?.answer)
+        copyElsewhere(answer)
+        waitFor { "Tea" in page.load() }
+        assertEquals("the library waits for the user", listOf("Lights"), cards())
+        tap("wish-keep")
+        waitFor { graph.wishes.wish.value == null }
+        assertEquals(listOf("Lights", "Tea"), cards())
+        rule.onNodeWithTag("wish-keep").assertDoesNotExist()
+        rule.onNodeWithText(rule.activity.getString(R.string.action_undo)).performClick()
+        waitFor { cards() == listOf("Lights") }
+    }
+
+    @Test
+    fun eachNewCopyTakesThePlaceOfThePreviewAndADroppedOneLeavesNothing() {
+        page.load()
+        showScreen()
+        wished = Wish("Tea", Wish.About.NewCard())
+        waitFor { graph.wishes.wish.value != null }
+        tap("wish-paste")
+        assertEquals("the wish itself is no answer to it", null, graph.wishes.wish.value?.answer)
+        copyElsewhere(answer)
+        waitFor { "Tea" in page.load() }
+        copyElsewhere(answer.replace("Tea", "Coffee"))
+        waitFor { page.load().let { "Coffee" in it && "Tea" !in it } }
+        tap("wish-drop")
+        waitFor { "Coffee" !in page.load() }
+        assertEquals(listOf("Lights"), cards())
+    }
+
+    @Test
+    fun codeInTheFieldShowsAtOnceAndWhatFailsInItIsReadyForTheChat() {
+        page.load()
+        showScreen()
+        wished = Wish(answer, Wish.About.NewCard())
+        waitFor { "Tea" in page.load() }
+        rule.onNodeWithTag("wish-troubles").assertDoesNotExist()
+        say("hello")
+        say("problem", """"code":"script","detail":"x is not defined"""")
+        tap("wish-troubles")
+        assertTrue(copied, "x is not defined" in copied)
+        assertEquals("a copy for the chat is no answer either", answer, graph.wishes.wish.value?.answer)
+    }
+
+    @Test
+    fun thePhonesBarsGoWithThePageOrWithWhatTheAppPutsOverIt() {
+        graph.settings.update { it.withDashboardLook(DashboardLook(page = Color.WHITE, strip = Color.BLACK), dark = false) }
+        page.load()
+        showScreen()
+        waitFor { behind == Color.BLACK to Color.BLACK }
+        wished = Wish(answer, Wish.About.NewCard())
+        waitFor { behind == Color.BLACK to Color.WHITE }
+        editing = true
+        waitFor { behind == Color.WHITE to Color.WHITE }
     }
 
     @Test

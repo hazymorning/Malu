@@ -19,8 +19,8 @@
     <string name="privacy_tracking_detail">Keine Analyse, keine Werbung, keine Absturzberichte. Auch die Webansicht schickt Google keine Nutzungsdaten.</string>
     <string name="privacy_phone">Lokal gespeichert</string>
     <string name="privacy_phone_detail">Deine Anmeldung (verschlüsselt im Android-Schlüsselspeicher), die Adresse des Servers und ein Zertifikat, dem du für ihn vertraut hast, dein Dashboard, Schriften und Einstellungen und für einen schnellen Start die letzten Gerätezustände, Fotos wie die deiner Räume, Cover von dem, was gerade läuft, und ein Bild der Startansicht. Nur das Dashboard kommt ins Android-Backup.</string>
-    <string name="privacy_template">KI-Vorlage</string>
-    <string name="privacy_template_detail">Die Vorlage nennt deine Geräte und die Zustände, die sie haben können, nie was sie gerade zeigen. Malu kopiert sie nur, wenn du darauf tippst; wo du sie einfügst, entscheidest du.</string>
+    <string name="privacy_wish">Wünsche an deine KI</string>
+    <string name="privacy_wish_detail">Ein Wunsch nennt deine Geräte und die Zustände, die sie haben können, nie was sie gerade zeigen, und den Code der Karten, um die es geht. Malu gibt ihn nur weiter, wenn du ihn abschickst, und an welche App, entscheidest du. Solange er auf eine Antwort wartet, sieht Malu nach, ob du eine kopiert hast.</string>
     <string name="privacy_sign_out">Beim Abmelden</string>
     <string name="privacy_sign_out_detail">Malu meldet sich beim Server ab und löscht deine Anmeldung, die Adresse und das Zertifikat des Servers, die gemerkten Gerätezustände und zwischengespeicherte Bilder. Dein Dashboard, deine Schriften und Einstellungen bleiben.</string>
 

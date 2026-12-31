@@ -100,6 +100,7 @@ const listeners = new Map();
 
 // A callback that fails at each entity says so once: the app drops what comes after too much, taps included.
 function publishChanges(previousEntities) {
+  tellAwaited(previousEntities.keys());
   refreshElements(previousEntities);
   const failed = new Set();
   for (const [id, previous] of previousEntities) {

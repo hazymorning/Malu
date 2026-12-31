@@ -133,6 +133,9 @@ object Sizes {
     /** The least height of a wide button. */
     val button = 52.dp
 
+    /** A round button inside a field: with the room for a finger around it, it has the same air on three sides. */
+    val fieldButton = 40.dp
+
     /** The height of a menu's item. */
     val menuItem = 52.dp
 

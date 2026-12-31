@@ -19,7 +19,7 @@ sealed interface Route {
     data class Editor(val id: String, val find: String? = null) : Route
 
     @Serializable
-    data class AddCard(val after: String? = null) : Route
+    data class AddCard(val after: String? = null, val view: String? = null) : Route
 
     @Serializable
     data object Connection : Route

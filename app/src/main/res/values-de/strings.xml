@@ -54,7 +54,7 @@
     <string name="webview_missing_message">Das Dashboard braucht ein aktuelles Android System WebView.</string>
     <string name="webview_missing_action">Im Play Store öffnen</string>
     <string name="webview_old_title">WebView ist veraltet</string>
-    <string name="webview_old_message">Das Dashboard braucht Android System WebView 117 oder neuer.</string>
+    <string name="webview_old_message">Das Dashboard braucht Android System WebView 118 oder neuer.</string>
     <string name="page_stopping_title">Das Dashboard bleibt immer wieder stehen</string>
     <string name="page_stopping_message">Eine Karte oder ein Skript hält es an. Ändere sie oder schalte sie aus.</string>
     <string name="dashboard_empty_action">Karte hinzufügen</string>
@@ -105,21 +105,7 @@
     <string name="settings_backup">Sicherung</string>
     <string name="backup_what">Karten, Stile, Skripte, Schriften und Favoriten in einer Datei, ohne deine Anmeldung.</string>
 
-    <string name="template_copy">KI-Vorlage kopieren</string>
-    <string name="template_label">KI-Vorlage</string>
-    <string name="template_copied">KI-Vorlage kopiert. Füge sie in einen KI-Chat ein und schreibe dazu, was du möchtest.</string>
-    <string name="template_copied_without_entities">KI-Vorlage kopiert, ohne Geräte: Malu ist nicht verbunden.</string>
-    <string name="template_unknown">unbekannt</string>
-    <string name="template_no_fonts">noch keine</string>
-    <string name="template_states_number">Zahl</string>
-    <string name="template_states_number_in">Zahl in %1$s</string>
-    <string name="template_states_time">Zeitpunkt</string>
-    <string name="template_states_text">Text</string>
     <string name="copy_failed">Konnte nicht in die Zwischenablage kopieren</string>
-    <plurals name="template_more_entities">
-        <item quantity="one">- … und %d weitere Entität, zu viele für eine Vorlage</item>
-        <item quantity="other">- … und %d weitere Entitäten, zu viele für eine Vorlage</item>
-    </plurals>
 
     <string name="backup_export">Sicherung speichern</string>
     <string name="backup_share">Sicherung teilen</string>
@@ -223,8 +209,46 @@
     <string name="module_hide">Ausblenden</string>
     <string name="module_hidden">%1$s ausgeblendet</string>
     <string name="module_add_below">Karte darunter hinzufügen</string>
+    <string name="wish_change">Was soll anders werden?</string>
+    <string name="wish_new">Was soll die Karte zeigen?</string>
+    <string name="wish_dashboard">Was soll am Dashboard anders sein?</string>
+    <string name="wish_first">Was soll dein Dashboard zeigen?</string>
+    <string name="wish_hint">Geht an deine KI-App, mit allem, was sie braucht.</string>
+    <string name="wish_send">An deine KI geben</string>
+    <string name="wish_label">Wunsch für deine KI</string>
+    <string name="wish_waiting">Dein Wunsch ist kopiert. Füge ihn in deine KI-App ein, kopiere die Antwort und komm zurück.</string>
+    <string name="wish_paste">Antwort einfügen</string>
+    <string name="wish_no_answer">In der Zwischenablage ist noch keine Antwort mit Code.</string>
+    <string name="wish_preview">Passt nicht? Schreib im selben Chat weiter.</string>
+    <string name="wish_keep">Behalten</string>
+    <string name="wish_kept">Dashboard geändert</string>
+    <string name="wish_dropped">Vorschau verworfen</string>
+    <string name="wish_trouble">Etwas darin klappt noch nicht.</string>
+    <string name="wish_trouble_copy">Für die KI kopieren</string>
+    <string name="wish_trouble_copied">Kopiert. Füge es im selben Chat ein.</string>
+    <string name="wish_trouble_start">Das klappt noch nicht:</string>
+    <string name="wish_trouble_end">Behebe es und gib mir den ganzen Code noch einmal, in einem Codeblock.</string>
+    <string name="wish_card">Karte</string>
+    <string name="wish_style">Stil</string>
+    <string name="wish_function">Funktion</string>
+    <string name="wish_start">Start</string>
+    <string name="wish_now_card">Diese Karte, „%1$s“, soll anders werden:</string>
+    <string name="wish_now_long">Was hier in einer längeren Form steht, kommt von Malu selbst. Lass davon alles, was mein Wunsch nicht betrifft, genau so stehen, und schreib nur Neues in der kurzen Form.</string>
+    <string name="wish_now_empty">Mein Dashboard ist noch leer.</string>
+    <string name="wish_now_pages">Mein Dashboard hat diese Seiten, jede mit ihrer Adresse und ihren Karten:</string>
+    <string name="wish_now_cards">Diese Karten sehe ich gerade:</string>
+    <string name="wish_now_own">Meine eigenen Stile und Funktionen. Soll sich davon etwas ändern, gib es vollständig und mit demselben Namen zurück:</string>
+    <string name="wish_fonts">Meine Schriften</string>
+    <string name="wish_no_devices">Noch kennt Malu keine Geräte. Nimm Entitäten, wie sie üblicherweise heißen.</string>
+    <string name="wish_no_room">Ohne Raum</string>
+    <string name="wish_more_devices">Weitere Geräte, für die hier kein Platz ist: %1$d</string>
+    <string name="wish_states_number">Zahl</string>
+    <string name="wish_states_number_in">Zahl in %1$s</string>
+    <string name="wish_states_time">Zeitpunkt</string>
+    <string name="wish_states_text">Text</string>
+    <string name="wish_states_opening">on = offen, off = zu</string>
     <string name="card_add">Karte hinzufügen</string>
-    <string name="card_add_hint">Wähle, was die Karte zeigt</string>
+    <string name="card_add_hint">Beschreibe sie oder wähle, was sie zeigt</string>
     <string name="card_light">Licht</string>
     <string name="card_light_hint">Tippen schaltet, Ziehen dimmt, Halten zeigt Farben</string>
     <string name="card_switch">Schalter</string>
@@ -270,7 +294,7 @@
     <string name="modules_description">Das HTML jeder Karte, in der Reihenfolge des Dashboards.</string>
     <string name="modules_empty">Noch keine Karten</string>
     <string name="modules_default_name">Karte %1$d</string>
-    <string name="modules_starter">&lt;h2>Neue Karte&lt;/h2>\n</string>
+    <string name="modules_starter">&lt;card title=\"Neue Karte\">\n&lt;/card>\n</string>
     <string name="scripts_description">JavaScript für Karten, die Logik brauchen.</string>
     <string name="scripts_empty">Noch keine Skripte</string>
     <string name="scripts_new">Neues Skript</string>

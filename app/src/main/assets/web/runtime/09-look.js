@@ -63,6 +63,9 @@ function readLook() {
   }
   const radius = computedValue("--malu-radius", "width");
   if (radius.endsWith("px")) look.radius = Math.round(parseFloat(radius) * 100) / 100;
+  // A page of its own goes on behind the phone's status bar, whose symbols have to be readable there.
+  const strip = document.body.style.backgroundColor;
+  if (strip) look.strip = hexColor(colorChannels(strip).slice(1));
   probe.remove();
   return Object.keys(look).length ? look : null;
 }

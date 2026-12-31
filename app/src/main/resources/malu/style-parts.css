@@ -91,7 +91,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) {
 }
 
 .tile, .scene, .chip, .room, .round, .people, .section-head button, .menu-bar a, .menu-bar button, .search .clear,
-.todo .check, .todo-more, .ask .answer, .step-key, :where([data-press], [data-press] button) {
+.todo .check, .todo-more, .ask .answer, .step-key, box, .own button, :where([data-press], [data-press] button) {
   transition: background-color var(--time-state), box-shadow var(--time-state), outline-color var(--time-state), color var(--time-state),
     opacity var(--time-state) var(--pending-delay, 0s), scale var(--time-press) var(--ease-enter), filter var(--time-press);
 }
@@ -102,10 +102,10 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) {
 
 /* A card gives way to a press unless a key on it takes the press or a finger drags across it. data-press gives any
    card this press; the hook weighs no more than a class, so that a stylesheet's own rules for that card win. */
-.tile:is(button, a, [data-info], [data-drag], :has(> .press)):active:not(.sliding, :has(.keys button:active)),
+.tile:is(button, a, [data-action], [data-info], [data-drag], :has(> .press)):active:not(.sliding, :has(.keys button:active)),
 button.scene:active, button.chip:active, .room:active, .round:active, .people:active, .section-head button:active,
 .tile .keys button:active, .menu-bar a:active, .menu-bar button:active, .search .clear:active, .todo .check:active,
-.todo-more:active, .ask .answer:active, .step-key:active,
+.todo-more:active, .ask .answer:active, .step-key:active, .own button:active,
 :where([data-press]:not(:has(button:active)), [data-press] button):active {
   --time-press: .1s;
   scale: var(--press-scale);
@@ -267,7 +267,7 @@ section > :is(.grid, .chips, .chart, .days, .camera, .hint) + :is(.grid, .chips,
 }
 
 /* Every card looks the same at rest. */
-.tile, .scene, .chip, .days, .chart, .todo-item, .search, .sign, .step-key {
+.tile, .scene, .chip, .days, .chart, .todo-item, .search, .sign, .step-key, box {
   --glyph: var(--ink-muted);
   border-radius: var(--radius);
   background: var(--rest);
@@ -278,7 +278,7 @@ section > :is(.grid, .chips, .chart, .days, .camera, .hint) + :is(.grid, .chips,
 
 /* And every card looks the same while it is on, a field while it is written in. A tile with data-match is on only while its
    match holds, whatever the state of its entity. */
-.tile:where(.on, [data-active]:not([data-match])), :is(.scene, .chip, .chart, .sign):where(.on), .todo-item:where(.editing), .search:where(:focus-within) {
+.tile:where(.on, [data-active]:not([data-match], [data-on])), :is(.scene, .chip, .chart, .sign, box):where(.on), .todo-item:where(.editing), .search:where(:focus-within) {
   --glyph: var(--glow);
   --ink-muted: var(--ink-lit);
   background: var(--on);
@@ -286,7 +286,7 @@ section > :is(.grid, .chips, .chart, .days, .camera, .hint) + :is(.grid, .chips,
   outline-color: transparent;
 }
 
-:is(.tile, .scene, .chip, .sign) .icon {
+:is(.tile, .scene, .chip, .sign, box) .icon {
   color: var(--glyph);
   transition: color var(--time-state);
 }
@@ -354,7 +354,7 @@ section > :is(.grid, .chips, .chart, .days, .camera, .hint) + :is(.grid, .chips,
 }
 
 /* At rest a card has a line, and its level keeps clear of it all around. */
-.tile:where(:not(.on, [data-active]:not([data-match]))) > .fill {
+.tile:where(:not(.on, [data-active]:not([data-match], [data-on]))) > .fill {
   --rim: 5px;
   --fill: var(--fill-rest);
   inset: var(--rim);
@@ -446,7 +446,7 @@ img.coming {
   font: var(--type-title);
 }
 
-.tile.key:where(.main, .on, [data-active]:not([data-match])) {
+.tile.key:where(.main, .on, [data-active]:not([data-match], [data-on])) {
   --glyph: var(--on-media);
   background: var(--media);
   box-shadow: var(--shadow-off);
@@ -1198,4 +1198,428 @@ html::view-transition-new(malu-menu):only-child {
     font-weight: 600;
     color: var(--ink);
   }
+}
+
+/*
+ * A card in the short form: tiles stand two to a row, as does half a box, and everything else takes the whole width.
+ */
+.own {
+  font: var(--type-hint);
+  color: var(--ink);
+}
+
+.own.grid > :not(.tile, [half]) {
+  grid-column: 1 / -1;
+}
+
+.own.grid > :is(.section-head, .chart) {
+  margin: 0;
+}
+
+.own.grid > h3 {
+  margin: calc(var(--space-section) - var(--gap)) 0 0;
+}
+
+.own.grid > .section-head + h3 {
+  margin-top: 0;
+}
+
+/* A card that shows only at times leaves no room behind. */
+.board > .module:has(> .own[hidden]) {
+  display: none;
+}
+
+.own img:not([src]) {
+  display: none;
+}
+
+icon {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+icon > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  min-width: 0;
+  padding: var(--space-inset);
+  font: var(--type-hint);
+  text-align: left;
+}
+
+box[half] {
+  padding: var(--space-small);
+}
+
+row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+/* Plain HTML in a box looks as everything else does. */
+box :where(h1, h2, h3, h4, p, big, strong, b, small) {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+box :where(h1) {
+  font: var(--type-heading);
+  letter-spacing: -0.01em;
+}
+
+box :where(h2, big) {
+  font: var(--type-value);
+}
+
+box :where(h3, h4) {
+  font: var(--type-title);
+}
+
+box :where(strong) {
+  font: var(--type-name);
+}
+
+:where(.own.grid > small, box small, ring small) {
+  font: var(--type-status);
+  color: var(--ink-muted);
+}
+
+box :where(p, li, td) > :is(strong, b) {
+  font: inherit;
+  font-weight: 600;
+}
+
+/* Lines of text that follow each other belong together. */
+box[data-look="plain"] > :where(strong, b, big, small, p) + :where(strong, b, big, small, p) {
+  margin-top: calc(var(--space-line) - var(--space-row));
+}
+
+box[data-look="plain"] > :where(h1, h2, h3, h4) + :where(strong, b, big, small, p) {
+  margin-top: calc(var(--space-tight) - var(--space-row));
+}
+
+box hr {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+}
+
+box :where(img, svg) {
+  display: block;
+  max-width: 100%;
+}
+
+box :where(img) {
+  border-radius: var(--radius-inner);
+}
+
+/* Between two rows of a list or a table lies a line; one that does not show leaves neither a line nor room behind. */
+box :where(ul, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+box :where(li) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-row);
+}
+
+box :where(table) {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+box :where(th, td) {
+  padding: 0;
+  text-align: right;
+}
+
+box :where(th, td):first-child {
+  text-align: left;
+}
+
+box :where(th) {
+  font: var(--type-status);
+  color: var(--ink-muted);
+}
+
+box li:not([hidden]) ~ li, box tr:not([hidden]) ~ tr > * {
+  padding-top: var(--space-inline);
+  border-top: 1px solid var(--hairline);
+}
+
+box li:has(~ li:not([hidden])), box tr:has(~ tr:not([hidden])) > th, box tr:has(~ tr:not([hidden])) > td {
+  padding-bottom: var(--space-inline);
+}
+
+/* A key of a card, loud while what it stands for is on, or with main as the one that matters most. */
+:is(.own.grid, box) button:not(.tile, .chip, .scene) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-tight);
+  min-height: 52px;
+  padding: var(--space-row) var(--space-inset);
+  border-radius: var(--radius-inner);
+  background: var(--off);
+  font: var(--type-name);
+}
+
+:is(.own.grid, box) button:not(.tile, .chip, .scene):is(.on, [main], [aria-pressed="true"]) {
+  background: var(--media);
+  color: var(--on-media);
+}
+
+.own button:not(.tile, .chip, .scene) .icon {
+  color: inherit;
+}
+
+/* Three and more to a row need the room at their sides for their words. */
+row:has(> :nth-child(3)) > button:not(.tile, .chip, .scene) {
+  padding-inline: var(--space-tight);
+}
+
+/* A row of a list may be a key as a whole. */
+box li:has(> button:only-child) {
+  padding: 0;
+}
+
+box li > button:only-child:not(.tile, .chip, .scene) {
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+}
+
+:is(.own.grid, box) :where(input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 52px;
+  margin: 0;
+  padding: var(--space-row) var(--space-inset);
+  border: 0;
+  border-radius: var(--radius-inner);
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  background: var(--off);
+  color: var(--ink);
+  font: var(--type-hint);
+  appearance: none;
+}
+
+:is(.own.grid, box) :where(input, select, textarea):focus-visible {
+  outline-color: var(--glow);
+}
+
+:is(.own.grid, box) :where(input, textarea)::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
+:is(.own.grid, box) :where([type="range"], [type="checkbox"], [type="radio"]) {
+  height: 24px;
+  margin: 0;
+  accent-color: var(--glow);
+}
+
+:is(.own.grid, box) :where([type="range"]) {
+  width: 100%;
+}
+
+:is(.own.grid, box) :where([type="checkbox"], [type="radio"]) {
+  width: 24px;
+}
+
+box progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--track);
+  appearance: none;
+  overflow: hidden;
+}
+
+box progress::-webkit-progress-bar {
+  background: none;
+}
+
+box progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--tint, var(--glow));
+}
+
+.chart.plain {
+  --tint: var(--glow);
+}
+
+box > .chart {
+  padding: 0;
+  outline: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* A ring around what it is about, filled as far as its value goes. */
+ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 184px);
+  aspect-ratio: 1;
+  margin-inline: auto;
+}
+
+ring > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  rotate: -90deg;
+}
+
+ring > svg > circle {
+  fill: none;
+  stroke: var(--track);
+  stroke-width: 8;
+}
+
+ring > svg > circle + circle {
+  stroke: var(--tint, var(--glow));
+  stroke-linecap: round;
+  stroke-dasharray: calc(clamp(0, var(--value) / var(--max), 1) * 100) 200;
+  opacity: min(1, var(--value) * 1000);
+  transition: stroke-dasharray var(--time-move) var(--ease-enter);
+}
+
+ring > div {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-line);
+  text-align: center;
+}
+
+ring :where(big) {
+  font: var(--type-heading);
+}
+
+row > ring {
+  width: min(100%, 120px);
+}
+
+row > ring :where(big) {
+  font: var(--type-value);
+}
+
+/* What warns has the color of heat, by its surface or, in a text, by its letters. */
+.own .alert {
+  --glyph: var(--heat);
+  --tint: var(--heat);
+}
+
+.own :is(.tile, box, button).alert {
+  outline-color: transparent;
+  background: color-mix(in srgb, var(--heat) 14%, var(--page));
+}
+
+.own .alert:is(h1, h2, h3, h4, big, strong, b, small, p, span, li, td), .own .alert > :where(big, .text > .status) {
+  color: var(--heat);
+}
+
+/* A word at the top of the page, until someone taps it. */
+.note[popover] {
+  position: fixed;
+  inset: calc(var(--malu-inset-top, 0px) + var(--space-float)) var(--edge) auto;
+  width: auto;
+  margin: 0;
+  padding: var(--space-row) var(--space-inset);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--popup);
+  box-shadow: var(--shadow-popup);
+  color: var(--ink);
+  font: var(--type-name);
+  text-align: left;
+}
+
+/* What of the short form stands in a card of the long one keeps its distance there, too, as do cards that share a module. */
+:is(.module, .module > section:not([class]), .greeting) > :is(* + :is(box, row, ring, chart), :is(box, row, ring, chart) + :is(.grid, section, header)) {
+  margin-top: var(--space-heading);
+}
+
+.module > * + .own {
+  margin-top: var(--space-section);
+}
+
+/* A page of its own has the whole window: Malu adds no title, no edge and no columns. */
+html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare) {
+  display: flow-root;
+  padding: 0 0 0 var(--menu-width);
+}
+
+/* Cards that join it in its view keep their distances and lie on the dashboard's color. */
+html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare) > .module:not(:has(> .bare)) {
+  margin: var(--space-section) var(--edge);
+}
+
+html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare):has(> .module:not([hidden]) > :is(.own.grid, section, header, div, nav:not(.menu-bar))) {
+  padding-bottom: calc(var(--menu-height) + var(--mini, 0px));
+  background: var(--page);
+}
+
+.own.bare {
+  --width: calc(100vw - var(--menu-width));
+  position: relative;
+  display: flow-root;
+  min-height: var(--screen);
+  padding-bottom: calc(var(--menu-height) + var(--mini, 0px));
+  background: var(--page);
+}
+
+/* While the user edits, it lies on the dashboard's color like every card, with its name above it. */
+html.malu-editing body {
+  background-color: var(--page) !important;
+}
+
+html.malu-editing .own.bare {
+  --width: calc(100vw - var(--menu-width) - 2 * var(--edge));
+}
+
+/* If it brings a bar of its own, Malu's steps aside for it. */
+html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare :is(nav, .malu-settings)) {
+  --menu-height: 0px;
+  --menu-width: 0px;
+}
+
+html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare :is(nav, .malu-settings)) .menu-bar {
+  display: none;
+}
+
+/* A card in it keeps its distance from what stands around it, and from the edge where it would reach that. */
+.bare .own.grid {
+  padding-inline: clamp(0px, var(--edge) - 99 * (var(--width) - 100%), var(--edge));
+}
+
+.bare > .own.grid {
+  margin-block: var(--space-section);
 }

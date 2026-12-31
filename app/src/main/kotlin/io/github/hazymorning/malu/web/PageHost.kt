@@ -70,7 +70,8 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         fun onGone() {}
         fun onModule(id: String, leads: List<String>) {}
         fun onPopups(open: Boolean) {}
-        fun onView(away: Boolean) {}
+        /** The page shows [view], or none where the dashboard has no views; [away]: another one than its first. */
+        fun onView(away: Boolean, view: String?) {}
         fun onScrolled(scrolled: Boolean) {}
         fun onDrag(phase: String, bin: Boolean) {}
         fun onOrder(ids: List<String>) {}
@@ -324,7 +325,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
                 tell {
                     onOwnSettings(message.flag("settings"))
                     onReady()
-                    onView(message.flag("away"))
+                    onView(message.flag("away"), message.text("view")?.ifEmpty { null })
                 }
                 whenDrawn(loaded.number)
             }
@@ -352,7 +353,7 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
             "module" -> message.text("id")?.let { id -> if (edits()) tell { onModule(id, message.texts("leads")) } }
             "popups" -> tell { onPopups(message.flag("open")) }
             "look" -> tell { onLook(readLook(message), message.flag("dark")) }
-            "view" -> tell { onView(message.flag("away")) }
+            "view" -> tell { onView(message.flag("away"), message.text("view")?.ifEmpty { null }) }
             "scrolled" -> tell { onScrolled(message.flag("on")) }
             "drag" -> {
                 val phase = message.text("phase").orEmpty()
@@ -413,8 +414,9 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         private const val MAX_MESSAGES_PER_SECOND = 4 shl 20
         private const val MIN_MESSAGE = 16 shl 10
         private val hosts = AtomicInteger()
-        // Popovers, @starting-style and discrete transitions, which the page is built on, came with Chromium 117.
-        private const val MIN_CHROMIUM = 117
+        // Popovers and discrete transitions, which the page is built on, came with Chromium 117, and the scope that a card's
+        // own style stays in with 118.
+        private const val MIN_CHROMIUM = 118
 
         /**
          * There may be no WebView, or one that updates right now. Android throws an exception then, but androidx.webkit, asked

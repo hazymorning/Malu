@@ -21,8 +21,8 @@
     <string name="privacy_tracking_detail">No analytics, no ads, no crash reports. The web view sends no usage data to Google either.</string>
     <string name="privacy_phone">Stored locally</string>
     <string name="privacy_phone_detail">Your sign-in (encrypted with a key in Android\'s keystore), the server\'s address and a certificate you trusted for it, your dashboard, fonts and settings, and for a quick start your devices\' last states, photos such as those of your rooms, the covers of what plays, and a picture of the start view. Only the dashboard goes into Android\'s backups.</string>
-    <string name="privacy_template">AI template</string>
-    <string name="privacy_template_detail">The template lists your devices and the states they can take, never what they show right now. Malu copies it only when you tap it; where you paste it is up to you.</string>
+    <string name="privacy_wish">Wishes for your AI</string>
+    <string name="privacy_wish_detail">A wish lists your devices and the states they can take, never what they show right now, and the code of the cards it’s about. Malu hands it over only when you send it, and to which app is up to you. While a wish waits for its answer, Malu checks whether you’ve copied one.</string>
     <string name="privacy_sign_out">When you sign out</string>
     <string name="privacy_sign_out_detail">Malu signs out on the server and deletes your sign-in, the server\'s address and certificate, the kept device states and stored pictures. Your dashboard, fonts and settings stay.</string>
 

@@ -56,7 +56,7 @@
     <string name="webview_missing_message">The dashboard needs an up-to-date Android System WebView.</string>
     <string name="webview_missing_action">Open in Play Store</string>
     <string name="webview_old_title">WebView is out of date</string>
-    <string name="webview_old_message">The dashboard needs Android System WebView 117 or newer.</string>
+    <string name="webview_old_message">The dashboard needs Android System WebView 118 or newer.</string>
     <string name="page_stopping_title">The dashboard keeps stopping</string>
     <string name="page_stopping_message">A card or a script holds it up. Change it or turn it off.</string>
     <string name="dashboard_empty_action">Add a card</string>
@@ -109,21 +109,7 @@
     <string name="settings_backup">Backup</string>
     <string name="backup_what">Cards, styles, scripts, fonts and favorites in one file, without your sign-in.</string>
 
-    <string name="template_copy">Copy AI template</string>
-    <string name="template_label">AI template</string>
-    <string name="template_copied">AI template copied. Paste it into an AI chat and add what you’d like.</string>
-    <string name="template_copied_without_entities">AI template copied, without devices: Malu isn’t connected.</string>
-    <string name="template_unknown">unknown</string>
-    <string name="template_no_fonts">none yet</string>
-    <string name="template_states_number">number</string>
-    <string name="template_states_number_in">number in %1$s</string>
-    <string name="template_states_time">time</string>
-    <string name="template_states_text">text</string>
     <string name="copy_failed">Couldn’t copy to the clipboard</string>
-    <plurals name="template_more_entities">
-        <item quantity="one">- … and %d more entity, too many for one template</item>
-        <item quantity="other">- … and %d more entities, too many for one template</item>
-    </plurals>
 
     <string name="backup_export">Save backup</string>
     <string name="backup_share">Share backup</string>
@@ -229,8 +215,46 @@
     <string name="module_hide">Hide</string>
     <string name="module_hidden">%1$s hidden</string>
     <string name="module_add_below">Add a card below</string>
+    <string name="wish_change">What should be different?</string>
+    <string name="wish_new">What should the card show?</string>
+    <string name="wish_dashboard">What should the dashboard do differently?</string>
+    <string name="wish_first">What should your dashboard show?</string>
+    <string name="wish_hint">Goes to your AI app, with everything it needs.</string>
+    <string name="wish_send">Hand to your AI</string>
+    <string name="wish_label">Wish for your AI</string>
+    <string name="wish_waiting">Your wish is copied. Paste it into your AI app, copy the answer and come back.</string>
+    <string name="wish_paste">Paste answer</string>
+    <string name="wish_no_answer">There’s no answer with code on the clipboard yet.</string>
+    <string name="wish_preview">Not right yet? Go on writing in the same chat.</string>
+    <string name="wish_keep">Keep</string>
+    <string name="wish_kept">Dashboard changed</string>
+    <string name="wish_dropped">Preview discarded</string>
+    <string name="wish_trouble">Something in it doesn’t work yet.</string>
+    <string name="wish_trouble_copy">Copy for your AI</string>
+    <string name="wish_trouble_copied">Copied. Paste it into the same chat.</string>
+    <string name="wish_trouble_start">This doesn’t work yet:</string>
+    <string name="wish_trouble_end">Fix it and give me the whole code once more, in one code block.</string>
+    <string name="wish_card">Card</string>
+    <string name="wish_style">Style</string>
+    <string name="wish_function">Function</string>
+    <string name="wish_start">Start</string>
+    <string name="wish_now_card">This card, “%1$s”, is to change:</string>
+    <string name="wish_now_long">What’s written in a longer form here comes from Malu itself. Leave all of it that my wish isn’t about exactly as it is, and write only what’s new in the short form.</string>
+    <string name="wish_now_empty">My dashboard is still empty.</string>
+    <string name="wish_now_pages">My dashboard has these pages, each with its address and its cards:</string>
+    <string name="wish_now_cards">I’m looking at these cards right now:</string>
+    <string name="wish_now_own">My own styles and functions. If something of them is to change, give it back complete, with the same name:</string>
+    <string name="wish_fonts">My fonts</string>
+    <string name="wish_no_devices">Malu doesn’t know any devices yet. Use entities as they are usually called.</string>
+    <string name="wish_no_room">Without a room</string>
+    <string name="wish_more_devices">Further devices there’s no room for here: %1$d</string>
+    <string name="wish_states_number">number</string>
+    <string name="wish_states_number_in">number in %1$s</string>
+    <string name="wish_states_time">time</string>
+    <string name="wish_states_text">text</string>
+    <string name="wish_states_opening">on = open, off = closed</string>
     <string name="card_add">Add card</string>
-    <string name="card_add_hint">Choose what the card shows</string>
+    <string name="card_add_hint">Describe it, or choose what it shows</string>
     <string name="card_light">Light</string>
     <string name="card_light_hint">Tap to switch, drag to dim, hold for colors</string>
     <string name="card_switch">Switch</string>
@@ -276,7 +300,7 @@
     <string name="modules_description">The HTML of each card, in the dashboard’s order.</string>
     <string name="modules_empty">No cards yet</string>
     <string name="modules_default_name">Card %1$d</string>
-    <string name="modules_starter">&lt;h2>New card&lt;/h2>\n</string>
+    <string name="modules_starter">&lt;card title=\"New card\">\n&lt;/card>\n</string>
     <string name="scripts_description">JavaScript for cards that need logic.</string>
     <string name="scripts_empty">No scripts yet</string>
     <string name="scripts_new">New script</string>

@@ -21,10 +21,19 @@ function parseModules() {
     const section = sections[index];
     const range = document.createRange();
     range.selectNodeContents(section);
-    const fragment = range.createContextualFragment(source);
+    const short = isShort(source);
+    const fragment = range.createContextualFragment(short ? closed(source) : source);
+    if (short) {
+      try {
+        unfold(fragment, section);
+      } catch (error) {
+        reportError(error);
+      }
+    }
     const withView = Array.from(fragment.children).find((child) => child.hasAttribute("data-view"));
-    modules.push({ section, source, fragment, views: withView?.dataset.view.split(/\s+/) });
+    modules.push({ section, source, fragment, bound: short || source.includes("{{"), views: withView?.dataset.view.split(/\s+/) });
   });
+  keepNames();
   focusedModule = modules[initial.focus] ?? null;
 }
 
@@ -44,7 +53,7 @@ function applyCardOrder(cards) {
     sortSections();
   });
   showView();
-  send({ t: "view", away: isAway() });
+  reportView();
   reportScrolled();
   reportLookSoon();
   dispatchEvent(new CustomEvent("malu-modules", { detail: { modules: [] } }));
@@ -67,7 +76,7 @@ function sortSections() {
 function insertModule(module) {
   module.section.append(module.fragment);
   module.fragment = null;
-  if (module.source.includes("{{")) bindTemplates(module.section);
+  if (module.bound) bindTemplates(module.section);
   hookChanges(observer.takeRecords());
   markView(module.section);
   if (module.section.querySelector(STYLESHEETS)) reportLookSoon();
@@ -115,16 +124,27 @@ function startView() {
   return (links.find((link) => link.getAttribute("href") === "#") ?? links[0])?.dataset.viewLink ?? null;
 }
 
-// #name picks a view that a link or a card names, else the start shows.
-function requestedView() {
-  let name = "";
+function decoded(hash) {
   try {
-    name = decodeURIComponent(location.hash.slice(1));
+    return decodeURIComponent(hash.slice(1));
   } catch {
     // The address holds a broken escape.
+    return "";
   }
-  const known = viewLinks().some((link) => link.dataset.viewLink === name) || modules.some((module) => module.views?.includes(name));
-  return name && known ? name : startView();
+}
+
+// A page has the address that its title makes in small letters, and a link may name it by either: "#Kleines Bad" leads to
+// kleines-bad, "#Küche" to kueche.
+const SPELLED = { ä: "ae", ö: "oe", ü: "ue", ß: "ss" };
+const addressOf = (name) => name.toLowerCase().replace(/[äöüß]/g, (letter) => SPELLED[letter]).normalize("NFD").replace(/\p{M}/gu, "")
+  .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+
+// #name picks a view that a link or a card names, else the start shows.
+function requestedView() {
+  const name = decoded(location.hash);
+  if (!name) return startView();
+  const known = (view) => modules.some((module) => module.views?.includes(view)) || viewLinks().some((link) => link.dataset.viewLink === view);
+  return [name, addressOf(name)].find(known) ?? startView();
 }
 
 function markView(scope) {
@@ -154,10 +174,12 @@ function showView() {
   requestAnimationFrame(finishTransitions);
 }
 
-const isAway = () => requestedView() !== startView();
+// A new card goes into the view in sight, if there are any.
+const place = () => ({ away: requestedView() !== startView(), view: requestedView() ?? "" });
+const reportView = () => send({ t: "view", ...place() });
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 addEventListener("hashchange", () => {
-  send({ t: "view", away: isAway() });
+  reportView();
   if (requestedView() === currentView) return;
   if (editing || reducedMotion.matches) showView();
   // A tap that follows at once skips a transition, which then rejects ready although its view came all the same.

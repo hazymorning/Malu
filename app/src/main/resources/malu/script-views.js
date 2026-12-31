@@ -361,6 +361,15 @@
     const pictures = areaPictures("") ?? {};
     setPicture(room.querySelector(".picture img"), room.dataset.area.split(/\s+/).map((name) => pictures[name]).find(Boolean));
   });
+  // A card asks for the photo of a room by its name, however that writes an umlaut, and by its entity for the face of a person
+  // or the cover of what plays.
+  const spelled = (name) => slug(name).replace(/(?<=[aou])e/g, "");
+  draw("img[data-picture-of]", (image) => {
+    const of = image.dataset.pictureOf;
+    const room = of.replace(/^area\./, "");
+    if (of === room && valid(of)) return setPicture(image, ha.attr(of, "entity_picture"));
+    setPicture(image, Object.entries(areaPictures("") ?? {}).find(([name]) => spelled(name) === spelled(room))?.[1]);
+  });
 
   function hsColor([hue, saturation]) {
     const s = Math.min(100, Math.max(0, saturation)) / 100;

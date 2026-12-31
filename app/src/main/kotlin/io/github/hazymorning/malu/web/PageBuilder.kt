@@ -1,5 +1,6 @@
 package io.github.hazymorning.malu.web
 
+import io.github.hazymorning.malu.content.MaluStyle
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.FontFile
@@ -32,7 +33,7 @@ class Page internal constructor(
     internal val snapshot: EntitySnapshot,
     internal val insets: Insets,
     private val source: PageSource,
-    /** A draft's preview in the editor, which runs only the actions that read. */
+    /** The preview of a draft or of an answer, which runs only the actions that read. */
     val preview: Boolean,
 ) {
     /** Names what the page shows, the same across starts while its blocks, language and fonts stay. */
@@ -43,7 +44,8 @@ class Page internal constructor(
     /** Whether all this page shows is on [shown], which so becomes it by moving, renaming or taking away cards alone. */
     internal fun isWithin(shown: Page): Boolean {
         val there = shown.source.modules.associate { it.id to it.content }
-        return source.copy(modules = emptyList()) == shown.source.copy(modules = emptyList()) && source.modules.all { there[it.id] == it.content }
+        return preview == shown.preview && source.copy(modules = emptyList()) == shown.source.copy(modules = emptyList()) &&
+            source.modules.all { there[it.id] == it.content }
     }
 
     internal fun html(load: Int, opening: Boolean, runtime: String, base: String): String =
@@ -126,23 +128,30 @@ object PageBuilder {
 
     const val CABIN = "Cabin"
 
+    /** The preview of a changed dashboard opens at the card it [shows]. */
     fun dashboard(
         library: Library,
         snapshot: EntitySnapshot,
         insets: Insets,
         language: String,
         fonts: PageFonts = PageFonts(),
-    ): Page = build(
-        styles = library.enabled(BlockKind.STYLE),
-        modules = library.enabled(BlockKind.MODULE),
-        scripts = library.enabled(BlockKind.SCRIPT),
-        favorites = library.favorites,
-        snapshot = snapshot,
-        insets = insets,
-        language = language,
-        preview = false,
-        fonts = fonts,
-    )
+        preview: Boolean = false,
+        shows: String? = null,
+    ): Page {
+        val modules = library.enabled(BlockKind.MODULE)
+        return build(
+            styles = library.enabled(BlockKind.STYLE),
+            modules = modules,
+            scripts = library.enabled(BlockKind.SCRIPT),
+            favorites = library.favorites,
+            snapshot = snapshot,
+            insets = insets,
+            language = language,
+            preview = preview,
+            fonts = fonts,
+            shows = modules.indexOfFirst { it.id == shows }.takeIf { it >= 0 },
+        )
+    }
 
     fun preview(library: Library, draft: Block, snapshot: EntitySnapshot, language: String, fonts: PageFonts = PageFonts()): Page {
         fun list(kind: BlockKind): List<Block> =
@@ -153,7 +162,7 @@ object PageBuilder {
             }
         val modules = list(BlockKind.MODULE)
         val focus = modules.indexOfFirst { it.id == draft.id }.takeIf { draft.kind == BlockKind.MODULE && it >= 0 }
-        return build(list(BlockKind.STYLE), modules, list(BlockKind.SCRIPT), library.favorites, snapshot, Insets(), language, true, fonts, focus)
+        return build(list(BlockKind.STYLE), modules, list(BlockKind.SCRIPT), library.favorites, snapshot, Insets(), language, true, fonts, focus = focus)
     }
 
     private fun build(
@@ -167,12 +176,13 @@ object PageBuilder {
         preview: Boolean,
         fonts: PageFonts,
         focus: Int? = null,
+        shows: Int? = null,
     ): Page {
         val fontsCss = fontsCss(fonts)
         val files = ScriptFile.of(scripts)
         val boot = HaJson.encodeToString(
             Boot.serializer(),
-            Boot(snapshot.entities, snapshot.missing.sorted(), modules.map { it.content }, favorites, focus),
+            Boot(snapshot.entities, snapshot.missing.sorted(), modules.map { it.content }, favorites, focus, shows),
         ).replace("<", "\\u003c")
         val start = buildString {
             append("<!doctype html>\n<html lang=\"").append(escape(language))
@@ -192,8 +202,10 @@ object PageBuilder {
         }
         val middle = buildString {
             for (style in styles) {
-                append("<style data-stylesheet=\"").append(escape(style.name)).append("\">\n")
-                    .append(styleEnd.replace(style.content) { "<\\/" + it.value.substring(2) }).append("\n</style>\n")
+                val css = styleEnd.replace(style.content) { "<\\/" + it.value.substring(2) }
+                append("<style data-stylesheet=\"").append(escape(style.name)).append('"')
+                if (MaluStyle.isMalu(style)) append(" data-malu>\n@layer malu {\n").append(css).append("\n}") else append(">\n").append(css)
+                append("\n</style>\n")
             }
             append("<script id=\"malu-boot\" type=\"application/json\">").append(boot).append("</script>\n")
         }
@@ -276,5 +288,6 @@ object PageBuilder {
         val modules: List<String>,
         val favorites: List<String>?,
         val focus: Int?,
+        val shows: Int?,
     )
 }

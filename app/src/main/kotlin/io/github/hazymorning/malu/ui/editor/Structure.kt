@@ -1,6 +1,7 @@
 package io.github.hazymorning.malu.ui.editor
 
 import androidx.compose.ui.text.TextRange
+import io.github.hazymorning.malu.content.Markup
 import io.github.hazymorning.malu.data.BlockKind
 
 /** The stretches of code that belong together, such as a value, an attribute, an element, or a rule with its selector. */
@@ -134,7 +135,7 @@ internal class Structure(private val text: String, private val kind: BlockKind) 
                         open += Tag(name, at, end)
                         at = close
                     } else {
-                        if (name !in Syntax.voidElements && text[end - 2] != '/') open += Tag(name, at, end)
+                        if (name !in Markup.VOID && text[end - 2] != '/') open += Tag(name, at, end)
                         at = end
                     }
                 }

@@ -18,21 +18,22 @@ after(() => browser?.close());
 export const insetsCss = ({ top = 0, bottom = 0 }) =>
   `:root{--malu-inset-top:${top}px;--malu-inset-right:0px;--malu-inset-bottom:${bottom}px;--malu-inset-left:0px}`;
 
-// As the app builds it: the scripts of the parts are deferred after the runtime, and one of the page's own runs
-// first. Nothing leaves the machine.
+// As the app builds it: Malu's look lies in a layer of its own, the scripts of the parts are deferred after the runtime, and
+// one of the page's own runs first. Nothing leaves the machine.
 export async function dashboard(
   modules,
-  { states = {}, styles = "", parts = [], files = {}, insets = {}, hash = "", touch = true, scale = 1, reducedMotion = "no-preference",
-    script = () => {}, focus, answer = {}, answersAfter = 0 } = {},
+  { states = {}, styles = "", ownStyle = "", parts = [], files = {}, insets = {}, hash = "", touch = true, scale = 1, reducedMotion = "no-preference",
+    script = () => {}, focus, shows, answer = {}, answersAfter = 0 } = {},
 ) {
   browser ??= await chromium.launch(engine);
   const context = await browser.newContext({ viewport: { width: 400, height: 800 }, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch, reducedMotion });
   const page = await context.newPage();
-  const boot = JSON.stringify({ states, missing: [], modules, focus }).replaceAll("<", "\\u003c");
+  const boot = JSON.stringify({ states, missing: [], modules, focus, shows }).replaceAll("<", "\\u003c");
   const scripts = Object.fromEntries(parts.map((part, index) => [`/_malu/script/${index}.js`, ["text/javascript", part]]));
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="malu-load" content="1">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1"><style id="malu-insets">${insetsCss(insets)}</style>` +
-    `<link rel="stylesheet" href="/_malu/base.css"><style>${styles}</style>` +
+    `<link rel="stylesheet" href="/_malu/base.css">` +
+    (styles.includes("Malu style:") ? `<style data-malu>@layer malu {${styles}}</style>` : `<style>${styles}</style>`) + `<style data-stylesheet="Own">${ownStyle}</style>` +
     `<script id="malu-boot" type="application/json">${boot}</script><script src="/_malu/runtime.js"></script>` +
     Object.keys(scripts).map((path) => `<script defer blocking="render" src="${path}"></script>`).join("") +
     `</head><body><main class="board" data-malu-root>` +

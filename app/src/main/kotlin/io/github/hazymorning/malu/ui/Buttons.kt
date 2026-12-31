@@ -116,11 +116,18 @@ fun GlyphButton(
 
 /** The glyph of what a screen is for, on the accent as long as there is something to do. */
 @Composable
-fun MainGlyphButton(glyph: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun MainGlyphButton(
+    glyph: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    size: Dp = Sizes.touch,
+) {
     val palette = MaluTheme.palette
     FilledIconButton(
         onClick = onClick,
-        modifier = modifier.size(Sizes.touch),
+        modifier = modifier.size(size),
         enabled = enabled,
         shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(

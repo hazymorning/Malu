@@ -35,7 +35,7 @@ import java.util.concurrent.TimeUnit
 class MainActivity : ComponentActivity() {
     private var dashboardVisible by mutableStateOf(false)
     private var savedBackground: Int? = null
-    private var lightBars = true
+    private var lightBars = true to true
     private var cover: View? = null
     private var open = false
     // Made with the activity, for its first dashboard screen.
@@ -63,9 +63,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Appearance.handOver(this, graph.settings.settings.value)
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        savedBackground = graph.settings.settings.value.dashboardLook(night)?.page
+        savedBackground = graph.settings.settings.value.dashboardLook(night)?.top
         if (signedIn) savedBackground?.let { window.setBackgroundDrawable(it.toDrawable()) }
-        lightBars = lightBarsOn(savedBackground, night)
+        lightBars = lightBarsOn(savedBackground to savedBackground, night)
         applyBars()
         if (signedIn) dashboard = DashboardPage(this, graph, opening = true)
         if (picture != null) cover(picture) else open()
@@ -106,9 +106,9 @@ class MainActivity : ComponentActivity() {
             MaluTheme {
                 val palette = MaluTheme.palette
                 val dark = isSystemInDarkTheme()
-                var pageBackground by remember { mutableStateOf(savedBackground) }
+                var behindPage by remember { mutableStateOf(savedBackground to savedBackground) }
                 var screenBackground by remember { mutableStateOf<Int?>(null) }
-                val light = lightBarsOn(if (dashboardVisible) pageBackground else screenBackground, dark)
+                val light = lightBarsOn(if (dashboardVisible) behindPage else screenBackground to screenBackground, dark)
                 SideEffect {
                     lightBars = light
                     applyBars()
@@ -121,9 +121,9 @@ class MainActivity : ComponentActivity() {
                         uncover()
                         reportFullyDrawn()
                     },
-                    onDashboardBackground = { color ->
-                        pageBackground = color
-                        window.setBackgroundDrawable((color ?: palette.canvas.toArgb()).toDrawable())
+                    onDashboardBackground = { top, bottom ->
+                        behindPage = top to bottom
+                        window.setBackgroundDrawable((top ?: palette.canvas.toArgb()).toDrawable())
                     },
                     onDashboardVisible = { dashboardVisible = it },
                     onScreenBackground = { screenBackground = it },
@@ -139,12 +139,16 @@ class MainActivity : ComponentActivity() {
         graph.updates.checkAtStart(graph.settings.settings.value.lookForUpdates)
     }
 
-    private fun lightBarsOn(background: Int?, dark: Boolean) = background?.let { ColorUtils.calculateLuminance(it) > 0.5 } ?: !dark
+    /** The symbols in the phone's bars stand out from what lies [behind] the one at the top and the one at the bottom. */
+    private fun lightBarsOn(behind: Pair<Int?, Int?>, dark: Boolean): Pair<Boolean, Boolean> {
+        fun light(background: Int?) = background?.let { ColorUtils.calculateLuminance(it) > 0.5 } ?: !dark
+        return light(behind.first) to light(behind.second)
+    }
 
     private fun applyBars() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = lightBars
-        controller.isAppearanceLightNavigationBars = lightBars
+        controller.isAppearanceLightStatusBars = lightBars.first
+        controller.isAppearanceLightNavigationBars = lightBars.second
     }
 
     override fun onNewIntent(intent: Intent) {

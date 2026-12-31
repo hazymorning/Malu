@@ -5,7 +5,13 @@ import android.graphics.Point
 import android.os.Build
 import androidx.core.view.WindowInsetsCompat
 import io.github.hazymorning.malu.AppGraph
+import io.github.hazymorning.malu.content.Answered
+import io.github.hazymorning.malu.content.Cards
+import io.github.hazymorning.malu.content.answered
 import io.github.hazymorning.malu.content.cards
+import io.github.hazymorning.malu.data.FontFile
+import io.github.hazymorning.malu.data.Library
+import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.web.PageBuilder
 import io.github.hazymorning.malu.web.PageFonts
 import io.github.hazymorning.malu.web.PageHost
@@ -30,7 +36,14 @@ internal class DashboardPage(private val activity: Activity, private val graph: 
     /** Whether another screen is over the page. */
     val covered = MutableStateFlow(false)
 
-    /** Names the page for its picture. */
+    /** Whether the user changes the dashboard themselves, for which it shows as it is. */
+    val editing = MutableStateFlow(false)
+
+    /** The dashboard with the answer to a wish in it, until the user keeps or drops that. */
+    val preview: StateFlow<Answered?>
+        field = MutableStateFlow<Answered?>(null)
+
+    /** Names the page for its picture, null for a preview. */
     val key: StateFlow<String?>
         field = MutableStateFlow<String?>(null)
 
@@ -57,19 +70,27 @@ internal class DashboardPage(private val activity: Activity, private val graph: 
     private suspend fun follow() {
         graph.ready.first { it }
         val language = activity.resources.configuration.locales[0].toLanguageTag()
+        val texts = Cards.Texts(activity)
         val font = graph.settings.settings.map { it.dashboardFont }.distinctUntilChanged()
+        val answer = combine(graph.wishes.wish, editing) { wish, editing -> wish?.takeUnless { editing || it.answer == null } }.distinctUntilChanged()
         var shown = false
-        combine(graph.library.library, graph.fonts.fonts, font, ::Triple).collectLatest { (library, fonts, font) ->
+        combine(graph.library.library, graph.fonts.fonts, font, answer, ::Shown).collectLatest { (own, fonts, font, wish) ->
             // While another screen covers a dashboard with cards, as the editor does, a rebuild waits for the changes to
             // pause, so that a run of them loads the page once; the dashboard showing again ends the wait.
             if (shown) withTimeoutOrNull(COVERED_REBUILD_WAIT) { covered.first { !it } }
-            val page = PageBuilder.dashboard(library, graph.entities.snapshot.value, host.insets, language, PageFonts(fonts, font))
+            val answered = wish?.let { own.answered(it, texts) }
+            val library = answered?.library ?: own
+            val page = PageBuilder.dashboard(
+                library, graph.entities.snapshot.value, host.insets, language, PageFonts(fonts, font), preview = answered != null, shows = answered?.shows,
+            )
+            preview.value = answered
             host.show(page)
             shown = library.cards().isNotEmpty()
-            graph.startPicture.keepOnly(page.key)
-            key.value = page.key
+            key.value = page.key.takeIf { answered == null }?.also(graph.startPicture::keepOnly)
         }
     }
+
+    private data class Shown(val library: Library, val fonts: List<FontFile>, val font: String?, val wish: Wish?)
 
     private companion object {
         const val COVERED_REBUILD_WAIT = 750L

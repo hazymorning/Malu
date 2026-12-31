@@ -31,6 +31,7 @@ import io.github.hazymorning.malu.AppGraph
 import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.content.Cards
 import io.github.hazymorning.malu.content.MaluStyle
+import io.github.hazymorning.malu.content.placeOf
 import io.github.hazymorning.malu.content.withMaluStyle
 import io.github.hazymorning.malu.data.Block
 import io.github.hazymorning.malu.data.BlockKind
@@ -48,6 +49,7 @@ import io.github.hazymorning.malu.ui.NameQuestion
 import io.github.hazymorning.malu.ui.PageHeader
 import io.github.hazymorning.malu.ui.SettingsGroup
 import io.github.hazymorning.malu.ui.Toaster
+import io.github.hazymorning.malu.ui.WishField
 import io.github.hazymorning.malu.ui.groupGap
 import io.github.hazymorning.malu.ui.rememberToaster
 import io.github.hazymorning.malu.ui.section
@@ -68,9 +70,17 @@ private enum class CardKind(@StringRes val title: Int, @StringRes val hint: Int,
     OWN(R.string.card_own, R.string.card_own_hint, Icons.Code, emptySet()),
 }
 
-/** The new card goes right after the module [after], into the views that module shows in, or else at the end. */
+/** The new card goes right after the module [after], into the views that module shows in, or else to the end of the [view] in sight. */
 @Composable
-fun AddCardScreen(graph: AppGraph, after: String?, onBack: () -> Unit, onAdded: (Block) -> Unit, onOwn: (Block) -> Unit) {
+fun AddCardScreen(
+    graph: AppGraph,
+    after: String?,
+    view: String?,
+    onBack: () -> Unit,
+    onWish: (String) -> Unit,
+    onAdded: (Block) -> Unit,
+    onOwn: (Block) -> Unit,
+) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val toaster = rememberToaster()
@@ -81,8 +91,8 @@ fun AddCardScreen(graph: AppGraph, after: String?, onBack: () -> Unit, onAdded: 
     LaunchedEffect(Unit) { graph.catalog.refreshIfOlderThan(1.minutes) }
 
     fun new(name: String, content: String): Block {
-        val views = after?.let { graph.library.library.value[it] }?.let { Cards.viewsOf(it.content) }.orEmpty()
-        return graph.library.add(BlockKind.MODULE, name, if (views.isEmpty()) content else Cards.inViews(content, views), after)
+        val place = graph.library.library.value.placeOf(after, view)
+        return graph.library.add(BlockKind.MODULE, name, if (place.views.isEmpty()) content else Cards.inViews(content, place.views), place.after)
     }
 
     // Cards are made for the Malu style: on a dashboard without any stylesheet the first one brings it along.
@@ -95,7 +105,7 @@ fun AddCardScreen(graph: AppGraph, after: String?, onBack: () -> Unit, onAdded: 
 
     val chosen = kind
     if (chosen == null) {
-        KindPage(graph, library, catalog, toaster, onBack, onChoose = { if (it.domains.isEmpty()) naming = it else kind = it })
+        KindPage(graph, library, catalog, toaster, onBack, onWish, onChoose = { if (it.domains.isEmpty()) naming = it else kind = it })
     } else {
         BackHandler { kind = null }
         DevicePage(
@@ -129,9 +139,11 @@ private fun KindPage(
     catalog: Catalog?,
     toaster: Toaster,
     onBack: () -> Unit,
+    onWish: (String) -> Unit,
     onChoose: (CardKind) -> Unit,
 ) {
     GroupedPage(stringResource(R.string.card_add), onBack, toaster, hint = stringResource(R.string.card_add_hint)) {
+        WishField(stringResource(R.string.wish_new), onWish)
         // A dashboard with stylesheets of its own is asked, never changed behind its back.
         if (library.of(BlockKind.STYLE).isNotEmpty() && !MaluStyle.isOn(library)) {
             SettingsGroup { band { MaluStyleRow(graph, library, toaster, state = stringResource(R.string.card_style_missing)) } }

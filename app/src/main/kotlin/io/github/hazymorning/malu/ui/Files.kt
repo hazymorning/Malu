@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -58,6 +59,12 @@ private fun <T> ActivityResultLauncher<T>.open(input: T, toaster: Toaster) = try
     launch(input)
 } catch (e: ActivityNotFoundException) {
     toaster.say(R.string.no_file_picker)
+}
+
+/** Offers [text] to the apps that take any; where none does, the clipboard has to do. */
+fun shareText(context: Context, title: String, text: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TITLE, title).putExtra(Intent.EXTRA_TEXT, text)
+    attempt { context.startActivity(Intent.createChooser(send, title)) }
 }
 
 /** False when the text is too large to hand to the system, which refuses it with a RuntimeException. */

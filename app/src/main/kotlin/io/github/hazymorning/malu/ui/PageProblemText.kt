@@ -14,14 +14,15 @@ fun rememberProblemText(): (PageProblem) -> String {
     return remember(resources) { { problem -> problemText(problem, resources::stringOf) } }
 }
 
-/**
- * A page may report anything, also in the app's own wording, so the text is marked as the dashboard's, and what the
- * page wrote is kept to one short line.
- */
-internal fun problemText(problem: PageProblem, stringOf: (Int, Array<out Any>) -> String): String {
+/** A page may report anything, also in the app's own wording, so the text is marked as the dashboard's. */
+internal fun problemText(problem: PageProblem, stringOf: (Int, Array<out Any>) -> String): String =
+    stringOf(R.string.problem_from_page, arrayOf(plainProblemText(problem, stringOf)))
+
+/** What the page wrote is kept to one short line. */
+internal fun plainProblemText(problem: PageProblem, stringOf: (Int, Array<out Any>) -> String): String {
     val detail = fromPage(problem.detail)
     val known = PROBLEM_TEXTS[problem.code]
-    val text = when {
+    return when {
         problem.code == "action" && detail.isEmpty() -> stringOf(R.string.problem_action_empty, emptyArray())
         known != null -> stringOf(known, arrayOf(detail))
         else -> {
@@ -29,7 +30,6 @@ internal fun problemText(problem: PageProblem, stringOf: (Int, Array<out Any>) -
             stringOf(R.string.problem_failed, arrayOf(detail, answer))
         }
     }
-    return stringOf(R.string.problem_from_page, arrayOf(text))
 }
 
 /** What the page reports with one detail, by its code; any other code is an action that failed. */

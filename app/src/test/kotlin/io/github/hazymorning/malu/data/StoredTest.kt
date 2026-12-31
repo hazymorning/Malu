@@ -30,4 +30,18 @@ class StoredTest {
         advanceUntilIdle()
         assertFalse(file.exists())
     }
+
+    @Test
+    fun aWishWaitsForItsAnswerEvenThroughARestart() = runTest {
+        val file = File(folder.root, "wish.json")
+        for (about in listOf(Wish.About.Card("a"), Wish.About.NewCard("b"), Wish.About.NewCard(), Wish.About.Dashboard)) {
+            val wish = Wish("Show the tea", about, view = "kitchen", asked = 5, answer = "<card></card>")
+            WishStore(file, this).make(wish)
+            advanceUntilIdle()
+            assertEquals(wish, WishStore(file, this).apply { load() }.wish.value)
+        }
+        WishStore(file, this).apply { load() }.drop()
+        advanceUntilIdle()
+        assertFalse(file.exists())
+    }
 }
