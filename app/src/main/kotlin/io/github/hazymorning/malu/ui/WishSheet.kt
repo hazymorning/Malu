@@ -34,6 +34,8 @@ import io.github.hazymorning.malu.ui.theme.Icons
 /** What the user is asked, with an example of what they might say. */
 enum class Asking(@StringRes val question: Int, @StringRes val example: Int) {
     CHANGE(R.string.ask_change, R.string.ask_change_example),
+    CHANGE_STYLE(R.string.ask_change, R.string.ask_look_example),
+    CHANGE_FUNCTION(R.string.ask_change, R.string.ask_function_example),
     ADD(R.string.ask_add, R.string.ask_add_example),
     LOOK(R.string.ask_look, R.string.ask_look_example),
     FUNCTION(R.string.ask_function, R.string.ask_function_example),
@@ -85,7 +87,12 @@ fun WishSheet(
 fun WishSheet(ai: AiApp, block: Block, onWish: (Wish.About, String) -> Unit, onDismiss: () -> Unit) {
     // The parts of the Malu style stay as they are, as rules and functions of the user's own win over them.
     val about = if (block.kind == BlockKind.MODULE) Wish.About.Card(block.id) else Wish.About.Dashboard(block.id.takeUnless { MaluStyle.isMalu(block) })
-    WishSheet(ai, Asking.CHANGE, { onWish(about, it) }, onDismiss, called = block.name)
+    val asking = when (block.kind) {
+        BlockKind.MODULE -> Asking.CHANGE
+        BlockKind.STYLE -> Asking.CHANGE_STYLE
+        BlockKind.SCRIPT -> Asking.CHANGE_FUNCTION
+    }
+    WishSheet(ai, asking, { onWish(about, it) }, onDismiss, called = block.name)
 }
 
 /** The way on to the user's AI app, which they have [picked] or get to pick now. */

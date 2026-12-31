@@ -22,6 +22,7 @@ import io.github.hazymorning.malu.content.MaluStyle
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.signedIn
+import io.github.hazymorning.malu.ui.Asking
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -72,32 +73,33 @@ class BlocksScreenTest {
         var kind by mutableStateOf(BlockKind.MODULE)
         rule.setContent { MaluTheme { key(kind) { BlocksScreen(graph, kind, {}, { _, _ -> }, {}, { about, _ -> wishes += about }) } } }
 
-        fun wish() {
+        fun wish(asking: Asking) {
+            rule.onNodeWithText(rule.activity.getString(asking.example)).assertIsDisplayed()
             rule.onNodeWithTag("wish").performTextInput("Make it round")
             rule.onNodeWithTag("wish-send").performClick()
             rule.waitForIdle()
         }
 
-        fun wishFor(name: String) {
+        fun wishFor(name: String, asking: Asking) {
             rule.onNodeWithContentDescription(rule.activity.getString(R.string.block_more, name)).performClick()
             rule.onNodeWithText(rule.activity.getString(R.string.wish_with_ai)).performClick()
-            wish()
+            wish(asking)
         }
 
         rule.onNodeWithTag("new-block").performClick()
         rule.onNodeWithTag("with-ai").performClick()
-        wish()
+        wish(Asking.ADD)
         assertEquals(listOf<Wish.About>(Wish.About.NewCard()), wishes)
-        wishFor(card.name)
+        wishFor(card.name, Asking.CHANGE)
         assertEquals(Wish.About.Card(card.id), wishes.last())
         kind = BlockKind.SCRIPT
         rule.waitForIdle()
         rule.onNodeWithTag("with-ai").performClick()
-        wish()
+        wish(Asking.FUNCTION)
         assertEquals(Wish.About.Dashboard(), wishes.last())
-        wishFor(own.name)
+        wishFor(own.name, Asking.CHANGE_FUNCTION)
         assertEquals(Wish.About.Dashboard(own.id), wishes.last())
-        wishFor(part.name)
+        wishFor(part.name, Asking.CHANGE_FUNCTION)
         assertEquals("a part of the Malu style stays as it is", Wish.About.Dashboard(), wishes.last())
         assertEquals(5, wishes.size)
     }
