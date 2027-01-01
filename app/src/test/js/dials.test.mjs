@@ -4,14 +4,19 @@ import { entity } from "./malu.mjs";
 import { native } from "./page.mjs";
 import { INFO, board, calls, showInfo } from "./parts.mjs";
 
-// jsdom lays nothing out: each slider of a more-info view is 200 pixels wide, and each band 372, of which the finger has 300.
+// jsdom lays nothing out: each slider of a more-info view is 200 pixels wide, and a ring 320, with its middle at 260, 260.
 function layOut(page) {
-  for (const slider of page.document.querySelectorAll(".info-body [data-drag]")) {
-    Object.defineProperty(slider, "offsetWidth", { value: slider.matches(".tones") ? 372 : 200, configurable: true });
+  for (const slider of page.document.querySelectorAll(".info-body [data-drag]")) Object.defineProperty(slider, "offsetWidth", { value: 200, configurable: true });
+  for (const dial of page.document.querySelectorAll(".info-body .dial")) {
+    dial.getBoundingClientRect = () => ({ left: 100, top: 100, width: 320, height: 320, right: 420, bottom: 420 });
   }
 }
-const along = (share) => 36 + 300 * share;
-const tap = (page, band, share) => page.finger("click", band, along(share), 100, { pointerType: "touch" });
+// Where a share of a ring lies, over its opening as well.
+const around = (share, radius = 140) => {
+  const turn = ((share - 0.5) * 270 * Math.PI) / 180;
+  return [260 + radius * Math.sin(turn), 260 - radius * Math.cos(turn)];
+};
+const tap = (page, dial, [x, y]) => page.finger("click", dial.querySelector(".dial-scale"), x, y, { pointerType: "touch" });
 const press = (page, target, key) => target.dispatchEvent(new page.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 
 const bath = (temperature, more = {}) => entity("climate.bath", "heat", {
@@ -71,15 +76,15 @@ test("a heater's dial moves its target with each key at once, sends it once the 
   assert.deepEqual(page.errors(), []);
 });
 
-test("a dial moves only from its first picture on, a heater's ring and a robot's alike", async (t) => {
+test("a dial moves only from its first picture on, a heater's ring, a lamp's and a robot's alike", async (t) => {
   const page = await board(t, [INFO], { states: {
-    "climate.bath": bath(21), "vacuum.rover": entity("vacuum.rover", "cleaning", { friendly_name: "Rover", supported_features: 8212 }),
+    "climate.bath": bath(21), "light.desk": lit(128), "vacuum.rover": entity("vacuum.rover", "cleaning", { friendly_name: "Rover", supported_features: 8212 }),
     "sensor.rover_done": entity("sensor.rover_done", "40", { unit_of_measurement: "%" }),
   } });
-  for (const [holds, id, ...more] of [["data-dial", "climate.bath"], ["data-vacuum", "vacuum.rover", "sensor.rover_done"]]) {
+  for (const [holds, id, ...more] of [[".dial[data-dial", "climate.bath"], [".lamp-light[data-light", "light.desk"], [".dial[data-vacuum", "vacuum.rover", "sensor.rover_done"]]) {
     page.window.sessionStorage.setItem("malu.info", JSON.stringify({ from: "home", ids: [id, ...more] }));
     page.window.location.hash = "#info";
-    const dial = () => page.$(`.info-body .dial[${holds}="${id}"]`);
+    const dial = () => page.$(`.info-body ${holds}="${id}"]`)?.closest(".block").querySelector(".dial");
     while (!dial()) await page.tick(1);
     assert.ok(!dial().classList.contains("placed"), `${id} stands still as it comes`);
     await page.tick(48);
@@ -136,12 +141,8 @@ test("a finger turns a heater's knob around the ring and the target goes as it l
   await showInfo(page, ["climate.bath"]);
   const dial = page.$(".info-body .dial[data-dial='climate.bath']");
   const grip = dial.querySelector(".dial-grip");
-  // jsdom lays nothing out: the ring stands 320 wide at 100, 100, its middle at 260, 260.
-  dial.getBoundingClientRect = () => ({ left: 100, top: 100, width: 320, height: 320, right: 420, bottom: 420 });
-  const at = (value) => {
-    const turn = (((value - 7) / 16 - 0.5) * 270 * Math.PI) / 180;
-    return [260 + 120 * Math.sin(turn), 260 - 120 * Math.cos(turn)];
-  };
+  layOut(page);
+  const at = (value) => around((value - 7) / 16);
   const face = () => dial.querySelector(".dial-value .number").textContent;
   const sent = () => calls(page).map(([, data]) => data.temperature);
   assert.equal(dial.querySelector(".dial-knob").style.rotate, "101.25deg", "the grip stands where 21 is on the ring");
@@ -242,133 +243,147 @@ async function lightPage(t, state) {
   const page = await board(t, [INFO], { states: { "light.desk": state } });
   await showInfo(page, ["light.desk"]);
   layOut(page);
-  return page;
+  const dial = page.$(".info-body .dial.lamp");
+  return {
+    page, dial, grip: dial.querySelector(".dial-grip"), power: dial.querySelector(".dial-keys .round"),
+    sets: (kind) => page.$(`.info-body [data-sets="${kind}"]`),
+    says: async () => {
+      await page.tick(20);
+      return [".where", ".doing", ".number", ".unit:not([hidden])"].map((part) => dial.querySelector(part)?.textContent ?? "").filter(Boolean).join(" ");
+    },
+    tone: () => dial.parentElement.style.getPropertyValue("--tone"),
+    lit: () => dial.querySelectorAll(".dial-ticks .lit").length,
+    sent: () => calls(page).filter(([action]) => action === "light.turn_on").map(([, data]) => Object.values(data)[0]),
+  };
 }
 
-test("a light is its tile as a large card: a finger dims it, a tap and its key switch it, and it says large what it gives", async (t) => {
-  const page = await lightPage(t, lit(128));
-  const card = page.$(".info-body .beam .tile");
-  const power = page.$(".info-body .beam .round");
-  const face = () => card.querySelector(".number").textContent + card.querySelector(".unit").textContent;
-  const sent = () => calls(page).filter(([action]) => action === "light.turn_on").map(([, data]) => data.brightness_pct);
+test("a light's ring is lit up to how bright it is, a finger turns its knob, and a tap takes the knob to a round number", async (t) => {
+  const { page, dial, grip, power, says, tone, lit: shown, sent } = await lightPage(t, lit(128));
+  assert.deepEqual([await says(), dial.querySelector(".dial-knob").style.rotate], ["Brightness 50 %", "0.53deg"]);
+  assert.equal(shown(), 24, "every second percent up to there has a tick, and around the knob there are none");
+  assert.equal(tone(), "oklch(min(0.870, var(--tone-most)) calc(0.100 + var(--tone-more)) 72.0)", "in the tone of its light");
+  assert.deepEqual(["role", "aria-label", "aria-valuenow", "aria-valuetext"].map((name) => grip.getAttribute(name)), ["slider", "Brightness Desk", "50", "50 %"]);
 
-  assert.equal(face(), "50%");
-  assert.equal(card.querySelector(".fill").style.getPropertyValue("--level"), "128");
-  assert.match(card.style.getPropertyValue("--tone"), /^rgb\(/, "in the tone of its light");
-  assert.deepEqual(["role", "aria-label", "aria-valuetext"].map((name) => card.getAttribute(name)), ["slider", "Brightness Desk", "50%"]);
-
-  page.finger("pointerdown", card, 100);
-  page.finger("pointermove", card, 160);
-  await page.tick(20);
-  assert.deepEqual([face(), sent()], ["80%", [80]], "it follows the finger from where it was");
-  page.finger("pointermove", card, 40);
-  page.finger("pointermove", card, -20);
-  assert.equal(face(), "Off", "down to off");
-  page.finger("pointermove", card, 90);
-  page.finger("pointerup", card, 90);
-  card.click();
-  await page.tick(20);
-  assert.deepEqual([face(), sent()], ["45%", [80, 45]], "the last goes as it lets go, and the click that ends the drag switches nothing");
-
-  // A finger that moves up or down scrolls the page, and the engine takes it away from the card.
-  page.finger("pointerdown", card, 100);
-  page.finger("pointermove", card, 104, 160);
-  page.finger("pointercancel", card, 104, 160);
-  assert.deepEqual(sent(), [80, 45], "a scroll sets nothing");
+  page.finger("pointerdown", grip, ...around(0.5));
+  page.finger("pointermove", grip, ...around(0.65));
+  page.finger("pointermove", grip, ...around(0.8));
+  assert.deepEqual([await says(), sent()], ["Brightness 80 %", [65]], "it goes along with the finger, and the light four times a second");
+  await page.tick(250);
+  assert.deepEqual(sent(), [65, 80], "where the finger rests as well");
+  page.finger("pointermove", grip, ...around(0.95));
+  page.finger("pointermove", grip, 260, 400);
+  assert.equal(await says(), "Brightness 100 %", "at the opening below, the knob stays at the end it came from");
+  page.finger("pointermove", grip, ...around(0.1));
+  assert.equal(await says(), "Brightness 100 %", "and does not jump across it");
+  page.finger("pointermove", grip, ...around(0.55));
+  page.finger("pointermove", grip, ...around(0.2));
+  page.finger("pointermove", grip, 260, 400);
+  assert.deepEqual([await says(), shown()], ["Brightness Off", 0], "down to off");
+  page.finger("pointermove", grip, ...around(0.43));
+  page.finger("pointerup", grip, ...around(0.43));
+  page.finger("click", dial, ...around(0.43), { pointerType: "mouse" });
+  assert.deepEqual([await says(), sent().at(-1)], ["Brightness 43 %", 43], "the last goes as it lets go, and the click that ends the drag is no tap");
 
   await page.tick(420);
+  const before = sent().length;
+  tap(page, dial, around(0.72));
+  assert.equal(await says(), "Brightness 70 %", "a tap on the ring takes it there, to a round number");
+  for (const [place, why] of [[around(0.3, 60), "within the ring"], [around(1.2), "at its opening"]]) {
+    tap(page, dial, place);
+    assert.equal(await says(), "Brightness 70 %", `nothing lies ${why}`);
+  }
+  dial.click();
+  assert.deepEqual(sent().slice(before), [70], "nor where a click says no place");
+
   assert.equal(power.getAttribute("aria-pressed"), "true", "its key is on as the light is");
   power.click();
-  await page.tick(20);
+  assert.deepEqual([await says(), power.getAttribute("aria-pressed")], ["Brightness Off", "false"], "it shows at once what the key does, not what was being set");
   assert.deepEqual(calls(page).at(-1), ["light.toggle", {}, "light.desk"]);
-  assert.deepEqual([face(), power.getAttribute("aria-pressed")], ["Off", "false"], "it shows at once what the key does, not what was being set");
 
   page.push({ changed: { "light.desk": lit(128) } });
   await page.tick(7000, 100);
-  press(page, card, "ArrowUp");
-  press(page, card, "PageUp");
-  press(page, card, "ArrowDown");
-  await page.tick(20);
-  assert.deepEqual([face(), sent().slice(2)], ["59%", [51, 60, 59]], "a keyboard moves it by a percent, and to the next ten");
-  await page.tick(1600);
-  card.click();
-  await page.tick(20);
-  assert.deepEqual(calls(page).at(-1), ["light.toggle", {}, "light.desk"], "a tap switches it, as on any tile");
+  press(page, grip, "ArrowUp");
+  press(page, grip, "PageUp");
+  press(page, grip, "ArrowDown");
+  assert.deepEqual([await says(), sent().slice(-3)], ["Brightness 59 %", [51, 60, 59]], "a keyboard moves it by a percent, and to the next ten");
   assert.deepEqual(page.errors(), []);
 });
 
-test("a light that is off says so and comes on under a finger; one that cannot dim has only its switch", async (t) => {
-  const page = await lightPage(t, lamp("off"));
-  const card = page.$(".info-body .beam .tile");
-  const face = () => card.querySelector(".number").textContent + card.querySelector(".unit").textContent;
-  assert.equal(face(), "Off");
-  assert.equal(card.style.getPropertyValue("--tone"), "", "without light it has no tone");
-  assert.deepEqual([...page.document.querySelectorAll(".info-body .tones")].map((band) => band.classList.contains("on")), [false, false]);
-
-  page.finger("pointerdown", card, 100);
-  page.finger("pointermove", card, 152);
-  page.finger("pointerup", card, 152);
+test("a light that is off says so and comes on where a finger taps its ring; one that cannot dim has only its switch", async (t) => {
+  const { page, dial, power, says, tone, lit: shown } = await lightPage(t, lamp("off"));
+  assert.deepEqual([await says(), shown(), tone(), dial.classList.contains("resting")], ["Brightness Off", 0, "", true], "without light it has no tone and no knob");
+  tap(page, dial, around(0.26));
   await page.tick(20);
   const [call] = page.calls();
-  assert.deepEqual([call.action, call.data], ["light.turn_on", { brightness_pct: 26 }]);
+  assert.deepEqual([call.action, call.data], ["light.turn_on", { brightness_pct: 25 }]);
+  assert.deepEqual([await says(), dial.classList.contains("resting")], ["Brightness 25 %", false]);
   native(page, { t: "result", id: call.id, ok: false, error: "unavailable" });
   await page.tick(1600);
-  assert.equal(card.getAttribute("data-error"), "failed", "one that Home Assistant refuses shakes the card");
-  assert.equal(face(), "Off", "and it shows what is");
+  assert.equal(dial.getAttribute("data-error"), "failed", "one that Home Assistant refuses shakes the ring");
+  assert.equal(await says(), "Brightness Off", "and it shows what is");
+
+  page.push({ changed: { "light.desk": lamp("unavailable") } });
+  assert.deepEqual([await says(), shown()], ["Brightness Offline –", 0]);
+  tap(page, dial, around(0.5));
+  await page.tick(20);
+  assert.equal(page.calls().length, 1, "one out of reach is sent nothing");
 
   page.push({ changed: { "light.desk": lamp("on", { supported_color_modes: ["onoff"], color_mode: "onoff" }) } });
   await showInfo(page, ["light.desk"]);
-  const plain = page.$(".info-body .beam .tile");
-  assert.equal(plain.querySelector(".number").textContent, "On");
-  assert.deepEqual([plain.dataset.drag, plain.getAttribute("role"), plain.querySelector(".fill"), page.$(".info-body .tones")], [undefined, null, null, null]);
-  plain.click();
+  const plain = page.$(".info-body .dial.lamp");
+  assert.deepEqual([plain.querySelector(".number").textContent, plain.querySelectorAll(".dial-ticks .lit").length], ["On", 51]);
+  assert.deepEqual([plain.querySelector(".dial-knob"), page.$(".info-body [data-sets]")], [null, null]);
+  assert.ok(power !== plain.querySelector(".round"));
+  plain.querySelector(".round").click();
   await page.tick(20);
   assert.deepEqual(calls(page).at(-1), ["light.toggle", {}, "light.desk"]);
+  assert.deepEqual([plain.querySelector(".number").textContent, plain.querySelectorAll(".dial-ticks .lit").length], ["Off", 0]);
+  assert.deepEqual(page.errors(), []);
 });
 
-test("a light's whites and colors lie in bands: it goes where a tap lands, and the band of the other mode is pale", async (t) => {
-  const page = await lightPage(t, lit(200));
-  const card = page.$(".info-body .beam .tile");
-  const [white, hue] = ["white", "hue"].map((kind) => page.$(`.info-body .tones[data-drag="${kind}"]`));
-  const told = (band) => band.closest(".block").querySelector(".tone-value").textContent;
-  const on = () => [white, hue].map((band) => band.classList.contains("on"));
-  assert.deepEqual([told(white), told(hue), on()], ["Warm · 2700 K", "", [true, false]], "it shines white, in no color");
-  assert.deepEqual([white.getAttribute("aria-label"), white.getAttribute("aria-valuetext"), hue.getAttribute("aria-valuetext")], ["White Desk", "Warm · 2700 K", "Off"]);
+test("the keys under a light's ring say what it sets: how bright it is, its white or its color", async (t) => {
+  const { page, dial, grip, sets, says, tone, lit: shown, sent } = await lightPage(t, lit(200));
+  const chosen = () => ["level", "white", "hue"].filter((kind) => sets(kind).getAttribute("aria-pressed") === "true");
+  const dots = () => ["white", "hue"].map((kind) => sets(kind).querySelector(".dot").style.getPropertyValue("--dot").split("(")[0]);
+  assert.deepEqual([chosen(), dots()], [["level"], ["", "conic-gradient"]], "the white it shines in shows on its key, and for the color all of them");
 
-  tap(page, white, 0.5);
-  await page.tick(20);
-  assert.deepEqual(calls(page), [["light.turn_on", { color_temp_kelvin: 4300 }, "light.desk"]], "white goes in steps of 100 K");
-  assert.equal(told(white), "Neutral · 4300 K");
+  sets("white").click();
+  assert.deepEqual([await says(), chosen(), shown()], ["White 2700 K Warm", ["white"], 48], "each tick has the white it stands for");
+  assert.deepEqual([grip.getAttribute("aria-label"), grip.getAttribute("aria-valuetext")], ["White Desk", "Warm · 2700 K"]);
+  tap(page, dial, around(0.5));
+  assert.deepEqual([await says(), sent()], ["White 4300 K Neutral", [4300]], "white goes in steps of 100 K");
   await page.tick(1600);
-  press(page, white, "ArrowUp");
-  press(page, white, "PageUp");
-  await page.tick(20);
-  assert.deepEqual(calls(page).slice(1).map(([, data]) => data.color_temp_kelvin), [4400, 5000], "and so does a keyboard");
+  press(page, grip, "ArrowUp");
+  press(page, grip, "PageUp");
+  assert.deepEqual(sent(), [4300, 4400, 5000], "and so does a keyboard");
 
-  await page.tick(1600);
-  const before = card.style.getPropertyValue("--tone");
-  tap(page, hue, 0.6);
-  await page.tick(20);
-  assert.deepEqual(calls(page).at(-1), ["light.turn_on", { hs_color: [215, 80] }, "light.desk"], "from white, a clear color");
-  assert.deepEqual([told(hue), told(white), on()], ["Blue", "", [false, true]], "at once it shines in color");
-  assert.notEqual(card.style.getPropertyValue("--tone"), before, "and so does its card");
+  sets("hue").click();
+  assert.deepEqual([await says(), dial.classList.contains("resting"), shown()], ["Color Choose", true, 51], "a light that shines white has no color yet");
+  const before = tone();
+  tap(page, dial, around(0.6));
+  assert.deepEqual([await says(), dots()], ["Color Blue", ["linear-gradient", ""]], "at once it shines in color");
+  assert.deepEqual(calls(page).at(-1), ["light.turn_on", { hs_color: [215, 80] }, "light.desk"], "from white, a strong color");
+  assert.notEqual(tone(), before);
 
   page.push({ changed: { "light.desk": lit(200, { color_mode: "hs", hs_color: [215, 60] }) } });
   await page.tick(7000, 100);
-  page.finger("pointerdown", hue, along(0.2));
-  page.finger("pointermove", hue, along(0.3));
-  page.finger("pointermove", hue, along(0.35));
-  page.finger("pointermove", hue, 900);
-  page.finger("pointerup", hue, 900);
-  assert.deepEqual(calls(page).slice(4).map(([, data]) => data.hs_color), [[108, 60], [359, 60]], "a finger takes it along, and it keeps how strong it is");
-  page.finger("pointerdown", white, along(0.5));
-  page.finger("pointermove", white, along(0.5) + 3, 180);
-  page.finger("pointercancel", white, along(0.5) + 3, 180);
-  assert.equal(calls(page).length, 6, "a scroll across a band sets nothing");
-  hue.click();
-  assert.equal(calls(page).length, 6, "nor does a click that says no place");
-  page.push({ changed: { "light.desk": lit(200, { color_mode: "hs", hs_color: [360, 100] }) } });
-  await page.tick(7000, 100);
-  assert.equal(card.style.getPropertyValue("--tone"), "oklch(82% .095 25.0)", "the circle of the hues closes");
+  page.finger("pointerdown", grip, ...around(0.6));
+  page.finger("pointermove", grip, ...around(0.45));
+  page.finger("pointermove", grip, ...around(0.3));
+  page.finger("pointerup", grip, ...around(0.3));
+  assert.deepEqual(sent().slice(4), [[162, 60], [108, 60]], "a finger takes it along, and it keeps how strong it is");
+  sets("level").click();
+  assert.deepEqual([await says(), chosen()], ["Brightness 78 %", ["level"]], "another key shows at once what it sets, not what was being set");
+
+  for (const [hue, shines] of [[[360, 100], "0.690, 0.175, 24.0"], [[30, 50], "0.833, 0.103, 56.0"], [[30, 10], "0.870, 0.100, 72.0"]]) {
+    page.push({ changed: { "light.desk": lit(200, { color_mode: "hs", hs_color: hue }) } });
+    await page.tick(7000, 100);
+    assert.equal(tone().replace(/oklch\(min\((.*), var\(--tone-most\)\) calc\((.*) \+ var\(--tone-more\)\) (.*)\)/, "$1, $2, $3"), shines, "the circle of the hues closes, a pale color is pale, and the palest is white");
+  }
+  sets("hue").click();
+  page.window.location.hash = "#home";
+  await page.tick(40);
+  await showInfo(page, ["light.desk"]);
+  assert.deepEqual(chosen(), ["level"], "the next time it opens, the ring says again how bright it is");
   assert.deepEqual(page.errors(), []);
 });

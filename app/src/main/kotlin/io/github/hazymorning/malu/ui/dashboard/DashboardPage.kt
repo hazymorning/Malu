@@ -83,8 +83,8 @@ internal class DashboardPage(private val activity: Activity, private val graph: 
             val page = PageBuilder.dashboard(
                 library, graph.entities.snapshot.value, host.insets, language, PageFonts(fonts, font), preview = answered != null, shows = answered?.shows,
             )
-            host.show(page)
             // Not before the page loads, or the one that is still in sight would pass for it.
+            host.show(page).join()
             preview.value = answered
             shown = library.cards().isNotEmpty()
             key.value = page.key.takeIf { answered == null }?.also(graph.startPicture::keepOnly)

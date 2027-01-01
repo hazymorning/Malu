@@ -973,7 +973,7 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   transition: rotate var(--time-move) var(--ease-enter), opacity var(--time-state), visibility var(--time-state);
 }
 
-.dial.placed.turning .dial-knob {
+.dial.placed:is(.turning, :has(.sliding)) .dial-knob {
   transition: opacity var(--time-state), visibility var(--time-state);
 }
 
@@ -990,7 +990,7 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   cursor: grab;
 }
 
-.dial.turning .dial-grip {
+.dial-grip:active {
   cursor: grabbing;
 }
 
@@ -1019,7 +1019,7 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   box-shadow: 0 1px 2px rgb(0 0 0 / .28);
 }
 
-.dial.turning .dial-grip::before {
+.dial-grip:active::before, .dial.turning .dial-grip::before, .dial-grip.sliding::before {
   scale: 1.3;
 }
 
@@ -1102,7 +1102,7 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   height: 56px;
 }
 
-.dial.resting :is(.dial-knob, .dial-keys) {
+.dial.heat.resting :is(.dial-knob, .dial-keys) {
   opacity: 0;
   visibility: hidden;
 }
@@ -1150,7 +1150,7 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   opacity: 0;
 }
 
-.dial.placed.turning .dial-ticks line {
+.dial.placed:is(.turning, :has(.sliding)) .dial-ticks line {
   transition: none;
 }
 
@@ -1211,9 +1211,29 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   fill: color-mix(in srgb, var(--ink-muted) 46%, transparent);
 }
 
+/* Their ring has one key, larger than those of a heater. */
+.dial:is(.vacuum, .lamp) {
+  margin-bottom: -6px;
+}
+
+.dial:is(.vacuum, .lamp) .dial-keys {
+  bottom: 6px;
+}
+
+.dial:is(.vacuum, .lamp) .dial-keys .round {
+  width: 64px;
+  height: 64px;
+}
+
+.dial:is(.vacuum, .lamp) .dial-value .unit {
+  align-self: flex-end;
+  margin: 0 0 8px var(--space-tight);
+  font-size: 28px;
+  line-height: 36px;
+}
+
 .dial.vacuum {
   --tint: var(--life);
-  margin-bottom: -6px;
 }
 
 .dial.vacuum .dial-fill {
@@ -1226,16 +1246,6 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
 
 .dial.vacuum.cleaning .doing {
   color: var(--tint);
-}
-
-/* Its ring has one key, larger than those of a heater. */
-.dial.vacuum .dial-keys {
-  bottom: 6px;
-}
-
-.dial.vacuum .dial-keys .round {
-  width: 64px;
-  height: 64px;
 }
 
 /* Its card says in the color of heat what stands in its way. */
@@ -1251,119 +1261,37 @@ h3:has(+ :is(.days, .chart):empty, + .map > img:not([src])),
   color: var(--heat);
 }
 
-:is(.vacuum, .beam) .dial-value .unit {
-  align-self: flex-end;
-  margin: 0 0 8px var(--space-tight);
-  font-size: 28px;
-  line-height: 36px;
+/* The ring of a lamp and the keys that say what it sets. Its knob has the tone of the light: --tone, set by the script. */
+.lamp-light {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-section);
 }
 
-/* A lamp is its own tile as a large card: what it gives stands large at its foot, across from the key that switches it, and
-   its level has the tone of its light, which is that of a bulb where it tells none. */
-.beam {
-  position: relative;
+.dial.lamp {
+  --tint: var(--tone, var(--ink-muted));
 }
 
-/* Under a finger it only darkens: the key on it stays put. */
-.beam > .tile {
-  --press-scale: 1;
-  flex-direction: column;
-  align-items: start;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 184px;
-  padding: var(--space-inset);
+.dial.lamp .dial-grip::before {
+  --halo: color-mix(in srgb, var(--tint) 40%, transparent);
 }
 
-.beam .icon {
-  width: 32px;
-  height: 32px;
+.dial.lamp .dial-grip::after {
+  background: var(--tint);
 }
 
-.beam .name {
-  display: none;
+/* A lamp that is off has no knob to see, but the keys of a keyboard still move it. */
+.dial.lamp.resting .dial-knob:not(:has(:focus-visible)) {
+  opacity: 0;
 }
 
-.beam .text {
-  padding: 0;
+.dial.lamp.resting .dial-grip {
+  pointer-events: none;
 }
 
-.beam .status {
-  margin: 0;
-  overflow: visible;
-  color: var(--ink);
-}
-
-.beam .tile:not([data-active]) .status {
-  color: var(--ink-muted);
-}
-
-/* The digits stand on the card's distance to its foot, not the box of their line. */
-.beam .dial-value {
-  justify-content: start;
-  margin: -12px 0;
-}
-
-.beam > .round {
-  position: absolute;
-  top: var(--space-inset);
-  right: var(--space-inset);
-}
-
-.beam .fill {
-  --fill: color-mix(in srgb, var(--tone, #F0CB98) var(--tone-share), transparent);
-}
-
-/* A band of tones: the one chosen lies in a window on it. Where the lamp is in the other mode, or off, it has none. */
-.tones {
-  position: relative;
-  height: 72px;
-  border-radius: var(--radius);
-  touch-action: pan-y;
-  cursor: pointer;
-}
-
-.tones::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(to right, var(--stops));
-  opacity: var(--tones-off);
-  transition: opacity var(--time-state);
-}
-
-.tones.on::before {
-  opacity: var(--tones-on);
-}
-
-.tones > .fill {
-  position: absolute;
-  top: 12px;
-  left: calc(12px + var(--drag, var(--level, 0)) * (100% - 72px));
-  display: none;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-inner);
-  background: var(--on);
-  box-shadow: var(--shadow-on);
-}
-
-.tones.on > .fill {
-  display: block;
-}
-
-.tones > .fill::after {
-  content: "";
-  position: absolute;
-  inset: 10px;
-  border-radius: 50%;
-  background: var(--tone);
-}
-
-.tone-value {
-  font: var(--type-hint);
-  color: var(--ink-muted);
+/* A word is as large as the name of the view, in a line as high as that of a number. */
+.dial-value.word {
+  font-size: 34px;
 }
 
 @media (prefers-color-scheme: dark) {

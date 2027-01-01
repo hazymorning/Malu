@@ -34,6 +34,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -190,11 +191,14 @@ class PageHost(private val context: Context, private val graph: AppGraph, openin
         return opened
     }
 
-    /** On any thread: a WebView that waits for its first page gets it at once, however busy the main thread is. */
-    fun show(next: Page) {
+    /**
+     * On any thread: a WebView that waits for its first page gets it at once, however busy the main thread is. Any other page
+     * is in the place of the last one only once the job is done.
+     */
+    fun show(next: Page): Job {
         val current = server.page
         val replaces = server.show(next)
-        scope.launch {
+        return scope.launch {
             if (view != null && current != null && next.isWithin(current) && next.favorites == favorites) {
                 if (next.cards != current.cards) send(cardsMessage(next))
                 return@launch

@@ -37,6 +37,7 @@ import io.github.hazymorning.malu.web.WebViewStandIn
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -228,6 +229,20 @@ class DashboardScreenTest {
         assertEquals("some.ai", checkNotNull(started()).component?.packageName)
         tap("wish-cancel")
         assertTrue("editing goes on", editing)
+    }
+
+    @Test
+    fun aPreviewDoesNotCountBeforeItsPageLoads() {
+        page.load()
+        showScreen()
+        rule.waitForIdle()
+        graph.wishes.make(Wish("Tea", Wish.About.NewCard(), answer = answer))
+        // The WebView can get the page at once, but the main thread, which this test holds, has yet to load it.
+        repeat(1_000) { if ("Tea" !in page.load()) Thread.sleep(5) }
+        Thread.sleep(50)
+        assertNull("the page that is still in sight would pass for it", dashboard.preview.value)
+        rule.waitForIdle()
+        waitFor { dashboard.preview.value != null }
     }
 
     @Test

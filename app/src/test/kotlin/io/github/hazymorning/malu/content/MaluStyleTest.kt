@@ -82,8 +82,8 @@ class MaluStyleTest {
     // Numbers that are no distance but the build of one thing: how a picture sits in the room of a smaller one, a unit beside
     // its number, or large digits in their line.
     private val geometry = setOf(
-        ".status", ".tile > .thumb", ".battery", ".badge", ".icon.tick, .todo-item .check .icon", ".dial", ".dial.vacuum",
-        ".dial-value .unit", ":is(.vacuum, .beam) .dial-value .unit", ".dial-keys", ".beam .dial-value",
+        ".status", ".tile > .thumb", ".battery", ".badge", ".icon.tick, .todo-item .check .icon", ".dial", ".dial:is(.vacuum, .lamp)",
+        ".dial-value .unit", ".dial:is(.vacuum, .lamp) .dial-value .unit", ".dial-keys",
     )
 
     @Test
@@ -105,7 +105,7 @@ class MaluStyleTest {
         // words that unfold more are lines as high as a glyph, so that a finger finds them. On a page of its own the size of
         // large words is its own, too, and their lines go with that.
         val special = setOf(
-            ".dial-value", ".dial-value .unit", ":is(.vacuum, .beam) .dial-value .unit", ".portrait",
+            ".dial-value", ".dial-value .unit", ".dial:is(.vacuum, .lamp) .dial-value .unit", ".dial-value.word", ".portrait",
             ".greeting h1.climate", ".more > summary", ".todo-more", ":where(.own.bare :is(h1, h2, h3, big))",
         )
         assertEquals(special, rules().filter { (_, declared) -> Regex("""(?:font-size|line-height):""").containsMatchIn(declared) }.map { it.first }.toSet())
