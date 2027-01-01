@@ -428,6 +428,7 @@
     const [id] = spec.ids;
     const entity = ha.entity(id);
     const holder = section.closest(".sheet") ?? section;
+    section.dataset.about = id;
     setText(holder.querySelector(".info-where"), spec.where || viewTitle(state.from));
     setText(holder.querySelector(".info-name"), spec.name);
     let blocks = [`<p class="hint">${esc(T.missing)}</p>`];

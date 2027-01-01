@@ -714,7 +714,7 @@ class ExamplesTest {
             values(html, "data-speakers"),
         )
         assertEquals(listOf("media_player.living_room_speaker", "media_player.living_room_tv", "media_player.kitchen_speaker"), values(html, "data-speaker"))
-        for (name in listOf("Living Room · Speaker", "Living Room · TV", "Kitchen")) assertTrue(name, html.contains("<span class=\"name\">$name</span>"))
+        for (name in listOf("Living Room\u00A0· Speaker", "Living Room\u00A0· TV", "Kitchen")) assertTrue(name, html.contains("<span class=\"name\">$name</span>"))
         assertTrue(html.contains("<button class=\"pick\" popovertarget=\"speakers\" data-in=\"media\""))
         // The kitchen speaker's Music Assistant player plays through it and has no place of its own.
         assertTrue(html.contains("""<button class="option" data-speaker="media_player.kitchen_speaker" data-twin="media_player.kitchen_speaker_2" data-press><span class="name">Kitchen</span><svg class="icon"><use href="#check"/></svg></button>"""))
@@ -735,7 +735,7 @@ class ExamplesTest {
         assertFalse(html.contains("<header class=\"greeting\" data-view=\"media\">"))
         // Without speakers that can play together, there is nothing to group.
         assertFalse(values(html, "data-view").any { Examples.GROUP in it.split(' ') })
-        assertFalse(html.contains("data-party") || player.contains("id=\"volumes\"") || player.contains("spread"))
+        assertFalse(html.contains("data-party"))
         assertEquals("<aside class=\"mini\" aria-label=\"Playback\" hidden>\n  <div class=\"mini-track\"></div>\n  <div class=\"mini-dots\" hidden></div>\n</aside>", module(blocks, "Mini player"))
         checkViews(blocks)
 
@@ -819,11 +819,9 @@ class ExamplesTest {
         )
         assertTrue(html.contains("<div class=\"grid\" data-joins></div>"))
         assertTrue(html.contains("<div class=\"balance\" data-balance>"))
-        // The volume of a group opens the volume of each of its speakers.
+        // The page itself puts the volume of each speaker under that of the group.
         val player = module(blocks, "Media · Player")
-        assertTrue(player, player.contains("""<div class="tile meter media wide level" data-drag="volume" role="slider" aria-label="Volume" aria-controls="volumes">"""))
-        assertTrue(player, player.contains("""<svg class="icon chevron spread" hidden><use href="#down"/></svg></div>"""))
-        assertTrue(player, player.contains("""<div class="popup volumes" id="volumes" popover><div class="grid" data-volumes></div></div>"""))
+        assertTrue(player, player.contains("""<div class="tile meter media wide level" data-drag="volume" role="slider" aria-label="Volume">"""))
         assertTrue("the choice of speaker opens under its name", player.contains("<div class=\"popup speakers\" id=\"speakers\" popover>"))
         checkViews(blocks)
     }

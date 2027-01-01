@@ -86,7 +86,7 @@ html:not(.malu-editing) .pick:active {
   height: 20px;
 }
 
-.top .round.on > .icon {
+.top .round > .icon:has(+ [data-together]:not(:empty)) {
   translate: -1px 1px;
 }
 
@@ -254,28 +254,20 @@ html:not(.malu-editing) .pick:active {
   margin-top: var(--space-section);
 }
 
-/* On a narrow phone the keys give way, so that the volume keeps its name beside the arrow of a group. */
-.player > .level-row {
-  grid-template-columns: minmax(0, 1fr) minmax(168px, 2fr) minmax(0, 1fr);
+.player > .grid {
+  width: 100%;
+  margin-top: var(--gap);
 }
 
-.player .level-row > .tile {
-  grid-column: auto;
+.player > .grid:empty {
+  display: none;
 }
 
-.player .level .spread {
-  width: 20px;
-  height: 20px;
-  margin: 0 calc(var(--space-inset) - var(--space-row)) 0 auto;
-  color: var(--ink-muted);
-}
-
-.pick .chevron,
-.player .level .spread {
+.pick .chevron {
   transition: rotate var(--time-move) var(--ease-enter);
 }
 
-:is(.pick, .player .level)[aria-expanded="true"] :is(.chevron, .spread) {
+.pick[aria-expanded="true"] .chevron {
   rotate: 180deg;
 }
 
@@ -345,10 +337,6 @@ html:not(.malu-editing) .pick:active {
   transform-origin: top center;
 }
 
-.popup.volumes {
-  transform-origin: bottom center;
-}
-
 .popup .option {
   display: flex;
   align-items: center;
@@ -379,52 +367,9 @@ html:not(.malu-editing) .pick:active {
   visibility: hidden;
 }
 
-/* The volume of each speaker of a group, between keys as tall as it. */
-.popup.volumes :is(.grid, .level-row) {
-  gap: var(--space-inline);
-}
-
-.popup.volumes .level-row {
-  grid-template-columns: 48px minmax(0, 1fr) 48px;
-}
-
-.popup.volumes :is(.tile, .step-key) {
-  --radius: var(--radius-inner);
-  min-height: 56px;
-}
-
-.popup.volumes .step-key {
-  --rest: color-mix(in srgb, var(--popup-well) 60%, var(--popup));
-}
-
-.popup.volumes .tile {
-  padding: 0 var(--space-inset);
-}
-
-.popup.volumes .tile > .icon {
-  display: none;
-}
-
-.popup.volumes .tile > .text {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-inline);
-  width: 100%;
-}
-
-.popup.volumes .tile .status {
-  flex: none;
-  margin-top: 0;
-}
-
 @supports (position-area: top) {
   .pick {
     anchor-name: --pick;
-  }
-
-  .player .level {
-    anchor-name: --level;
   }
 
   .popup[popover] {
@@ -436,14 +381,6 @@ html:not(.malu-editing) .pick:active {
     position-area: block-end;
     justify-self: anchor-center;
     margin: var(--space-float) 0 0;
-  }
-
-  .popup.volumes {
-    position-anchor: --level;
-    position-area: block-start;
-    justify-self: anchor-center;
-    position-try-fallbacks: flip-block;
-    margin: var(--space-float) 0;
   }
 }
 

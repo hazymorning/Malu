@@ -76,6 +76,10 @@
   --shadow-dot: 0 1px 3px var(--shade-low);
   /* How far the cover's color reaches into the media view's background */
   --tint-share: 24%;
+  /* How much of its light's tone a lamp's card takes, and how strong the tones it can have are, while it has one and else */
+  --tone-share: 45%;
+  --tones-on: 1;
+  --tones-off: .5;
   /* A room's photo steps back behind its name: it is pale, under a haze, and runs out into a shade as light as a card, so
      that the words have the colors of any other card. A room with nothing on is paler still. */
   --picture-filter: contrast(.88) brightness(1.12) saturate(.66);
@@ -210,6 +214,9 @@
     --shadow-rail: 14px 0 32px -8px rgb(0 0 0 / .5);
     --shadow-dot: none;
     --tint-share: 18%;
+    --tone-share: 20%;
+    --tones-on: .85;
+    --tones-off: .55;
     --picture-filter: brightness(.56) saturate(.62);
     --photo-tone: var(--page);
     --rest-filter: brightness(.38) saturate(.18);

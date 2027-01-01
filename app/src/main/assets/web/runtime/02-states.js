@@ -86,8 +86,9 @@ function isConfirmed(prediction, entity) {
 }
 
 // Devices round what they are sent: a brightness to whole steps of 255, a color temperature to whole mireds. Any other
-// number comes back as it was sent, but for the last digits of a float.
+// number comes back as it was sent, but for the last digits of a float. A lamp shows a color in whichever mode it has for it.
 function roughlyEqual(key, expected, actual) {
+  if (key === "color_mode") return (expected === "color_temp") === (actual === "color_temp");
   if (Array.isArray(expected) && Array.isArray(actual) && expected.length === actual.length) {
     return expected.every((value, index) => roughlyEqual(key, value, actual[index]));
   }

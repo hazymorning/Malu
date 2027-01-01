@@ -561,6 +561,41 @@
     },
   };
 
+  // What is out of reach gives way until it is back, such as a fan that is unplugged all winter. A plug may drop out for a
+  // moment, and as Home Assistant starts nothing is in reach yet: so what was there stays for a while, and what had given way
+  // stays away.
+  const DROPOUT = 120000;
+  const away = new Set();
+  function isAway(id) {
+    const { state, last_changed: since } = (valid(id) && ha.entity(id)) || {};
+    const isOut = state === "unavailable" && (away.has(id) || Date.now() - Date.parse(since) > DROPOUT);
+    if (isOut) away.add(id);
+    else if (state && !GONE.has(state)) away.delete(id);
+    return isOut;
+  }
+  // In a line of values, one out of reach goes and takes the point along that sets it apart. If all are, the first says so.
+  const points = new WeakSet();
+  const dropped = new WeakSet();
+  function closeUp(line) {
+    const nodes = [...line.childNodes];
+    for (const node of nodes) if (node.nodeType === Node.TEXT_NODE && node.data.trim() === "·") points.add(node);
+    if (!nodes.some((node) => points.has(node))) return;
+    const values = nodes.filter((node) => node.nodeType === Node.ELEMENT_NODE && !node.hidden);
+    const left = values.filter((value) => !dropped.has(value));
+    if (!left.length) left.push(values[0]);
+    let point = null;
+    for (const node of nodes) {
+      if (points.has(node)) {
+        node.data = "";
+        point ??= node;
+      } else if (left.includes(node)) {
+        if (point && node !== left[0]) point.data = " · ";
+        point = null;
+      }
+    }
+    for (const value of values) value.toggleAttribute("data-gone", !left.includes(value));
+  }
+
   // Entities joined by commas show as one number: their mean, or with low or high after the format their lowest or
   // highest. One without a number does not count; with none, the first shows its state. Where Home Assistant knows none of
   // them, the first is named, as a placeholder does.
@@ -584,6 +619,10 @@
     const combine = Object.hasOwn(COMBINE, how) ? COMBINE[how] : COMBINE.mean;
     const value = read.length ? combine(read.map((each) => Number(valueOf(each)))) : valueOf(entity);
     setText(element, String((FORMATS[format] || FORMATS.state)(entity, value, element)));
+    const isDropped = !read.length && isAway(entity.entity_id);
+    if (isDropped === dropped.has(element)) return;
+    dropped[isDropped ? "add" : "delete"](element);
+    closeUp(element.parentNode);
   }
 
   // What a card in the short form says of an entity: the line of a tile all there is to it, a text only a word or a value, as
@@ -1065,6 +1104,34 @@
   });
   draw("[data-show]", show);
   draw("[data-count]", count);
+
+  // The card of a device that is out of reach gives way, unless it works something else, such as the script that turns a TV on,
+  // or the view is about the device itself. While the dashboard is edited, every card shows.
+  const CARDS = ":is(.grid, .chips, section) > :is([data-entity], [data-chart], [data-join]), .grid > .level-row, [data-speaker]";
+  function isGone(card) {
+    const { entity, chart: charted, join, speaker, action } = (card.matches(".level-row") ? card.querySelector("[data-entity]") : card)?.dataset ?? {};
+    const id = entity ?? charted ?? join ?? speaker;
+    const elsewhere = action && !["homeassistant", domainOf(id)].includes(domainOf(action));
+    return !elsewhere && card.closest("[data-about]")?.dataset.about !== id && isAway(id);
+  }
+  draw(CARDS, (card) => card.toggleAttribute("data-gone", isGone(card)));
+  // With all of its cards goes what held them, such as a grid or a fold, with all that stands under it a title, and in the end
+  // the module.
+  const TITLES = ".section-head, h3";
+  const BESIDES = `${TITLES}, [hidden], .when-on:not(.on), .hint, summary, template, style, script, [popover]`;
+  function isEmpty(part) {
+    if (part.matches(CARDS)) return part.hasAttribute("data-gone");
+    const parts = part.querySelector("[data-gone]:not(span)") ? [...part.children] : [];
+    const left = parts.filter((each) => !each.matches(BESIDES) && !isEmpty(each));
+    for (const title of parts.filter((each) => each.matches(TITLES))) {
+      const after = parts.slice(parts.indexOf(title) + 1);
+      const next = after.findIndex((each) => each.matches(title.matches("h3") ? TITLES : ".section-head"));
+      const under = after.slice(0, next < 0 ? undefined : next);
+      title.toggleAttribute("data-gone", under.some((each) => each.hasAttribute("data-gone")) && !under.some((each) => left.includes(each)));
+    }
+    return part.toggleAttribute("data-gone", parts.length > 0 && !left.length);
+  }
+  draw("[data-module], .sheet.details", isEmpty, { last: true });
   draw(".menu-bar :is(a, button)", labelOf);
 
   ha.on("*", (entity, previous, id) => mark(id));
@@ -1222,7 +1289,7 @@
     STAND_INS, cover, LOCALE, T, formatter, decimal, whole, clock, listed, capital, mean, WEATHER, OPENINGS, DETECTIONS, number,
     temp, percent, word, named, isDate, moment, daysAgo, isDay, dayOf, when, left, stamp, lengthOf, STARTS, sinceOf, besides, isPower, isWarmth, isOpening, pausedBy, FORMATS, TELLS,
     topicOf, attempt, draw, redraw, unveil, OPENS, isLit, showChosen, supports, TINTS, TINT_OF, tintOf, attributes, live, grid, chips, nameOf, tile: tileMarkup,
-    chip, chart, GONE, offered, TIMED, step, drawing, script, note,
+    chip, chart, GONE, isGone, offered, TIMED, step, drawing, script, note,
   });
 
   // A part that comes before the core waits in window.maluStyle; one that comes later has the page drawn again.

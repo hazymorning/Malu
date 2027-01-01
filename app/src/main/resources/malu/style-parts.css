@@ -26,7 +26,12 @@ button {
   cursor: pointer;
 }
 
-[hidden] {
+[hidden], span[data-gone] {
+  display: none !important;
+}
+
+/* What is out of reach shows only where the dashboard is edited, and in the preview of a new card. */
+html:not(.malu-editing) [data-gone]:not(.malu-new, .malu-new *) {
   display: none !important;
 }
 
@@ -530,7 +535,8 @@ img.coming {
   border-radius: 50%;
 }
 
-/* A key is half as wide as a card: two of them share its place, and beside a level they stand on the lines of the cards. */
+/* A key is half as wide as a card: two of them share its place, and beside a level they stand on the lines of the cards, but
+   give way where its name would not fit. */
 .grid > .keys, .level-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -538,11 +544,7 @@ img.coming {
 }
 
 .level-row {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.level-row > .tile {
-  grid-column: span 2;
+  grid-template-columns: minmax(0, 1fr) max(168px, 50% - var(--gap) / 2) minmax(0, 1fr);
 }
 
 /* The arrows of a remote around its OK, five keys from the upper to the lower one, on one round surface. The pad is three
@@ -786,7 +788,7 @@ img.coming {
 }
 
 /* The hairline gives way to a ring while a key on the keyboard has brought a card in focus. */
-:is(.tile, .scene, .chip):focus-visible {
+:is(.tile, .scene, .chip, .tones):focus-visible {
   outline: 2px solid var(--ink-muted);
   outline-offset: 2px;
 }

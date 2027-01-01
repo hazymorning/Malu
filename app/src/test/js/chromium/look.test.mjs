@@ -112,7 +112,7 @@ test("a card that goes on starts each of its transitions once, a room with a pho
 
 for (const reducedMotion of ["no-preference", "reduce"]) {
   test(`a sheet, a popup and a fold ${reducedMotion === "reduce" ? "are there at once where less motion is wanted" : "come in moving"}`, async () => {
-    const board = await dashboard([`<div class="sheet" id="sheet" popover="manual">Sheet</div><div class="popup volumes" id="popup" popover="manual">Popup</div>
+    const board = await dashboard([`<div class="sheet" id="sheet" popover="manual">Sheet</div><div class="popup speakers" id="popup" popover="manual">Popup</div>
       <details class="more" id="fold"><summary><span>More</span><span>Less</span><svg class="icon"></svg></summary><div style="height: 200px">Rest</div></details>`],
     { styles: [parts, malu("style-views.css"), malu("style-music.css")].join("\n"), reducedMotion });
     const moving = () => board.page.evaluate(() => new Set(document.getAnimations().map((animation) => animation.transitionProperty)
@@ -273,7 +273,7 @@ test("the day and its next event share one line, in which only a long title give
 test("a sheet has as much room above its first line as beside it and no grip, and a cover's glyph gives way to its picture", async () => {
   const pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=";
   const cover = (src) => `<span class="cover"><svg class="icon"></svg><img${src} alt=""></span>`;
-  const board = await dashboard([`<div class="sheet" id="sheet" popover="manual"><h3>Sheet</h3></div>${cover("")}${cover(` src="${pixel}"`)}`], { styles: parts });
+  const board = await dashboard([`<div class="sheet" id="sheet" popover="manual"><h3>Sheet</h3></div>${cover("")}${cover(` src="${pixel}"`)}`], { styles: parts, reducedMotion: "reduce" });
   const seen = await board.page.evaluate(() => {
     const sheet = document.getElementById("sheet");
     sheet.showPopover();

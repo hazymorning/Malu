@@ -59,7 +59,8 @@ start new
 
 # The files belong to the app like those it made itself, with the same owner and security context.
 "$adb" shell am force-stop "$app"
-"$adb" root
+# A phone that has only just started may drop the connection, and what is asked of it at that moment with it.
+for _ in 1 2 3; do "$adb" wait-for-device root && break; sleep 5; done
 sleep 5
 "$adb" wait-for-device push "$(dirname "$0")/signed-in" /data/local/tmp > /dev/null
 "$adb" shell "cd /data/data/$app && cp -r /data/local/tmp/signed-in/* . &&

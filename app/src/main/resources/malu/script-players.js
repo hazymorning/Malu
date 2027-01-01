@@ -2,7 +2,7 @@
 (window.maluStyle ??= []).push((style) => {
   const {
     all, valid, exists, domainOf, friendly, set, setText, made, esc, svg, setPicture, fadeIn, cover, capital, number, word, FORMATS, draw,
-    redraw, refuse, supports, attributes, live, grid, chips, tile: tileMarkup, chip, block, BUILDERS, T, texts, share,
+    redraw, refuse, supports, attributes, live, grid, chips, levelRow, chip, block, BUILDERS, T, texts, share,
   } = style;
 
   texts({
@@ -124,9 +124,10 @@
     return ["playing", "on"].includes(state) && (app || source) ? appName(app || source) : word(state);
   };
 
-  const stepKey = (direction) => `<button class="step-key" data-step="${direction}"`
-    + ` aria-label="${esc(direction < 0 ? T.quieter : T.louder)}">${svg(direction < 0 ? "minus" : "plus")}</button>`;
-  const levelRow = (options) => `<div class="level-row">${stepKey(-1)}${tileMarkup({ ...options, wide: true })}${stepKey(1)}</div>`;
+  // The volume of a player as a row between its keys.
+  const volumeRow = (id, name, said, more = {}) => levelRow([T.quieter, T.louder], {
+    id, tint: "media", icon: "volume", name, status: live(id, "volume"), meter: true, drag: "volume", fill: true, extra: { "aria-label": said, ...more },
+  });
 
   // A book or an episode is one long title, which another title would end: there the keys jump some seconds, as those of Music
   // Assistant do.
@@ -226,10 +227,7 @@
     if (volume) {
       const own = volume === device;
       const name = own ? T.volume : String(friendly(volume));
-      parts.push(block("", grid([levelRow({
-        id: volume, tint: "media", icon: "volume", name, status: live(volume, "volume"), meter: true,
-        drag: "volume", fill: true, extra: { "aria-label": own ? name : T.volumeOf(name) },
-      })]), "volume"));
+      parts.push(block("", grid([volumeRow(volume, name, own ? name : T.volumeOf(name))]), "volume"));
     }
     const pad = remotePad(state.remote);
     if (pad) parts.push(block("", pad, "remote"));
@@ -316,5 +314,5 @@
   }
   redrawn.push(draw(".tile[data-entity^='media_player.']:not([data-drag], [data-match], .info *)", tileCover));
 
-  share({ appName, deviceOf, controlOf, SOUNDING, levelRow, isSpoken, keyOf, playerKey, setPlaying });
+  share({ appName, deviceOf, controlOf, SOUNDING, volumeRow, isSpoken, keyOf, playerKey, setPlaying });
 });

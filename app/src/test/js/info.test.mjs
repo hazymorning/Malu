@@ -62,8 +62,9 @@ test("the more-info view shows what its card shows, braces and all, and reads no
 
     await showInfo(page, ["light.all"]);
     assert.equal(page.$(".info-body [data-entity='light.desk'] .name").textContent, "Desk {{ lock.door }}", "a lamp of the group as its card shows it");
-    assert.equal(page.$(".info-body [data-dial] .power").getAttribute("data-params"), card("light.all").getAttribute("data-params"),
-      "the light's key does what its card does");
+    for (const part of [".tile", ".round"]) {
+      assert.equal(page.$(`.info-body .beam ${part}`).getAttribute("data-params"), card("light.all").getAttribute("data-params"), "the light does what its card does");
+    }
     told();
     assert.ok(!page.needed().includes("lock.door"), "no other entity is read");
     assert.deepEqual(page.errors(), []);
@@ -84,16 +85,17 @@ test("a more-info view keeps only its entities and where it came from; all else 
   await showInfo(page, ["light.kitchen"], { name: planted, where: planted, tint: "media", icon: `bulb${planted}`,
     status: [planted, lying], format: planted, action: "lock.unlock", params: `{"entity_id": "lock.door"}` });
 
-  const dial = page.$(".info-body [data-dial='light.kitchen']");
-  assert.ok(dial, "the light shows");
+  const lamp = page.$(".info-body .beam .tile[data-entity='light.kitchen']");
+  assert.ok(lamp, "the light shows");
   assert.equal(page.document.querySelectorAll("img, [onerror], [style*=url]").length, 0, "nothing stored becomes an element or loads");
   assert.equal(page.$(".info-name").textContent, "Ceiling", "the card names it");
-  const key = dial.querySelector(".power");
-  assert.equal(key.getAttribute("data-action"), "light.turn_on", "the card's own action");
-  assert.deepEqual(JSON.parse(key.getAttribute("data-params")), { brightness_pct: 40 }, "and its own data");
+  for (const key of [lamp, lamp.nextElementSibling]) {
+    assert.equal(key.getAttribute("data-action"), "light.turn_on", "the card's own action");
+    assert.deepEqual(JSON.parse(key.getAttribute("data-params")), { brightness_pct: 40 }, "and its own data");
+  }
   assert.ok(!page.$(".info-body").textContent.includes("{{"), "no stored text shows");
-  assert.equal(dial.querySelector(".dial-value .number").textContent, "50", "the dial shows the brightness");
-  assert.equal(dial.style.getPropertyValue("--at"), "0.5", "its knob stands at the level");
+  assert.equal(lamp.querySelector(".number").textContent, "50", "it says how bright it is");
+  assert.equal(lamp.querySelector(".fill").style.getPropertyValue("--level"), "128", "and shows it");
 
   await showInfo(page, ["switch.garage"], { name: "Kitchen light", tint: "lamp", action: "lock.unlock", params: `{"entity_id": "lock.door"}` });
   const garage = page.$(".info-body .tile");
@@ -629,7 +631,7 @@ test("a more-info view restored with the page takes its card's name once the car
   idle.shift()({ didTimeout: false, timeRemaining: () => 50 });
   await page.tick(40);
   assert.equal(page.$(".info-name").textContent, "Ceiling", "then its card");
-  assert.equal(page.$(".info-body [data-dial] .power").getAttribute("data-action"), "light.turn_on");
+  assert.equal(page.$(".info-body .beam .tile").getAttribute("data-action"), "light.turn_on");
 });
 
 test("a more-info view restored with the page takes its name from the card that lists the same entities, of two that start alike", async (t) => {

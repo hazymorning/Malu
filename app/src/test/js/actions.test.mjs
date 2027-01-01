@@ -255,6 +255,25 @@ test("a report with the value from before an action keeps the expected one; a br
     "Home Assistant's 128 for 50 % and the lamp's 249 mireds for 4000 K agreed, so a later change shows at once");
 });
 
+test("a lamp is expected in the mode of the white or the color it is sent, in whichever of its modes it shows that color", async () => {
+  const lamp = (more) => entity("light.kitchen", "on", { brightness: 100, color_mode: "color_temp", color_temp_kelvin: 2700, hs_color: [28, 66], ...more });
+  const page = await dashboard([`<p>{{ light.kitchen }}</p>`], { states: { "light.kitchen": lamp() } });
+  const { ha } = page.window;
+  const mode = () => ha.attr("light.kitchen", "color_mode");
+  const report = (more) => page.push({ changed: { "light.kitchen": lamp(more) } });
+  ha.call("light.turn_on", { hs_color: [215, 80] }, { entity_id: "light.kitchen" });
+  assert.equal(mode(), "hs");
+  report();
+  assert.equal(mode(), "hs", "a report from before the color changes nothing");
+  report({ color_mode: "xy", hs_color: [215, 80] });
+  report({ color_mode: "xy", hs_color: [20, 50] });
+  assert.deepEqual([mode(), ha.attr("light.kitchen", "hs_color")[0]], ["xy", 20], "a color in another of its modes has ended the wait");
+  ha.call("light.turn_on", { color_temp_kelvin: 4000 }, { entity_id: "light.kitchen" });
+  assert.equal(mode(), "color_temp");
+  ha.call("light.turn_on", { brightness_pct: 50 }, { entity_id: "light.kitchen" });
+  assert.equal(mode(), "color_temp", "a brightness leaves the mode as it is");
+});
+
 test("a failed call carries the app's code, to the element, to the app and to the script", async () => {
   const page = await dashboard(
     [`<button id="lamp" data-entity="light.kitchen" data-action="light.toggle">Lamp</button>`],

@@ -3,7 +3,7 @@
   const {
     html, all, goBack, refuse, exists, friendly, listOf, set, setText, fill, made, esc, svg, still, MOVE, fadeIn,
     samples, cover, listed, mean, number, percent, word, draw, redraw, supports, attributes, live, GONE,
-    dragAs, closeSheet, pullable, opens, appName, deviceOf, controlOf, SOUNDING, levelRow, isSpoken, keyOf, playerKey, setPlaying, T, texts, share,
+    dragAs, closeSheet, pullable, opens, appName, deviceOf, controlOf, SOUNDING, volumeRow, isSpoken, keyOf, playerKey, setPlaying, T, texts, share,
   } = style;
 
   texts({
@@ -250,7 +250,7 @@
     keys(player, now);
     bluetooth(player, now);
     level(player, now);
-    spread(player, now);
+    volumes(player, now);
   }
 
   // Radio from Music Assistant has no shuffle, repeat or previous, and a book no order either.
@@ -370,25 +370,14 @@
     },
   });
 
-  const volumeSpec = (id, extra = {}) => ({
-    id, tint: "media", icon: "volume", name: nameOf(id), status: live(id, "volume"), meter: true, drag: "volume", fill: true,
-    extra: { "aria-label": T.volumeOf(nameOf(id)), ...extra },
-  });
-  function spread(player, now) {
-    const holder = player.querySelector(".level[aria-controls]");
-    const popup = holder && document.getElementById(holder.getAttribute("aria-controls"));
-    const list = popup?.querySelector("[data-volumes]");
-    if (!list) return;
-    const grouped = now.group.length > 1;
-    holder.querySelector(".spread")?.toggleAttribute("hidden", !grouped);
-    if (!grouped) return closeSheet(popup);
-    fill(list, roomsOf(now).map((id) => levelRow(volumeSpec(id))).join(""));
-  }
-  function spreadTap(holder) {
-    const popup = document.getElementById(holder.getAttribute("aria-controls"));
-    if (!popup || nowOf(picked()).group.length < 2) return;
-    ha.haptic();
-    popup.togglePopover();
+  const volumeOf = (id, more) => volumeRow(id, nameOf(id), T.volumeOf(nameOf(id)), more);
+  // Under the volume of a group stands that of each of its speakers.
+  function volumes(player, now) {
+    const row = player.querySelector(":scope > .level-row");
+    if (!row) return;
+    let list = player.querySelector(":scope > .grid");
+    if (!list) row.after(list = made('<div class="grid"></div>'));
+    fill(list, now.group.length > 1 ? roomsOf(now).map((id) => volumeOf(id)).join("") : "");
   }
 
   let shifts = [];
@@ -408,7 +397,7 @@
     for (const [id, row] of have) if (!ids.includes(id)) row.remove();
     const added = [];
     ids.forEach((id, index) => {
-      const row = have.get(id) ?? made(levelRow(volumeSpec(id, { "data-info": true })));
+      const row = have.get(id) ?? made(volumeOf(id, { "data-info": true }));
       if (!have.has(id)) added.push(row);
       if (list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null);
     });
@@ -557,7 +546,6 @@
     if (!key) return;
     const count = now.group.length;
     key.classList.toggle("cannot-group", !supports(now.id, "group") || !list.some((id) => id !== now.id && supports(id, "group")));
-    key.classList.toggle("on", count > 1);
     setText(key.querySelector("[data-together]"), count > 1 ? String(count) : "");
     set(key, "aria-label", count > 1 ? T.groupCount(count) : T.group);
   }
@@ -669,7 +657,6 @@
   // The first row that matches a tap handles it.
   const TAPS = [
     [".player [data-do$='_track']:not([data-jump])", skip],
-    [".player .level[aria-controls]", spreadTap],
     ["[data-speaker]", choose],
     ["[data-join]", join],
     ["[data-party]", partyTap],

@@ -105,12 +105,15 @@ object Examples {
 
         val lights = rooms.flatMap { it.contents.lights } + elsewhere.lights
 
-        /** Every player of the music view in the order of the rooms, named by its room, and by itself where the room has more. */
+        /**
+         * Every player of the music view in the order of the rooms, named by its room, and by itself where the room has more.
+         * The point stays with the room where a card breaks the name.
+         */
         val speakers: List<Pair<EntityState, String>> = rooms.flatMap { room ->
             val media = room.contents.media
             media.map { player ->
                 val name = room.contents.name(player)
-                player to if (room.area == null) name else if (media.size == 1 || name == room.name) room.name else "${room.name} · $name"
+                player to if (room.area == null) name else if (media.size == 1 || name == room.name) room.name else "${room.name}\u00A0· $name"
             }
         } + elsewhere.media.map { it to it.friendlyName }
         val players = speakers.map { it.first }
@@ -254,14 +257,10 @@ object Examples {
         val volume = built(
             tag = "div",
             classes = "tile meter media wide level",
-            attributes = listOfNotNull(
-                "data-drag" to "volume", "role" to "slider", "aria-label" to texts(R.string.example_volume), ("aria-controls" to VOLUMES).takeIf { plan.grouping },
-            ),
+            attributes = listOf("data-drag" to "volume", "role" to "slider", "aria-label" to texts(R.string.example_volume)),
             icon = Cards.VOLUME_FILL + icon("volume"),
             face = escape(texts(R.string.example_volume)),
-            after = icon("down", "chevron spread", " hidden").takeIf { plan.grouping }.orEmpty(),
         )
-        val volumes = """  <div class="popup volumes" id="$VOLUMES" popover><div class="grid" data-volumes></div></div>""" + "\n"
         val speakers = plan.speakers.joinToString("\n") { (speaker, name) ->
             """    <button class="option"${attr("data-speaker", speaker.entityId)}${plan.twins[speaker.entityId]?.let { attr("data-twin", it) }.orEmpty()} data-press>""" +
                 """<span class="name">${escape(name)}</span>${icon("check")}</button>"""
@@ -282,7 +281,7 @@ object Examples {
             |    $volume
             |    ${step(1, R.string.example_louder, "plus")}
             |  </div>
-            |${volumes.takeIf { plan.grouping }.orEmpty()}  <div class="popup speakers" id="$SPEAKERS" popover>
+            |  <div class="popup speakers" id="$SPEAKERS" popover>
             |$speakers
             |  </div>
             |</section>
@@ -616,7 +615,6 @@ object Examples {
     private const val HOME = "home"
     private const val SHEET = "favorites-edit"
     private const val SPEAKERS = "speakers"
-    private const val VOLUMES = "volumes"
 
     private const val START_FAVORITES = 6
     private const val START_TODOS = 2

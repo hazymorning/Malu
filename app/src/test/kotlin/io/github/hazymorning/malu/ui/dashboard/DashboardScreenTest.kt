@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -157,7 +158,7 @@ class DashboardScreenTest {
         assertEquals("the wish itself is no answer to it", null, graph.wishes.wish.value?.answer)
 
         copyElsewhere("Sure, one moment.")
-        rule.onNodeWithText(rule.activity.getString(R.string.wish_no_answer)).assertExists()
+        waitFor { rule.onAllNodesWithText(text(R.string.wish_no_answer)).fetchSemanticsNodes().isNotEmpty() }
         assertEquals("a copy without code is no answer", null, graph.wishes.wish.value?.answer)
         copyElsewhere(answer)
         waitFor { "Tea" in page.load() }
