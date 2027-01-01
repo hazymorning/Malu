@@ -66,8 +66,12 @@ function isControl(element) {
   return element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement;
 }
 
+// What someone enters is the state of these alone. That of any other entity, such as a list, is no text to type over.
+const ENTERED = /^(?:(?:input_)?(?:datetime|number|select|text)|date|time)\./;
+
 function syncFromState(element, state) {
   if (!isControl(element)) return;
+  if (TEXT_INPUT_TYPES.has(element.type) && element.hasAttribute("data-action") && !ENTERED.test(entityOf(element))) return;
   const property = element.type === "checkbox" || element.type === "radio" ? "checked" : "value";
   if (bindingsOf(element).some((binding) => binding.name === property)) return;
   if (element.type === "checkbox") syncControl(element, property, !INACTIVE.has(String(state).toLowerCase()));

@@ -52,7 +52,7 @@ internal class PageRequests(
     private suspend fun call(request: JsonObject, preview: Boolean): JsonElement? {
         val action = request.text("action").orEmpty()
         if (!mayRun(action, preview, input.recent())) {
-            throw if (preview) HaError("preview", context.getString(R.string.problem_preview, action))
+            throw if (preview) HaError("preview", context.getString(R.string.problem_preview))
             else HaError("touch", context.getString(R.string.problem_touch))
         }
         val parts = action.split('.')

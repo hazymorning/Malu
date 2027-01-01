@@ -79,7 +79,7 @@ private val PLACES = setOf("person", "device_tracker", "zone")
 internal const val UNAVAILABLE = "unavailable"
 internal const val UNKNOWN = "unknown"
 
-/** What completion, the examples and the AI template read. */
+/** What completion, the examples and the message for an AI read. */
 private val DESCRIBING = setOf(
     "entity_id", "friendly_name", "device_class", "unit_of_measurement", "supported_features", "supported_color_modes",
     "options", "source_list", "hvac_modes", "operation_list",

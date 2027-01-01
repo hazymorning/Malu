@@ -24,6 +24,7 @@ import io.github.hazymorning.malu.data.ServerStore
 import io.github.hazymorning.malu.data.SettingsStore
 import io.github.hazymorning.malu.data.StateCache
 import io.github.hazymorning.malu.data.TokenStore
+import io.github.hazymorning.malu.data.WishStore
 import io.github.hazymorning.malu.ha.ConnectionStatus
 import io.github.hazymorning.malu.ha.EntityStore
 import io.github.hazymorning.malu.ha.HaConnection
@@ -34,6 +35,7 @@ import io.github.hazymorning.malu.ha.ServerTrust
 import io.github.hazymorning.malu.ha.TrustedCertificate
 import io.github.hazymorning.malu.ha.httpClient
 import io.github.hazymorning.malu.ha.normalizeServerUrl
+import io.github.hazymorning.malu.ui.AiApp
 import io.github.hazymorning.malu.ui.dashboard.StartPicture
 import io.github.hazymorning.malu.ui.theme.Appearance
 import io.github.hazymorning.malu.web.Following
@@ -75,6 +77,8 @@ class AppGraph(private val app: Application) {
     private val tokens = TokenStore(File(local, TokenStore.FILE))
     val settings = SettingsStore(File(local, "settings.json"), io)
     val drafts = DraftStore(File(local, "drafts.json"), io)
+    val wishes = WishStore(File(local, "wish.json"), io)
+    val ai = AiApp(app, settings)
     val library = LibraryStore(File(shared, "library.json"), io)
     val fonts = FontStore(File(shared, "fonts"))
     private val stateCache = StateCache(File(local, "states.json"), entities)
@@ -124,7 +128,7 @@ class AppGraph(private val app: Application) {
                 library.load()
                 renewStyle()
             }
-            joinAll(states, blocks, launch { fonts.load() }, launch { drafts.load() })
+            joinAll(states, blocks, launch { fonts.load() }, launch { drafts.load() }, launch { wishes.load() })
             if (signedIn.value) onboarding.ask()
             ready.value = true
             catalog.load()
@@ -258,6 +262,7 @@ class AppGraph(private val app: Application) {
             library.flush()
             stateCache.flush()
             drafts.flush()
+            wishes.flush()
         }
     }
 

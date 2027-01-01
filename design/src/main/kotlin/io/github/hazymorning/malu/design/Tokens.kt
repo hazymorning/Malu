@@ -64,8 +64,17 @@ object Spacing {
     /** From what a section says to its main button. */
     val action = 24.dp
 
-    /** Between separate surfaces in one section. */
+    /** Between separate surfaces in one section, also those of a grid. */
     val sibling = 16.dp
+
+    /** From a glyph to the word below it. */
+    val underGlyph = 8.dp
+
+    /** Beside the word of a tile or a tool, at the least. */
+    val tile = 12.dp
+
+    /** The same on both of its sides together. */
+    val tileSides = tile * 2
 
     /** Between paragraphs of running text. */
     val paragraph = 12.dp
@@ -88,8 +97,8 @@ object Spacing {
     /** From the status bar to what floats over a page without covering its bar. */
     val belowBar = aroundBar + Sizes.bar + aroundBar
 
-    /** The room the dashboard keeps for the bars of edit mode: a wide button and the space around it. */
-    val editRoom = row + Sizes.button + row
+    /** The room the dashboard keeps for the tools of edit mode until their height is known. */
+    val toolRoom = row + Sizes.toolMark + underGlyph + row + row + float
 
     /** The room the dashboard keeps at its bottom for the floating settings button and the space around it. */
     val settingsRoom = float + Sizes.touch + float
@@ -136,6 +145,10 @@ object Sizes {
     /** The height of a menu's item. */
     val menuItem = 52.dp
 
+    /** The mark that a tool's glyph lies on, and how wide it is. */
+    val toolMark = 40.dp
+    val toolMarkWidth = 72.dp
+
     /** A spinner in place of a glyph, and its stroke. */
     val spinner = 20.dp
     val stroke = 2.dp
@@ -148,11 +161,15 @@ object Sizes {
     val stateGlyph = 28.dp
     val stateMark = 60.dp
 
+    /** The least a sentence keeps beside a button, growing with its letters; with less, the button goes below it. */
+    val words = 120.sp
+
     /** The widest a whole screen's message gets. */
     val message = 420.dp
 
-    /** The widest a toast gets. */
+    /** The widest a toast gets, and the widest that the tools over the dashboard get. */
     val toast = 560.dp
+    val tools = 420.dp
 
     /** Screens of words and switches keep to this width, a bottom sheet's, in the middle of a wider window. */
     val reading = 640.dp
@@ -241,6 +258,8 @@ object TypeTokens {
     val bodyLine = 22.sp
     val labelSize = 15.sp
     val labelLine = 20.sp
+    val labelSmallSize = 13.sp
+    val labelSmallLine = 18.sp
     val codeSize = 14.sp
     val codeLine = 22.sp
 

@@ -45,7 +45,7 @@ private val PrivacyRows = listOf(
     R.string.github to R.string.privacy_github,
     R.string.privacy_tracking to R.string.privacy_tracking_detail,
     R.string.privacy_phone to R.string.privacy_phone_detail,
-    R.string.privacy_template to R.string.privacy_template_detail,
+    R.string.privacy_wish to R.string.privacy_wish_detail,
     R.string.privacy_sign_out to R.string.privacy_sign_out_detail,
 )
 

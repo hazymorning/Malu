@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,11 +21,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import io.github.hazymorning.malu.AppGraph
-import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.Setup
 import io.github.hazymorning.malu.content.Cards
 import io.github.hazymorning.malu.content.MaluStyle
@@ -33,10 +38,15 @@ import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.design.Spacing
 import io.github.hazymorning.malu.signedIn
 import io.github.hazymorning.malu.ui.blocks.BlocksScreen
+import io.github.hazymorning.malu.ui.cards.AddCard
 import io.github.hazymorning.malu.ui.cards.AddCardScreen
-import io.github.hazymorning.malu.ui.dashboard.AddBar
+import io.github.hazymorning.malu.ui.cards.CardKind
+import io.github.hazymorning.malu.ui.dashboard.CardSheet
+import io.github.hazymorning.malu.ui.dashboard.DashboardEmpty
 import io.github.hazymorning.malu.ui.dashboard.EditBar
-import io.github.hazymorning.malu.ui.dashboard.ModuleSheet
+import io.github.hazymorning.malu.ui.dashboard.PreviewBar
+import io.github.hazymorning.malu.ui.dashboard.WaitingBar
+import io.github.hazymorning.malu.ui.dashboard.rememberCardEditState
 import io.github.hazymorning.malu.ui.editor.EditorScreen
 import io.github.hazymorning.malu.ui.onboarding.SetupScreen
 import io.github.hazymorning.malu.ui.onboarding.WelcomeScreen
@@ -46,15 +56,17 @@ import io.github.hazymorning.malu.ui.settings.FontsScreen
 import io.github.hazymorning.malu.ui.settings.LicencesScreen
 import io.github.hazymorning.malu.ui.settings.SettingsScreen
 import io.github.hazymorning.malu.ui.settings.UpdatesSheet
-import io.github.hazymorning.malu.ui.theme.Icons
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import io.github.hazymorning.malu.web.PageHost
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import kotlin.math.abs
 
 /** What holds for every screen of the app, measured on each at the size of a phone. */
@@ -67,6 +79,7 @@ class ScreensTest {
 
     private fun screens(graph: AppGraph): Map<String, @Composable () -> Unit> {
         graph.library.addAll(MaluStyle.blocks(Cards.Texts(rule.activity)))
+        val style = graph.library.library.value.of(BlockKind.STYLE).first()
         val card = Block(kind = BlockKind.MODULE, name = "Licht", content = "<section></section>")
         return mapOf(
             "settings" to { SettingsScreen(graph, nothing, {}, nothing) },
@@ -74,26 +87,29 @@ class ScreensTest {
             "backup" to { BackupScreen(graph, nothing) },
             "fonts" to { FontsScreen(graph, nothing) },
             "licences" to { LicencesScreen(nothing) },
-            "styles" to { BlocksScreen(graph, BlockKind.STYLE, nothing, { _, _ -> }, nothing) },
-            "the editor" to { EditorScreen(graph, graph.library.library.value.of(BlockKind.STYLE).first().id, onBack = nothing) },
-            "a search in the editor" to { EditorScreen(graph, graph.library.library.value.of(BlockKind.STYLE).first().id, find = "color", onBack = nothing) },
-            "add a card" to { AddCardScreen(graph, null, nothing, {}, {}) },
+            "styles" to { BlocksScreen(graph, BlockKind.STYLE, nothing, { _, _ -> }, {}, { _, _ -> }) },
+            "the editor" to { EditorScreen(graph, style.id, onBack = nothing, onWish = { _, _ -> }) },
+            "a search in the editor" to { EditorScreen(graph, style.id, find = "color", onBack = nothing, onWish = { _, _ -> }) },
+            "adding" to { AddCard(graph, rememberToaster(), after = null, view = null, {}, {}, {}, {}, nothing) },
+            "a card for a device" to { AddCardScreen(graph, CardKind.LIGHT, after = null, view = null, nothing) {} },
             "start" to { SetupScreen(graph, Setup.Choose) },
             "welcome" to { WelcomeScreen(graph) {} },
             "a card's sheet" to {
-                val actions = listOf(
-                    BlockAction(R.string.block_move_up, Icons.MoveUp, run = nothing),
-                    BlockAction(R.string.block_move_down, Icons.MoveDown, enabled = false, run = nothing),
-                )
-                ModuleSheet(card, "Lampe", listOf("Bad"), {}, actions, nothing)
+                CardSheet(card, graph.library.library.value, "Lampe", listOf("Bad"), {}, nothing, rememberCardEditState(graph.library, rememberToaster()), nothing, nothing, nothing)
             },
             "updates" to { UpdatesSheet(graph, nothing) },
             "a question" to { DiscardQuestion(nothing, nothing) },
             "a page that keeps stopping" to {
                 PageTrouble(rememberPageHost(graph, object : PageHost.Listener {}), PageHost.Trouble.STOPPING, nothing, "Einstellungen" to nothing)
             },
-            "the bar of edit mode" to { EditBar({}, nothing) },
-            "the bar below" to { AddBar(nothing) },
+            "the bar of edit mode" to { EditBar(held = false, overBin = false, {}, nothing, nothing, nothing) },
+            "an empty dashboard" to { DashboardEmpty(building = false, nothing, nothing, nothing) },
+            "the wish for one style" to { WishSheet(graph.ai, style, { _, _ -> }, nothing) },
+            "a wish on its way" to { WaitingBar(picked = false, {}, nothing, nothing, nothing) },
+            "a wish on its way to the app that is picked" to { WaitingBar(picked = true, {}, nothing, nothing, nothing) },
+            "a preview" to { PreviewBar(picked = true, {}, replacesAll = false, troubled = false, nothing, nothing, nothing) },
+            "a preview of a whole dashboard" to { PreviewBar(picked = false, {}, replacesAll = true, troubled = false, nothing, nothing, nothing) },
+            "a preview that does not work yet" to { PreviewBar(picked = true, {}, replacesAll = true, troubled = true, nothing, nothing, nothing) },
         )
     }
 
@@ -148,6 +164,28 @@ class ScreensTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "de-w360dp-h740dp-xhdpi", fontScale = 2f)
+    fun largeLettersTearNoButtonAndLeaveEverySentenceItsRoom() {
+        val torn = mutableListOf<String>()
+        onEach { screen, nodes ->
+            val buttons = nodes.filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Button }.flatMap { it.below() }.mapNotNull { it.lines() }
+            val sentences = nodes.mapNotNull { it.lines() }.filter { it.lineCount > 3 && it.lineCount >= it.words.split(" ").size }
+            (buttons.filter { it.tearsAWord } + sentences).forEach { torn += "$screen: ${it.words}" }
+        }
+        assertEquals(emptyList<String>(), torn)
+    }
+
+    private fun SemanticsNode.lines(): TextLayoutResult? {
+        val lines = mutableListOf<TextLayoutResult>()
+        val known = config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(lines) == true
+        return if (known) lines.single() else null
+    }
+
+    private val TextLayoutResult.words get() = layoutInput.text.text
+    private val TextLayoutResult.tearsAWord get() = (0 until lineCount - 1).any { words[getLineEnd(it) - 1].isLetter() }
+
+    @Test
     fun aQuestionCanBeReadToItsEndInLargeLetters() {
         val end = "Hier endet, was zu lesen war."
         rule.setContent {
@@ -162,6 +200,24 @@ class ScreensTest {
         }
         rule.onNodeWithText(end).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Ja").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSheetLiesAboveTheKeyboardFromItsTitleToItsButton() {
+        val graph = signedIn(rule.activity.application)
+        rule.setContent { MaluTheme { WishSheet(graph.ai, Asking.LOOK, {}, nothing) } }
+        rule.waitForIdle()
+        val window = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+        val keyboard = window.height * 2 / 5
+        rule.runOnUiThread {
+            val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard)).build()
+            ViewCompat.dispatchApplyWindowInsets(window, insets)
+        }
+        rule.onNodeWithTag("wish-send").assertIsDisplayed()
+        val sheet = rule.onNodeWithTag("wish-send").fetchSemanticsNode()
+        val inset = Spacing.inset.value * sheet.layoutInfo.density.density
+        assertEquals("room below the button", inset, window.height - keyboard - sheet.boundsInWindow.bottom, 1f)
+        assertTrue(rule.onNodeWithText(rule.activity.getString(Asking.LOOK.question)).fetchSemanticsNode().boundsInWindow.top > 0)
     }
 
     private companion object {

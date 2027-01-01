@@ -7,6 +7,14 @@
     <!-- Updates come from the app's releases on GitHub and go through Android's installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- The user picks the app that their wishes go to among those that take text. Malu needs to see it for the way back there. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+
     <application
         android:name=".MaluApp"
         android:allowBackup="true"
@@ -44,6 +52,10 @@
 
         <receiver
             android:name=".appupdate.UpdateResultReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ui.AiAppPicked"
             android:exported="false" />
 
         <provider

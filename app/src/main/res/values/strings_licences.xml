@@ -3,28 +3,28 @@
     <string name="licences">Licences and privacy</string>
     <string name="licences_detail">Free software, no tracking</string>
     <string name="licences_gpl">GNU General Public License, version 3</string>
-    <string name="licences_gpl_detail">Malu is free software: you may use, share and change it. It comes without warranty.</string>
+    <string name="licences_gpl_detail">Malu is free software. You may use, share and change the app. There is no warranty.</string>
     <string name="licences_source">Source code</string>
-    <string name="licences_others">Software by others</string>
+    <string name="licences_others">Software used</string>
 
     <!-- The privacy notice; PRIVACY.md says the same. -->
     <string name="privacy">Privacy</string>
     <string name="home_assistant" translatable="false">Home Assistant</string>
-    <string name="privacy_home_assistant">Your own server. Malu signs in there, reads your devices and sends what you switch. What you type on its sign-in page goes only to it.</string>
+    <string name="privacy_home_assistant">Malu connects to your own server, shows your devices and sends what you switch. You enter your credentials directly on your server’s sign-in page. They go nowhere else.</string>
     <string name="privacy_network">Home network</string>
-    <string name="privacy_network_detail">Malu uses the local address only on networks you confirmed as home. It recognises them by their addresses, without location or Wi-Fi name. During setup it looks for Home Assistant only on your network.</string>
+    <string name="privacy_network_detail">Malu uses the local address only on networks you’ve confirmed as your home network. The app recognises them by their network addresses, not by your location or the name of the Wi-Fi. During setup, Malu looks for Home Assistant only on your own network.</string>
     <string name="privacy_dashboard">Your dashboard</string>
-    <string name="privacy_dashboard_detail">Pictures, fonts or scripts from the internet that your dashboard shows come from there. Those servers see your IP address. Scripts in your dashboard see your home as Malu does, so use only code you trust.</string>
+    <string name="privacy_dashboard_detail">If your dashboard loads pictures, fonts or scripts from the internet, the servers there see your IP address. Scripts in your dashboard have the same access to your home as Malu. So only use code you trust.</string>
     <string name="github" translatable="false">GitHub</string>
-    <string name="privacy_github">Only for updates: Malu asks for the newest version, at start (you can turn that off) or when you look, and downloads it if you want. GitHub sees only your IP address.</string>
+    <string name="privacy_github">Only for updates: when it starts or when you ask it to, Malu checks whether there’s a new version, and downloads it only if you agree. You can turn off the check at start. GitHub only sees your IP address.</string>
     <string name="privacy_tracking">No tracking</string>
-    <string name="privacy_tracking_detail">No analytics, no ads, no crash reports. The web view sends no usage data to Google either.</string>
-    <string name="privacy_phone">Stored locally</string>
-    <string name="privacy_phone_detail">Your sign-in (encrypted with a key in Android\'s keystore), the server\'s address and a certificate you trusted for it, your dashboard, fonts and settings, and for a quick start your devices\' last states, photos such as those of your rooms, the covers of what plays, and a picture of the start view. Only the dashboard goes into Android\'s backups.</string>
-    <string name="privacy_template">AI template</string>
-    <string name="privacy_template_detail">The template lists your devices and the states they can take, never what they show right now. Malu copies it only when you tap it; where you paste it is up to you.</string>
+    <string name="privacy_tracking_detail">Malu contains no analytics and no ads and sends no crash reports. The WebView doesn’t send any usage data to Google either.</string>
+    <string name="privacy_phone">Stored on your phone</string>
+    <string name="privacy_phone_detail">Your sign-in (encrypted in the Android keystore), the address of your server and the certificate you’ve trusted, as well as your dashboard, your fonts and your settings. To start quickly, Malu also keeps the last states of your devices, photos of your rooms, covers of the music that’s playing and a picture of the start page. Only your dashboard goes into Android’s backup.</string>
+    <string name="privacy_wish">Wishes for your AI</string>
+    <string name="privacy_wish_detail">On your phone, Malu passes your wish on to your AI app and to no one else. It includes the names of your rooms and devices, the states they can have and the code it’s about. Malu doesn’t pass on what your devices are showing right now. Until the answer is there, Malu checks whether you’ve copied something new. Malu remembers which app you chose for this, and that stays on your phone, too.</string>
     <string name="privacy_sign_out">When you sign out</string>
-    <string name="privacy_sign_out_detail">Malu signs out on the server and deletes your sign-in, the server\'s address and certificate, the kept device states and stored pictures. Your dashboard, fonts and settings stay.</string>
+    <string name="privacy_sign_out_detail">Malu signs out on the server and deletes your sign-in, the server’s address and certificate, the stored device states and cached pictures. Your dashboard, your fonts and your settings are kept.</string>
 
     <!-- Software by others, as NOTICE lists it, and its licence. -->
     <string name="licence_cabin">Cabin, the font of the app and the Malu style</string>

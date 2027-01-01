@@ -15,7 +15,7 @@ class PrivacyNoticeTest {
         "github" to "privacy_github",
         "privacy_tracking" to "privacy_tracking_detail",
         "privacy_phone" to "privacy_phone_detail",
-        "privacy_template" to "privacy_template_detail",
+        "privacy_wish" to "privacy_wish_detail",
         "privacy_sign_out" to "privacy_sign_out_detail",
     )
 

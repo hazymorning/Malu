@@ -20,8 +20,10 @@ import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.design.Elevation
 import io.github.hazymorning.malu.design.Sizes
 import io.github.hazymorning.malu.ha.ConnectionStatus
+import io.github.hazymorning.malu.ui.AiButton
 import io.github.hazymorning.malu.ui.FloatingNote
 import io.github.hazymorning.malu.ui.Pill
+import io.github.hazymorning.malu.ui.QuietButton
 import io.github.hazymorning.malu.ui.Route
 import io.github.hazymorning.malu.ui.StateMessage
 import io.github.hazymorning.malu.ui.theme.Icons
@@ -29,7 +31,13 @@ import io.github.hazymorning.malu.ui.theme.MaluTheme
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun DashboardEmpty(building: Boolean, onAdd: () -> Unit, onLoad: () -> Unit, modifier: Modifier = Modifier) {
+internal fun DashboardEmpty(
+    building: Boolean,
+    onWish: () -> Unit,
+    onAdd: () -> Unit,
+    onLoad: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     if (building) {
         StateMessage(
             title = stringResource(R.string.dashboard_building),
@@ -39,12 +47,14 @@ internal fun DashboardEmpty(building: Boolean, onAdd: () -> Unit, onLoad: () -> 
         )
     } else {
         StateMessage(
-            title = stringResource(R.string.modules_empty),
+            title = stringResource(R.string.dashboard_empty),
             icon = Icons.Modules,
-            action = stringResource(R.string.dashboard_empty_action) to onAdd,
-            secondary = stringResource(R.string.examples_use) to onLoad,
             modifier = modifier.testTag("dashboard-empty"),
-        )
+        ) {
+            AiButton(R.string.wish_create, onWish)
+            QuietButton(stringResource(R.string.card_add), onAdd)
+            QuietButton(stringResource(R.string.examples_use), onLoad)
+        }
     }
 }
 

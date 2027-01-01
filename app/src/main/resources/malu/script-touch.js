@@ -112,7 +112,7 @@
     event.preventDefault();
   }, true);
 
-  // What holding a finger does: a function gets the element under it and gives what to do, or nothing.
+  // What holding a finger does: a function gets the element under it and gives what to do with the pointer, or nothing.
   const HOLD = 480;
   const holders = [];
   const onHold = (find) => holders.push(find);
@@ -123,12 +123,12 @@
     press = null;
   }
   function longPress() {
-    const { act } = press;
+    const { act, pointer } = press;
     press = null;
     drag = null;
     pressed = true;
     ha.haptic();
-    act();
+    act(pointer);
   }
   addEventListener("pointerdown", (event) => {
     if (!event.isPrimary) return;
@@ -140,7 +140,7 @@
     const lever = slider && leverOf(slider);
     if (lever) drag = { ...lever, x: event.clientX, y: event.clientY, moving: false, sent: -Infinity };
     const act = holders.map((find) => find(event.target)).find(Boolean);
-    if (act) press = { act, x: event.clientX, y: event.clientY, timer: setTimeout(longPress, HOLD) };
+    if (act) press = { act, pointer: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(longPress, HOLD) };
   }, { passive: true });
   addEventListener("pointermove", (event) => {
     if (!event.isPrimary) return;

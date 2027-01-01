@@ -3,6 +3,7 @@ package io.github.hazymorning.malu.content
 import android.content.Context
 import androidx.annotation.StringRes
 import io.github.hazymorning.malu.R
+import io.github.hazymorning.malu.data.Library
 import io.github.hazymorning.malu.ha.EntityState
 import io.github.hazymorning.malu.ha.asInt
 import io.github.hazymorning.malu.ha.texts
@@ -163,18 +164,18 @@ object Cards {
     fun inViews(html: String, views: List<String>): String {
         val tag = firstTag(html) ?: return html
         val at = tag.range.first + 1 + tag.groupValues[1].length
-        return html.substring(0, at) + attr("data-view", views.joinToString(" ")) + html.substring(at)
+        val end = tag.range.last
+        return html.take(at) + attr("data-view", views.joinToString(" ")) + html.substring(at, end).replace(VIEWS, "") + html.drop(end)
     }
 
     fun viewsOf(html: String): List<String> {
-        val tag = firstTag(html) ?: return emptyList()
-        val views = Regex("""\sdata-view="([^"]*)"""").find(tag.groupValues[2])?.groupValues?.get(1) ?: return emptyList()
+        val views = firstTag(html)?.let { VIEWS.find(it.groupValues[2]) }?.groupValues?.get(1) ?: return emptyList()
         return views.split(' ').filter { it.isNotEmpty() }
     }
 
     private fun firstTag(html: String): MatchResult? {
         val uncommented = html.replace(Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)) { " ".repeat(it.value.length) }
-        return Regex("""<([a-zA-Z][\w-]*)([^>]*)>""").find(uncommented)
+        return Regex("""<([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^"'<>]+)*+)>""").find(uncommented)
     }
 
     /** [source] is an entity, or one of its attributes as in `light.desk:brightness`. */
@@ -308,6 +309,7 @@ object Cards {
         "<$tag${attr("class", classes)}${attributes.joinToString("") { (key, value) -> attr(key, value) }}>$icon" +
             """<span class="text"><span class="name">$face</span><span class="status">$status</span></span>$after</$tag>"""
 
+    private val VIEWS = Regex("""\sdata-view="([^"]*)"""")
     private val PURIFIER = Regex("purifier|luftreiniger|air.?filter|luftfilter", RegexOption.IGNORE_CASE)
     private val BRACES = Regex("""\{(?=\{)""")
     private val SWITCHING = setOf("light", "switch", "input_boolean", "automation")
@@ -326,4 +328,14 @@ object Cards {
 
     /** The page fills a slider from its entity; a volume runs to 1, where the style takes a brightness's 255. */
     const val VOLUME_FILL = """<span class="fill" style="--max: 1"></span>"""
+}
+
+/** Where a new card goes: below the one [after] and into its views. */
+class Place(val after: String?, val views: List<String>)
+
+/** The place below the card [after], or else the end of the [view] in sight. */
+fun Library.placeOf(after: String?, view: String?): Place {
+    after?.let { this[it] }?.let { return Place(it.id, Cards.viewsOf(it.content)) }
+    val last = cards().lastOrNull { view in Cards.viewsOf(it.content) } ?: return Place(null, emptyList())
+    return Place(last.id, listOfNotNull(view))
 }

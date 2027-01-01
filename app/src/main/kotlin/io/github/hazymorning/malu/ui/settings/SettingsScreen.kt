@@ -62,7 +62,7 @@ fun SettingsScreen(
     ) {
         SettingsGroup { band { ConnectionRow(graph, links) } }
         DashboardGroup(graph, links, onEditDashboard)
-        CodeGroup(graph, links, toaster)
+        CodeGroup(graph, links)
         GeneralGroup(graph, links)
     }
 }
@@ -129,7 +129,7 @@ private fun DashboardGroup(graph: AppGraph, links: PageLinks, onEditDashboard: (
 }
 
 @Composable
-private fun CodeGroup(graph: AppGraph, links: PageLinks, toaster: Toaster) {
+private fun CodeGroup(graph: AppGraph, links: PageLinks) {
     val library by graph.library.library.collectAsStateWithLifecycle()
     val ready by graph.ready.collectAsStateWithLifecycle()
     SettingsGroup(label = stringResource(R.string.settings_group_code)) {
@@ -145,7 +145,6 @@ private fun CodeGroup(graph: AppGraph, links: PageLinks, toaster: Toaster) {
                 )
             }
         }
-        band { CopyTemplateRow(graph, toaster) }
     }
 }
 

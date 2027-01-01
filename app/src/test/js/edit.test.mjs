@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dashboard, native } from "./page.mjs";
 
-test("while the dashboard is edited, each frame stands a little apart from its module, and all boxes are read before one moves", async () => {
+test("while the dashboard is edited, each module lies in a block with its name above it, and all boxes are read before one moves", async () => {
   let readAfterMove = false;
   const page = await dashboard([`<p>Lamp</p>`, `<p>Nothing to show</p>`, `<nav id="bar" style="position: fixed">Menu</nav>`], {
     stub(window) {
@@ -18,10 +18,10 @@ test("while the dashboard is edited, each frame stands a little apart from its m
   native(page, { t: "editing", on: true });
   assert.equal(readAfterMove, false);
   const frame = page.$('[data-frame="m0"]');
-  assert.deepEqual([frame.style.transform, frame.style.width, frame.style.height], ["translate(8px, 532px)", "316px", "136px"]);
+  assert.deepEqual([frame.style.transform, frame.style.width, frame.style.height], ["translate(-8px, 476px)", "348px", "208px"]);
   assert.equal(frame.textContent, "Module 0");
   assert.equal(page.$('[data-frame="m1"]'), null, "a module that shows nothing has no frame");
-  assert.equal(page.$('[data-frame="m2"]').style.transform, "translate(8px, 692px)");
+  assert.equal(page.$('[data-frame="m2"]').style.transform, "translate(-8px, 636px)");
   assert.ok(page.$("#bar").classList.contains("malu-unpinned"), "a bar fixed to the screen lies in the page meanwhile");
   native(page, { t: "editing", on: false });
   assert.equal(page.$("#malu-edit"), null);

@@ -2,7 +2,9 @@
 <resources>
     <color name="brand_aubergine">#FF3D2A36</color>
     <color name="brand_cream">#FFF6E2CF</color>
-    <color name="canvas">#FFF7F5F1</color>
-    <color name="page">#FFF7F5F1</color>
+    <color name="light">#FFF7F5F1</color>
+    <color name="dark">#FF1A1918</color>
+    <color name="canvas">@color/light</color>
+    <color name="page">@color/light</color>
     <string name="app_name" translatable="false">Malu</string>
 </resources>

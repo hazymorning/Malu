@@ -103,6 +103,12 @@ private val MaluTypography = Typography(Cabin).run {
             fontWeight = FontWeight.Medium,
             letterSpacing = TypeTokens.labelTracking,
         ),
+        labelMedium = labelMedium.copy(
+            fontSize = TypeTokens.labelSmallSize,
+            lineHeight = TypeTokens.labelSmallLine,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = TypeTokens.labelTracking,
+        ),
     )
 }
 

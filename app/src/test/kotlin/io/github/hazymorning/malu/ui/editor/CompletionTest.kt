@@ -42,6 +42,13 @@ class CompletionTest {
     }
 
     @Test
+    fun theShortFormOfACardIsOfferedTheSame() {
+        for (name in listOf("entity", "data-entity", "info", "when", "alert")) assertEquals(name, listOf("sensor.phone"), suggest(BlockKind.MODULE, "<tile $name=\"pho"))
+        assertEquals(listOf("light.turn_on"), suggest(BlockKind.MODULE, "<button tap=\"turn"))
+        assertEquals(listOf("brightness"), suggest(BlockKind.MODULE, "<button tap=\"light.turn_on\" data='{\"bri"))
+    }
+
+    @Test
     fun onlyIdsInHomeAssistantsOwnFormAreOffered() {
         assertEquals(listOf("sensor.phone"), suggest(BlockKind.SCRIPT, "ha.state(\"sensor."))
         assertEquals(listOf("light.turn_on"), suggest(BlockKind.SCRIPT, "ha.call(\"light."))

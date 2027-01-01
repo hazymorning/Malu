@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import io.github.hazymorning.malu.data.Block
+import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.ui.Route
 import io.github.hazymorning.malu.util.attempt
 import kotlinx.serialization.json.Json
@@ -30,6 +31,9 @@ internal class Navigator(
 
     /** The card just added, until the dashboard has shown it. */
     var added by added
+
+    /** What the user has just wished for on another screen, until the dashboard has taken it. */
+    var wish by mutableStateOf<Wish?>(null)
 
     val top: Route? get() = stack.lastOrNull()
 
@@ -64,17 +68,18 @@ internal class Navigator(
         editing = true
     }
 
+    /** The answer shows on the dashboard, at the place that it is for. */
+    fun wishFor(wish: Wish) {
+        backTo(0)
+        editing = false
+        this.wish = wish
+    }
+
     /** Added from the list of cards, that shows [card]; otherwise the dashboard does, in its edit mode. */
     fun cardAdded(card: Block) {
         if (stack.getOrNull(stack.lastIndex - 1) is Route.Blocks) return back()
         editDashboard()
         added = card.id
-    }
-
-    /** A card the user writes opens in the editor, in place of the screen it was added on. */
-    fun ownCard(card: Block) {
-        back()
-        open(Route.Editor(card.id))
     }
 }
 

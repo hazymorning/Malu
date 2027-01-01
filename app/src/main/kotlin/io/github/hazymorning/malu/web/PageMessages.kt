@@ -78,6 +78,7 @@ internal fun readLook(message: JsonObject): DashboardLook? {
     fun color(key: String) = opaqueColor(look.text(key))
     val read = DashboardLook(
         page = color("page"),
+        strip = color("strip"),
         surface = color("surface"),
         raised = color("raised"),
         ink = color("ink"),

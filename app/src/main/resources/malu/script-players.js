@@ -8,7 +8,7 @@
   texts({
     de: {
       volume: "Lautstärke", volumeOf: (name) => `Lautstärke ${name}`, quieter: "Leiser", louder: "Lauter", source: "Quelle",
-      previous: "Vorheriger Titel", playPause: "Wiedergabe oder Pause", next: "Nächster Titel",
+      previous: "Vorheriger Titel", playPause: "Abspielen oder pausieren", next: "Nächster Titel",
       back: "10 Sekunden zurück", ahead: "30 Sekunden vor",
       remote: ["Hoch", "Links", "OK", "Rechts", "Runter", "Zurück", "Startbildschirm"],
       apps: {

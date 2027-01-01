@@ -5,9 +5,13 @@ import android.app.LocaleManager
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
 import androidx.annotation.RequiresApi
+import androidx.annotation.StyleRes
+import androidx.core.graphics.ColorUtils
+import io.github.hazymorning.malu.R
 import io.github.hazymorning.malu.data.LanguageChoice
 import io.github.hazymorning.malu.data.Settings
 import io.github.hazymorning.malu.data.SettingsStore
@@ -61,6 +65,24 @@ object Appearance {
     fun handOver(activity: Activity, settings: Settings) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || settings.theme == ThemeChoice.SYSTEM) return
         if (activity.resources.configuration.isNightModeActive != (settings.theme == ThemeChoice.DARK)) keepTheme(activity, settings.theme)
+    }
+
+    fun isLight(color: Int): Boolean = ColorUtils.calculateLuminance(color) > 0.5
+
+    /** Android draws the next splash before the app runs, by a theme alone, so it hears ahead which one goes with the dashboard. */
+    fun keepSplash(activity: Activity, settings: Settings) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) activity.splashScreen.setSplashScreenTheme(splashOf(settings))
+    }
+
+    /** The app's own theme is light by day and dark at night, and a dashboard mostly is as well. */
+    @StyleRes
+    private fun splashOf(settings: Settings): Int {
+        val (byDay, atNight) = listOf(false, true).map { dark -> settings.dashboardLook(dark)?.top?.let(::isLight) ?: !dark }
+        return when {
+            byDay && atNight -> R.style.Theme_Malu_Light
+            !byDay && !atNight -> R.style.Theme_Malu_Dark
+            else -> Resources.ID_NULL
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.S)

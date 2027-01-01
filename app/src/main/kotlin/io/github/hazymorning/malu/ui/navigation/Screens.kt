@@ -13,6 +13,7 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import io.github.hazymorning.malu.AppGraph
+import io.github.hazymorning.malu.data.Wish
 import io.github.hazymorning.malu.ui.ReadingColumn
 import io.github.hazymorning.malu.ui.Route
 import io.github.hazymorning.malu.ui.blocks.BlocksScreen
@@ -98,10 +99,17 @@ private fun Screen(graph: AppGraph, navigator: Navigator, route: Route, navigati
             route.kind,
             onBack = navigation.back,
             onOpen = { id, find -> navigation.open(Route.Editor(id, find)) },
-            onAddCard = { navigation.open(Route.AddCard()) },
+            onDevice = { kind -> navigation.open(Route.AddCard(kind)) },
+            onWish = { about, text -> navigator.wishFor(Wish(text, about)) },
         )
-        is Route.AddCard -> AddCardScreen(graph, route.after, onBack = navigation.back, onAdded = navigator::cardAdded, onOwn = navigator::ownCard)
-        is Route.Editor -> EditorScreen(graph, route.id, route.find, onBack = navigation.back)
+        is Route.AddCard -> AddCardScreen(graph, route.kind, route.after, route.view, onBack = navigation.back, onAdded = navigator::cardAdded)
+        is Route.Editor -> EditorScreen(
+            graph,
+            route.id,
+            route.find,
+            onBack = navigation.back,
+            onWish = { about, text -> navigator.wishFor(Wish(text, about)) },
+        )
         Route.Connection -> ConnectionScreen(graph, onBack = navigation.back, onNavigate = navigation.open)
         Route.Fonts -> FontsScreen(graph, onBack = navigation.back)
         Route.Licences -> LicencesScreen(onBack = navigation.back)

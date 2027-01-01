@@ -76,6 +76,16 @@ fun Note(text: String, color: Color = MaluTheme.palette.inkMuted, maxLines: Int 
     )
 }
 
+@Composable
+fun GroupTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaluTheme.palette.inkMuted,
+        modifier = Modifier.padding(horizontal = Spacing.inset).semantics { heading() },
+    )
+}
+
 class GroupScope internal constructor() {
     internal val bands = mutableListOf<Pair<Any?, @Composable () -> Unit>>()
 
@@ -88,14 +98,7 @@ class GroupScope internal constructor() {
 fun SettingsGroup(modifier: Modifier = Modifier, label: String? = null, note: String? = null, content: GroupScope.() -> Unit) {
     val bands = GroupScope().apply(content).bands
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.heading)) {
-        if (label != null) {
-            Text(
-                label,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaluTheme.palette.inkMuted,
-                modifier = Modifier.padding(horizontal = Spacing.inset).semantics { heading() },
-            )
-        }
+        if (label != null) GroupTitle(label)
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.between)) {
             bands.forEachIndexed { index, (key, band) ->
                 key(key ?: index) {

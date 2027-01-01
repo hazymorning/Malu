@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="updates_looking">Checking for updates</string>
+    <string name="updates_looking">Checking for updates…</string>
     <string name="updates_version">Version %1$s</string>
-    <string name="updates_version_newest">Version %1$s is up to date</string>
-    <string name="updates_available">Malu %1$s is out</string>
+    <string name="updates_version_newest">Version %1$s · Up to date</string>
+    <string name="updates_available">Malu %1$s is available</string>
     <string name="updates_downloading">Downloading Malu %1$s</string>
-    <string name="updates_failed">Can’t reach GitHub</string>
+    <string name="updates_failed">GitHub can’t be reached</string>
     <string name="updates_look">Check for updates</string>
     <string name="updates_install">Install update</string>
-    <string name="updates_at_start">Check at start</string>
+    <string name="updates_at_start">Check for updates automatically</string>
 
     <string name="update_install">Install</string>
-    <string name="update_not_downloaded">Couldn’t download Malu %1$s</string>
-    <string name="update_not_installed">Android didn’t install Malu %1$s</string>
-    <string name="update_not_ours">Malu %1$s wasn’t installed: it isn’t signed like this app</string>
-    <string name="update_not_newer">Malu %1$s wasn’t installed: it isn’t newer than this app</string>
-    <string name="update_no_installer">Couldn’t open Android’s installer for Malu %1$s</string>
+    <string name="update_not_downloaded">Malu %1$s couldn’t be downloaded.</string>
+    <string name="update_not_installed">Malu %1$s couldn’t be installed.</string>
+    <string name="update_not_ours">Malu %1$s wasn’t installed because its signature doesn’t match.</string>
+    <string name="update_not_newer">Malu %1$s wasn’t installed because your version is the same or newer.</string>
+    <string name="update_no_installer">Malu %1$s couldn’t be installed because Android’s installer didn’t open.</string>
 </resources>

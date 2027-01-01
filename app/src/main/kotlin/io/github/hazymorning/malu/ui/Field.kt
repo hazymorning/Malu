@@ -50,7 +50,7 @@ fun Field(
     }
 }
 
-/** The field without its label in sight, for a place where [placeholder] says enough; [trailing] is a control of its own. */
+/** The field without its label in sight, for a place where [placeholder] says enough, with controls of its own at its ends. */
 @Composable
 fun BareField(
     state: TextFieldState,
@@ -61,6 +61,7 @@ fun BareField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onKeyboardAction: KeyboardActionHandler? = null,
     enabled: Boolean = true,
+    lines: TextFieldLineLimits = TextFieldLineLimits.SingleLine,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val palette = MaluTheme.palette
@@ -77,7 +78,7 @@ fun BareField(
         isError = error != null,
         keyboardOptions = keyboardOptions,
         onKeyboardAction = onKeyboardAction,
-        lineLimits = TextFieldLineLimits.SingleLine,
+        lineLimits = lines,
         shape = MaterialTheme.shapes.medium,
         colors = fieldColors(palette),
         contentPadding = PaddingValues(horizontal = Spacing.inset, vertical = Spacing.row),

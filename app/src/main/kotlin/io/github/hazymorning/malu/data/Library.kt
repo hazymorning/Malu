@@ -62,14 +62,23 @@ data class Library(
 
     /**
      * Without what a change from [before] to [after] did: a block that still reads as the change left it reads as before,
-     * one that came with the change goes, and one that went with it comes back. Whatever changed since stays.
+     * one that came with the change goes, one that it switched off is on again, and one that went with it comes back.
+     * Whatever changed since stays.
      */
     fun undone(before: Library, after: Library): Library {
         val left = blocks.mapNotNull { block ->
             val former = before[block.id]
             val given = after[block.id]
             if (given == null || given == former || given.content != block.content) block
-            else former?.let { block.copy(content = it.content, part = it.part, base = it.base) }
+            else former?.let {
+                block.copy(
+                    name = if (block.name == given.name) it.name else block.name,
+                    content = it.content,
+                    enabled = if (block.enabled == given.enabled) it.enabled else block.enabled,
+                    part = it.part,
+                    base = it.base,
+                )
+            }
         }
         return before.blocks.withIndex().filter { after[it.value.id] == null }
             .fold(copy(blocks = left)) { library, (index, block) -> library.restored(block, index) }

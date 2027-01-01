@@ -1,6 +1,7 @@
 /*
  * Malu style: basics. The colors, the type, the spacing, the corners and the shadows of the default dashboard: the
- * place to change how it looks.
+ * place to change how it looks. What follows from another color is mixed from it, so that a style of one's own needs to
+ * name only a few.
  */
 
 /* Cabin © The Cabin Project Authors, under the SIL Open Font License 1.1. */
@@ -20,22 +21,22 @@
      fields lie on --off. */
   --on: #FFFFFF;
   --rest: transparent;
-  --off: #EFEAE2;
-  --hairline: rgb(31 29 26 / .13);
+  --off: color-mix(in srgb, #A7875B 10%, var(--page));
+  --hairline: color-mix(in srgb, var(--ink) 13%, transparent);
   /* The level a card fills, on one that is on and on one at rest, and the second line of one that is on, which may lie
      over it */
-  --fill: color-mix(in srgb, var(--lamp) 20%, var(--on));
-  --fill-rest: rgb(74 56 32 / .12);
+  --fill: color-mix(in srgb, var(--lamp) 20%, transparent);
+  --fill-rest: color-mix(in srgb, var(--glow) 12%, transparent);
   --ink-lit: var(--ink-muted);
   /* What is on: --glow for its glyphs, --lamp for the light of lamps and the levels of cards */
   --glow: #3E372F;
   --lamp: #B39669;
   /* The surface of the mini player, and what stands in the place of a cover there: its one loud key is the main one */
-  --float: #FFFFFF;
+  --float: var(--on);
   --stand-in: var(--off);
   --ink-muted-float: var(--ink-muted);
   /* In dark mode a step above --on */
-  --raised: #FFFFFF;
+  --raised: var(--on);
   /* What is active: a key that is only a glyph while it is on, and the main key of a view. A badge has it too. */
   --media: #47433D;
   /* Text and glyphs on a --media or tint fill */
@@ -43,11 +44,11 @@
   --air: #4B7B96;
   --heat: #A5563F;
   --life: var(--accent);
-  --menu: #ECE7DE;
-  --avatar: #E4DCCD;
-  --avatar-figure: #9C8C72;
-  --track: rgb(31 29 26 / .1);
-  --scrim: rgb(31 29 26 / .32);
+  --menu: color-mix(in srgb, var(--ink) 1.5%, var(--off));
+  --avatar: color-mix(in srgb, var(--lamp) 18%, var(--off));
+  --avatar-figure: color-mix(in srgb, var(--ink-muted) 60%, var(--avatar));
+  --track: color-mix(in srgb, var(--ink) 10%, transparent);
+  --scrim: color-mix(in srgb, var(--ink) 32%, transparent);
   /* A key's face: --key, and --lit for one with a word while its menu is open */
   --key: var(--off);
   --lit: var(--on);
@@ -60,26 +61,31 @@
   /* Shadows: one light from above, and one height for a card, for what floats over the page and for what opens over it. A
      card at rest has the shadow of one that is on, without its color, and so has a cover: as they lift, only a color
      changes, while a blur that grows would be drawn anew for every frame. */
-  --shadow-on: 0 2px 3px -1px rgb(74 56 32 / .12), 0 10px 16px -6px rgb(74 56 32 / .16);
+  --shade-near: color-mix(in srgb, var(--ink) 10%, transparent);
+  --shade-low: color-mix(in srgb, var(--ink) 14%, transparent);
+  --shade-high: color-mix(in srgb, var(--ink) 18%, transparent);
+  --shadow-on: 0 2px 3px -1px var(--shade-near), 0 10px 16px -6px var(--shade-low);
   --shadow-off: 0 2px 3px -1px transparent, 0 10px 16px -6px transparent;
-  --shadow-room: 20px; /* how far it reaches below a card: a row that scrolls would cut it off there */
-  --shadow-float: 0 2px 3px -1px rgb(74 56 32 / .12), 0 14px 32px -6px rgb(74 56 32 / .2);
+  --shadow-room: var(--space-section); /* for it, above and below a row that scrolls, which would cut it off there */
+  --shadow-float: 0 2px 3px -1px var(--shade-near), 0 14px 32px -6px var(--shade-high);
   --shadow-float-off: 0 2px 3px -1px transparent, 0 14px 32px -6px transparent;
   --float-room: 44px;
-  --shadow-popup: 0 2px 3px -1px rgb(74 56 32 / .12), 0 18px 32px -4px rgb(74 56 32 / .24);
-  --shadow-menu: 0 -10px 32px -10px rgb(74 56 32 / .16);
-  --shadow-rail: 10px 0 32px -10px rgb(74 56 32 / .16);
-  --shadow-dot: 0 1px 3px rgb(74 56 32 / .16);
+  --shadow-popup: 0 2px 3px -1px var(--shade-near), 0 18px 32px -4px var(--shade-high);
+  --shadow-menu: 0 -10px 32px -10px var(--shade-low);
+  --shadow-rail: 10px 0 32px -10px var(--shade-low);
+  --shadow-dot: 0 1px 3px var(--shade-low);
   /* How far the cover's color reaches into the media view's background */
   --tint-share: 24%;
   /* A room's photo steps back behind its name: it is pale, under a haze, and runs out into a shade as light as a card, so
      that the words have the colors of any other card. A room with nothing on is paler still. */
   --picture-filter: contrast(.88) brightness(1.12) saturate(.66);
-  --photo-shade: rgb(255 254 252 / .94);
-  --photo-haze: rgb(255 254 252 / .16);
+  --photo-tone: color-mix(in srgb, var(--off) 4%, #FFFFFF);
+  --photo-shade: color-mix(in srgb, var(--photo-tone) 94%, transparent);
+  --photo-haze: color-mix(in srgb, var(--photo-tone) 16%, transparent);
   --rest-filter: contrast(.84) brightness(1.12) saturate(.18);
-  --rest-shade: rgb(241 237 230 / .94);
-  --rest-haze: rgb(241 237 230 / .28);
+  --rest-tone: color-mix(in srgb, var(--off) 75%, var(--page));
+  --rest-shade: color-mix(in srgb, var(--rest-tone) 94%, transparent);
+  --rest-haze: color-mix(in srgb, var(--rest-tone) 28%, transparent);
   --tone-shade: transparent;
   --on-photo: var(--ink);
   /* How much tint the area under a chart's line takes at its top */
@@ -97,12 +103,12 @@
   --ease-enter: cubic-bezier(.2, 0, 0, 1);
   --ease-exit: cubic-bezier(.4, 0, 1, 1);
   /* Tones for rooms without a picture, picked by number in the markup */
-  --room-1: #E7E0D3;
-  --room-2: #E8DDD6;
-  --room-3: #DFE2D8;
-  --room-4: #DADFE0;
-  --room-5: #E9E1C9;
-  --room-6: #E0DBE2;
+  --room-1: color-mix(in srgb, #C7B897 20%, var(--off));
+  --room-2: color-mix(in srgb, #CCA9A6 20%, var(--off));
+  --room-3: color-mix(in srgb, #9FC2B0 20%, var(--off));
+  --room-4: color-mix(in srgb, #86B3D8 20%, var(--off));
+  --room-5: color-mix(in srgb, #D1BD65 20%, var(--off));
+  --room-6: color-mix(in srgb, #A49FE2 20%, var(--off));
   /* Tones of the scene dots, picked by number in the markup (data-tone) */
   --scene-1: #E3B866;
   --scene-2: #C99A4E;
@@ -110,17 +116,18 @@
   --scene-4: #B98A8F;
   --scene-5: #8A7E8F;
   --scene-6: #6B6478;
-  /* Type, by what it says: its weight, its size and the height of its lines */
+  /* Type, by what it says: its weight, its size and the height of its lines, which grows with the size for someone who
+     changes that alone */
   --font: var(--malu-font, Cabin), system-ui, sans-serif;
-  --type-heading: 600 34px/40px var(--font); /* the name of a view */
-  --type-value: 600 22px/28px var(--font); /* what a card is about, such as a reading or a song */
-  --type-title: 600 18px/24px var(--font); /* the title of a section */
-  --type-name: 600 15px/20px var(--font); /* the name on a card */
-  --type-status: 400 13px/18px var(--font); /* the line below it */
-  --type-hint: 500 14px/20px var(--font); /* a quiet word, such as an explanation or the way to more */
-  --type-small: 500 12px/16px var(--font); /* beside a drawing */
+  --type-heading: 600 34px/1.1765 var(--font); /* the name of a view */
+  --type-value: 600 22px/1.2728 var(--font); /* what a card is about, such as a reading or a song */
+  --type-title: 600 18px/1.3334 var(--font); /* the title of a section */
+  --type-name: 600 15px/1.3334 var(--font); /* the name on a card */
+  --type-status: 400 13px/1.3847 var(--font); /* the line below it */
+  --type-hint: 500 14px/1.4286 var(--font); /* a quiet word, such as an explanation or the way to more */
+  --type-small: 500 12px/1.3334 var(--font); /* beside a drawing */
   /* The least width of a card where the window has room for more than two */
-  --card: 192px;
+  --card-width: 192px;
   /* Corners: of a card, of a key or a picture inside one, and of what reaches in from the window's edge */
   --radius: 24px;
   --radius-inner: calc(var(--radius) * 2 / 3);
@@ -141,6 +148,8 @@
   --edge: 24px; /* between the window's edge and the page */
   /* The width of the menu, which stands at the side of a wide window */
   --rail: 96px;
+  /* The height that the phone's bars leave of the window */
+  --malu-screen: calc(100dvh - var(--malu-inset-top, 0px) - var(--malu-inset-bottom, 0px));
 }
 
 /* Read by the app to give its own screens the dashboard's colors and corners */
@@ -169,24 +178,23 @@
     --ink-muted: #9C968D;
     --accent: #A9C09D;
     --on: #312E2A;
-    --off: #252422;
-    --hairline: rgb(228 223 216 / .14);
-    --fill-rest: rgb(228 223 216 / .1);
+    --off: color-mix(in srgb, #302F2C 50%, var(--page));
+    --fill-rest: color-mix(in srgb, var(--ink) 10%, transparent);
     --ink-lit: color-mix(in srgb, var(--ink) 66%, var(--ink-muted));
     --glow: #E4D6BF;
     --lamp: var(--glow);
-    --float: #3D3934;
+    --float: color-mix(in srgb, var(--ink) 6.7%, var(--on));
     --stand-in: var(--raised);
-    --ink-muted-float: #A8A298;
-    --raised: #47433D;
+    --ink-muted-float: color-mix(in srgb, var(--ink) 16%, var(--ink-muted));
+    --raised: color-mix(in srgb, var(--ink) 12.3%, var(--on));
     --media: #E6E0D7;
     --on-media: #312E2A;
     --air: #93B6C9;
     --heat: #D9967F;
-    --menu: #201F1D;
-    --avatar: #3A3631;
-    --avatar-figure: #9C9282;
-    --track: rgb(255 255 255 / .12);
+    --menu: color-mix(in srgb, var(--off) 55%, var(--page));
+    --avatar: color-mix(in srgb, var(--lamp) 11%, var(--off));
+    --avatar-figure: var(--ink-muted);
+    --track: color-mix(in srgb, var(--ink) 14%, transparent);
     --scrim: rgb(0 0 0 / .5);
     --lit: var(--raised);
     --tray: var(--off);
@@ -203,20 +211,18 @@
     --shadow-dot: none;
     --tint-share: 18%;
     --picture-filter: brightness(.56) saturate(.62);
-    --photo-shade: rgb(26 24 22 / .92);
-    --photo-haze: rgb(26 24 22 / .12);
+    --photo-tone: var(--page);
     --rest-filter: brightness(.38) saturate(.18);
-    --rest-shade: rgb(35 34 32 / .92);
-    --rest-haze: rgb(35 34 32 / .24);
+    --rest-tone: color-mix(in srgb, var(--ink) 4.5%, var(--page));
     --tone-shade: var(--photo-shade);
     --chart-fill: 24%;
     --press-tone: brightness(1.12);
-    --room-1: #38332C;
-    --room-2: #3A322E;
-    --room-3: #31352F;
-    --room-4: #2F3436;
-    --room-5: #3A3629;
-    --room-6: #35313A;
+    --room-1: color-mix(in srgb, #AD8F6A 14%, var(--off));
+    --room-2: color-mix(in srgb, #BB8878 14%, var(--off));
+    --room-3: color-mix(in srgb, #7B9D7F 14%, var(--off));
+    --room-4: color-mix(in srgb, #6D96B1 14%, var(--off));
+    --room-5: color-mix(in srgb, #BBA454 14%, var(--off));
+    --room-6: color-mix(in srgb, #9781CE 14%, var(--off));
   }
 }
 

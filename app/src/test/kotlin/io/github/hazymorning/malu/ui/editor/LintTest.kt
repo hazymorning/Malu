@@ -30,6 +30,31 @@ class LintTest {
     }
 
     @Test
+    fun theShortFormOfACardIsRight() {
+        val module = """
+            <card title="Desk" when="light.desk">
+              <tile entity="light.desk" tap="none" info="light.desk" alert="light.desk!=off">Desk<small>{{ light.desk | since }}</small></tile>
+              <button entity="light.desk" tap="light.toggle" data='{"brightness_pct": 40}' when="off">On</button>
+              <p>{{ now | time }} {{ states('light.desk') | default('x') | round(1) }} {{ states.light.desk.state }}</p>
+            </card>
+        """.trimIndent()
+        assertEquals(emptyList<Diagnostic>(), check(module))
+    }
+
+    @Test
+    fun theShortFormIsCheckedLikeTheLongOne() {
+        fun problems(module: String) = check(module).map { it.issue to module.substring(it.range!!.start, it.range.end) }
+        assertEquals(
+            listOf(Issue.UNKNOWN_ENTITY to "light.gone", Issue.UNKNOWN_ACTION to "light.togle"),
+            problems("""<tile entity="light.gone" tap="light.togle">Desk</tile>"""),
+        )
+        assertEquals(listOf(Issue.UNKNOWN_ENTITY to "sensor.power"), problems("""<p when="light.desk=on sensor.power>60">x</p>"""))
+        assertEquals(listOf(Issue.UNKNOWN_ENTITY to "{{ light.gone | since }}"), problems("<p>{{ light.gone | since }}</p>"))
+        assertEquals(listOf(Issue.PLACEHOLDER_SHAPE to "{{ light | since }}"), problems("<p>{{ light | since }}</p>"))
+        assertEquals(listOf(Issue.PARAMS_OBJECT to "[1]"), problems("""<button entity="light.desk" tap="light.toggle" data="[1]">x</button>"""))
+    }
+
+    @Test
     fun theTextOfAStyleOrScriptIsNoMarkup() {
         val module = "<style>p::after { content: \"<b>\"; }</style>\n<script>const open = \"<!--\";</script>\n<p data-entity=\"light.gone\"></p>"
         val at = module.indexOf("light.gone")

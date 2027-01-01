@@ -3,10 +3,12 @@ package io.github.hazymorning.malu.ui.editor
 import androidx.annotation.StringRes
 import androidx.compose.ui.text.TextRange
 import io.github.hazymorning.malu.R
+import io.github.hazymorning.malu.content.Markup
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.data.Catalog
 import io.github.hazymorning.malu.ha.EntityIdPattern
 import io.github.hazymorning.malu.ha.HaJson
+import io.github.hazymorning.malu.web.EntityRefs
 import kotlinx.serialization.json.JsonObject
 
 enum class Severity { ERROR, WARNING }
@@ -57,9 +59,18 @@ class Checked(val text: String, val problems: List<Diagnostic>)
 object Lint {
     private val placeholder = Regex("""\{\{(.*?)\}\}""")
     private val expression = Regex("""^[a-z0-9_]+\.[a-z0-9_]+(\.[^\s.{}]+)*$""")
+
+    /** What people know from Home Assistant's own templates, which the page reads as well. */
+    private val templates = listOf(
+        Regex("""^states\(\s*["']([^"']+)["'].*\)$""") to "$1",
+        Regex("""^state_attr\(\s*["']([^"']+)["']\s*,\s*["']([^"']+)["']\s*\)$""") to "$1.$2",
+        Regex("""^states\.(\w+\.\w+)\.state$""") to "$1",
+    )
+    private const val NOW = "now"
     private val attribute = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*("([^"]*)"|'([^']*)')""")
     private val haEntityCall = Regex("""\bha\.(state|attr|entity|on)\(\s*(["'])([^"']*)\2""")
     private val haActionCall = Regex("""\bha\.call\(\s*(["'])([^"']*)\1""")
+    private const val NO_ACTION = "none"
     private val pairs = setOf("{}", "()", "[]")
     private val tag = Regex("""<(/?)([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*?(/?)>""")
 
@@ -82,9 +93,12 @@ object Lint {
             if (commented(match.range.first)) continue
             val (value, at) = match.groups[3] ?: match.groups[4] ?: continue
             when (match.groupValues[1].lowercase()) {
-                "data-entity" -> if ("{{" !in value) entity(value.trim(), at, catalog, found)
-                "data-action" -> if ("{{" !in value) action(value.trim(), at, catalog, found)
-                "data-params" -> params(value, at, found)
+                "data-entity", "entity" -> if ("{{" !in value) entity(value.trim(), at, catalog, found)
+                "data-action", "tap" -> if ("{{" !in value && value.trim() != NO_ACTION) action(value.trim(), at, catalog, found)
+                "data-params", "data" -> params(value, at, found)
+                "when", "on", "alert", "info" -> EntityRefs.listedIn(value).forEach { listed ->
+                    entity(listed.value, at.first + listed.range.first..at.first + listed.range.last, catalog, found)
+                }
             }
         }
         tags(text, hidden.map { it.groups["text"]?.range ?: it.range }, found)
@@ -112,11 +126,14 @@ object Lint {
             from = close + 2
             val at = open until from
             val inner = text.substring(open + 2, close).trim()
-            if (!expression.matches(inner)) {
+            // After a line stands how the value is said, such as "round(1)".
+            val source = templates.fold(inner.substringBefore('|').trim()) { source, (written, meant) -> source.replace(written, meant) }
+            if (source == NOW) continue
+            if (!expression.matches(source)) {
                 found += errorAt(at, Issue.PLACEHOLDER_SHAPE, inner)
                 continue
             }
-            val parts = inner.split('.')
+            val parts = source.split('.')
             val id = "${parts[0]}.${parts[1]}"
             entity(id, at, catalog, found)
             val attributes = catalog?.entity(id)?.attributes
@@ -154,7 +171,7 @@ object Lint {
         for (match in tag.findAll(text)) {
             if (hidden.any { match.range.first in it }) continue
             val name = match.groupValues[2].lowercase()
-            if (name in Syntax.voidElements || match.groupValues[3] == "/") continue
+            if (name in Markup.VOID || match.groupValues[3] == "/") continue
             if (match.groupValues[1].isEmpty()) {
                 open.addLast(name to match.range.first)
             } else if (open.none { it.first == name }) {

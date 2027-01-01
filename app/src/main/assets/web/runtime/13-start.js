@@ -1,6 +1,8 @@
 const PICTURE_WAIT = 150;
 const RETURN_TIME = 500;
 const opening = loadMeta.dataset.opening !== undefined;
+// A page that loads again goes back to where it stood, but not one that opens at what is new.
+history.scrollRestoration = Number.isInteger(initial.shows) ? "manual" : "auto";
 
 let resolveStates;
 const firstStates = new Promise((resolve) => (resolveStates = resolve));
@@ -46,7 +48,11 @@ function hookChanges(records) {
       ATTRIBUTE_HOOKS[attributeName](target);
       continue;
     }
-    for (const node of addedNodes) if (node.nodeType === Node.ELEMENT_NODE && node.isConnected) hookTree(node);
+    for (const node of addedNodes) {
+      if (node.nodeType !== Node.ELEMENT_NODE || !node.isConnected) continue;
+      if (followed) unfoldInserted(node);
+      hookTree(node);
+    }
     const select = target.closest("select");
     if (select) resync(select);
   }
@@ -55,21 +61,38 @@ function hookChanges(records) {
   if (popupsOpen) reportPopups();
 }
 const observer = new MutationObserver(hookChanges);
+const watchPage = () => observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: Object.keys(ATTRIBUTE_HOOKS) });
 
 // The editor's preview of a card names it in focus: the page shows the card alone, in its view as if the dashboard
-// went there, with the rest of the dashboard in the page for what the card draws on, such as icons.
-function openFocusView() {
-  const shownIn = focusedModule?.views?.[0];
-  if (shownIn && shownIn !== startView() && location.hash.length <= 1) {
+// went there, with the rest of the dashboard in the page for what the card draws on, such as icons. A preview on the
+// dashboard names what is new in shows instead, and the page opens there with all that is around it.
+function openViewOf(module) {
+  const shownIn = module?.views?.[0];
+  if (shownIn && (module !== focusedModule || location.hash.length <= 1) && !belongsToView(module, requestedView())) {
     history.replaceState(history.state, "", `#${encodeURIComponent(shownIn)}`);
   }
+}
+
+// What is new goes to where the first card of a page is, unless its end is in sight, clear of what lies over the page. So it
+// does as it grows with what it still loads, until someone touches the page.
+function scrollToNew() {
+  const section = modules[initial.shows]?.section;
+  if (!section || section.hidden) return;
+  const board = section.parentElement;
+  section.style.scrollMarginTop = `${board.offsetTop + parseFloat(getComputedStyle(board).paddingTop)}px`;
+  const growth = new ResizeObserver(() => {
+    const { left, width, bottom } = section.getBoundingClientRect();
+    if (!section.contains(document.elementFromPoint(left + width / 2, bottom - 1))) section.scrollIntoView({ behavior: "instant" });
+  });
+  growth.observe(section);
+  addEventListener("pointerdown", () => growth.disconnect(), { once: true });
 }
 
 function start() {
   html.append(shield);
   parseModules();
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: Object.keys(ATTRIBUTE_HOOKS) });
-  openFocusView();
+  watchPage();
+  openViewOf(focusedModule ?? modules[initial.shows]);
   showView();
   for (const { source, fragment } of modules.filter(isPending)) {
     parseTemplate(source)?.ids.forEach(requestEntity);
@@ -126,9 +149,10 @@ async function reveal() {
     picture.addEventListener("error", resolve);
   }))));
   html.classList.add("malu-ready");
+  scrollToNew();
   skipTransitions();
   ownSettings = hasOwnSettings();
-  send({ t: "ready", away: isAway(), settings: ownSettings });
+  send({ t: "ready", ...place(), settings: ownSettings });
   reportLook();
   watchLook();
   insertWhenIdle();

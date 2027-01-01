@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { entity } from "./malu.mjs";
 import { light, native, plain, respond, style } from "./page.mjs";
-import { INFO, NOW, board, calls, showInfo } from "./parts.mjs";
+import { INFO, NOW, board, calls, flush, showInfo } from "./parts.mjs";
 
 const hour = 36e5;
 const seconds = (at) => at / 1000;
@@ -210,6 +210,36 @@ test("back goes to the more-info view before, then to the view it came from, whe
   await page.tick(40);
   assert.equal(page.document.documentElement.dataset.view, "lights", "then the view it came from");
   assert.deepEqual(plain(page.scrolls.at(-1)), { top: 420, behavior: "instant" }, "where the page stood");
+});
+
+test("a dashboard without a more-info view shows the details in a sheet, one in place of another, also with a page called Info", async (t) => {
+  const lamp = (id, more = {}) => entity(id, "on", { brightness: 200, friendly_name: id, supported_color_modes: ["brightness"], ...more });
+  for (const view of [null, "info"]) {
+    const page = await board(t, [`<section${view ? ` data-view="${view}"><a href="#" data-view-link="${view}" hidden></a` : ""}><div class="section-head"><h2>Den</h2></div><div class="grid">
+        <button id="group" class="tile lamp" data-entity="light.all" data-action="light.toggle"><span class="text"><span class="name">All</span><span class="status"></span></span></button>
+        <button id="warmth" class="tile" data-entity="sensor.warmth" data-info><span class="text"><span class="name">Warmth</span><span class="status"></span></span></button></div></section>`],
+    { states: { "light.all": lamp("light.all", { entity_id: ["light.a", "light.b"] }), "light.a": lamp("light.a"), "light.b": lamp("light.b"), "sensor.warmth": entity("sensor.warmth", "19", {}) } });
+    const hold = async (card) => {
+      page.finger("pointerdown", card, 100);
+      await page.tick(560);
+      page.finger("pointerup", card, 100);
+      await page.tick(40);
+    };
+    const sheets = () => [...page.document.querySelectorAll(".sheet.details")].map((sheet) => [sheet.matches(":popover-open"), ...[".info-name", ".info-where"].map((name) => sheet.querySelector(name).textContent)]);
+    await hold(page.$("#group"));
+    assert.deepEqual(sheets(), [[true, "All", "Den"]]);
+    await hold(page.$(".info-body [data-entity='light.a']"));
+    assert.deepEqual(sheets(), [[true, "light.a", "All"]], "a lamp of the group opens in its place");
+    native(page, { t: "close" });
+    await flush();
+    assert.deepEqual(sheets(), [], "a sheet that closed leaves the page");
+    await page.tick(500);
+    page.$("#warmth").click();
+    await page.tick(40);
+    assert.deepEqual(sheets(), [[true, "Warmth", "Den"]]);
+    assert.deepEqual([page.window.location.hash, page.document.documentElement.dataset.view ?? null], ["", view]);
+    assert.deepEqual(page.errors(), []);
+  }
 });
 
 test("a more-info view follows what its entity can do while it shows, and keeps its elements where nothing of that changes", async (t) => {

@@ -80,7 +80,7 @@ test("every kind of card looks the same at rest and the same while it is on, and
   assert.equal(rest.length, 1, rest.join("\n"));
   assert.equal(on.length, 1, on.join("\n"));
   assert.notEqual(rest[0], on[0]);
-  const shape = (look) => look.split(" | ")[1].replace(/rgba?\([^)]*\)/g, "").trim();
+  const shape = (look) => look.split(" | ")[1].replace(/(rgba?|color)\([^)]*\)/g, "").trim();
   assert.equal(shape(rest[0]), shape(on[0]), "the shadow only takes on its color, so that no blur is drawn anew");
   assert.deepEqual(await board.page.evaluate(() => [...document.getElementById("idle").children].map((card) => getComputedStyle(card).opacity)), ["0.5", "1"]);
 });

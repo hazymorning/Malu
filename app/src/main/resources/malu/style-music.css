@@ -26,13 +26,7 @@ html.music:not(.malu-editing) .tint {
 
 /* On that color the faces of the keys let it through; on the plain page they would look as they do elsewhere. */
 html.music:not(.malu-editing) :is(.top, .player) {
-  --key: rgb(147 108 54 / .08);
-}
-
-@media (prefers-color-scheme: dark) {
-  html.music:not(.malu-editing) :is(.top, .player) {
-    --key: rgb(209 208 191 / .06);
-  }
+  --key: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
 .top {
@@ -486,6 +480,12 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
   pointer-events: none;
 }
 
+/* Among the blocks of edit mode, its card lies as any other, without the room it keeps to the screen's edges. */
+html.malu-editing .mini {
+  margin: calc(-1 * var(--space-row)) calc(-1 * var(--edge)) 0;
+  padding-bottom: 0;
+}
+
 /* The next card waits beyond the window's edge. The track would cut off the shadow, so it leaves it room, which counts as
    none. */
 .mini-track {
@@ -654,6 +654,15 @@ html.keyboard:has(input:focus, textarea:focus) .mini {
 
 .mini-dots span.on {
   background: var(--ink-muted);
+}
+
+/* The mini player steps aside with the menu bar for a page that brings a bar of its own. */
+html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare :is(nav, .malu-settings)) {
+  --mini: 0px;
+}
+
+html:not(.malu-editing) .board:has(> .module:not([hidden]) > .bare :is(nav, .malu-settings)) .mini {
+  display: none;
 }
 
 /* On a phone the mini player belongs to the start view like the menu bar, and the player's view closes when pulled down. */

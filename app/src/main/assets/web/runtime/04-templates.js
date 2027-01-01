@@ -82,19 +82,20 @@ function schemeOf(address) {
   }
 }
 
-// Placeholders count where an author wrote them: in a module's markup, bound once as the module goes into the page.
-// What scripts write is never bound. The section's own attributes are the app's.
+// Placeholders count where an author wrote them: in a module's markup, bound once as the module goes into the page, whose
+// section has attributes of the app alone, and in what a script puts into a card of the short form.
 const TEMPLATE_NODES = ".//text()[contains(., '{{')] | .//*/@*[contains(., '{{')]";
 
-function bindTemplates(section) {
-  const found = document.evaluate(TEMPLATE_NODES, section, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+function bindTemplates(top, inserted = false) {
+  const nodes = inserted ? `${TEMPLATE_NODES} | ./@*[contains(., '{{')]` : TEMPLATE_NODES;
+  const found = document.evaluate(nodes, top, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
   for (let index = 0; index < found.snapshotLength; index += 1) {
     const node = found.snapshotItem(index);
     if (node.nodeType === Node.ATTRIBUTE_NODE) {
       const { name, ownerElement, value } = node;
-      if (!SCRIPT_ATTRIBUTES.test(name)) bind({ node: ownerElement, name, url: URL_ATTRIBUTES.has(name) }, value);
+      if (!SCRIPT_ATTRIBUTES.test(name)) bind({ node: ownerElement, name, url: URL_ATTRIBUTES.has(name), inserted }, value);
     } else if (node.parentNode.localName !== "script") {
-      bind({ node }, node.data);
+      bind({ node, inserted }, node.data);
     }
   }
 }
@@ -105,6 +106,7 @@ function bind(binding, source) {
   binding.template = template;
   for (const id of template.ids) {
     if (!bindingsByEntity.has(id)) bindingsByEntity.set(id, new Set());
+    for (const other of bindingsByEntity.get(id)) if (other.inserted && !other.node.isConnected) letGo(other);
     bindingsByEntity.get(id).add(binding);
     requestEntity(id);
   }
@@ -112,11 +114,22 @@ function bind(binding, source) {
   updateBinding(binding);
 }
 
+function unbind(binding) {
+  for (const id of binding.template.ids) bindingsByEntity.get(id).delete(binding);
+  bindingsByNode.set(binding.node, bindingsOf(binding.node).filter((other) => other !== binding));
+}
+
+// What a script took out of the page is bound anew if it comes back.
+function letGo(binding) {
+  unbind(binding);
+  if (binding.name) binding.node.setAttribute(binding.name, binding.template.source);
+  else binding.node.data = binding.template.source;
+}
+
 // A value that a script put in place of the rendered one stays the script's.
 function updateBinding(binding) {
   if (binding.rendered !== undefined && !showsRendered(binding)) {
-    for (const id of binding.template.ids) bindingsByEntity.get(id).delete(binding);
-    bindingsByNode.set(binding.node, bindingsOf(binding.node).filter((other) => other !== binding));
+    unbind(binding);
   } else if (binding.name) {
     updateAttribute(binding);
   } else {

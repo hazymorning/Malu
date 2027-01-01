@@ -2,6 +2,7 @@ package io.github.hazymorning.malu.ui.navigation
 
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.ui.Route
+import io.github.hazymorning.malu.ui.cards.CardKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -23,14 +24,14 @@ class PanesTest {
     fun deeperScreensCoverTheWindow() {
         assertNull(pageBeside(emptyList()))
         assertNull(pageBeside(listOf(Route.Settings, Route.Blocks(BlockKind.MODULE), Route.Editor("a"))))
-        assertNull(pageBeside(listOf(Route.Settings, Route.Blocks(BlockKind.MODULE), Route.AddCard())))
+        assertNull(pageBeside(listOf(Route.Settings, Route.Blocks(BlockKind.MODULE), Route.AddCard(CardKind.LIGHT))))
         assertNull(pageBeside(listOf(Route.Settings, Route.Connection, Route.Login())))
         assertNull(pageBeside(listOf(Route.Editor("a"))))
     }
 
     @Test
     fun onlySettingsPagesGoBesideTheList() {
-        assertNull(pageBeside(listOf(Route.Settings, Route.AddCard())))
+        assertNull(pageBeside(listOf(Route.Settings, Route.AddCard(CardKind.LIGHT))))
         assertNull(pageBeside(listOf(Route.Fonts)))
     }
 }

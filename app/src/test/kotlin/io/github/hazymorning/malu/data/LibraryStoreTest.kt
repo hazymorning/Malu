@@ -86,6 +86,16 @@ class LibraryStoreTest {
     }
 
     @Test
+    fun anUndoneChangeGivesBackNamesAndWhatItSwitchedOff() {
+        val card = Block(id = "a", kind = BlockKind.MODULE, name = "Lights", content = "<p></p>")
+        val before = Library(listOf(card, card.copy(id = "b", name = "Heating")))
+        val after = Library(listOf(card.copy(name = "Lamps", enabled = false), before.blocks[1].copy(enabled = false), card.copy(id = "new", content = "<b></b>")))
+        assertEquals(before, after.undone(before, after))
+        val since = after.copy(blocks = after.blocks.map { if (it.id == "b") it.copy(name = "Warmth", enabled = true) else it })
+        assertEquals(listOf("Lights" to true, "Warmth" to true), since.undone(before, after).blocks.map { it.name to it.enabled })
+    }
+
+    @Test
     fun whatChangedBeforeTheLibraryWasReadIsKeptOnTopOfIt() = runTest {
         val file = File(folder.root, "library.json")
         val stored = Library(listOf(Block(id = "a", kind = BlockKind.MODULE, name = "Lights", content = "<p></p>")))

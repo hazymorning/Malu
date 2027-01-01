@@ -32,6 +32,7 @@ The dashboard itself is made of small modules that can be edited or shared, kind
 - A complete dashboard, built from your areas and devices, if you don't want to start from scratch
 - Ready-made modules for lights, climate, media, cameras and more
 - Rearrange, hide or edit modules right on the dashboard
+- Write down what you'd like to have, and the AI app you already use builds it: a card, a page, a style or a whole dashboard. Malu hands over your wish with everything it takes and shows the answer as a preview, right where it belongs
 - Code editor with search and replace, a live preview and suggestions for your entities
 - Share and import modules as files, or back up everything at once
 - Works with a local address at home and a remote one when you're out
@@ -43,21 +44,33 @@ The dashboard itself is made of small modules that can be edited or shared, kind
 
 <br>
 
-Modules are just HTML, CSS and JavaScript. This one shows the kitchen light and toggles it with a tap:
+A card can be this short. A tile knows its device, so a tap switches the light, dragging dims it and holding it opens the details:
 
 ```html
-<button data-entity="light.kitchen" data-action="light.toggle">
-  Kitchen: {{ light.kitchen }}
-</button>
+<card title="Kitchen">
+  <tile entity="light.kitchen">Light</tile>
+  <tile entity="sensor.kitchen_temperature">Temperature</tile>
+</card>
 ```
 
-And a style that changes its color while the light is on:
+Around that it's just HTML, CSS and JavaScript, so a card can look and work any way you like:
+
+```html
+<card title="Washing machine">
+  <box when="sensor.washer=running">
+    <big>{{ sensor.washer_done | left }}</big>
+    <p>until the washing is done</p>
+  </box>
+</card>
+```
+
+And a style changes the whole dashboard:
 
 ```css
-[data-state="on"] { background: gold; }
+:root { --page: #101820; --lamp: gold; }
 ```
 
-Everything else the format can do is described in the template, which you can copy in the settings.
+Everything else the format can do is described [here](app/src/main/res/raw/wish.md). It's what your AI gets to read, too.
 
 </details>
 <a id="installation"></a>
@@ -66,7 +79,7 @@ Everything else the format can do is described in the template, which you can co
 
 <br>
 
-Malu needs Android 10 or newer and a Home Assistant server. The dashboard runs in Android System WebView, which needs to be version 117 or newer.
+Malu needs Android 10 or newer and a Home Assistant server. The dashboard runs in Android System WebView, which needs to be version 118 or newer.
 
 You can download the APK from the [latest release](https://github.com/hazymorning/Malu/releases/latest). When you open the app for the first time, it looks for Home Assistant on your network and lets you sign in. After that you can start with the ready-made dashboard or with an empty one. Updates can be installed from within the app.
 

@@ -49,7 +49,7 @@ class TurningTest {
                         settingsAsked = MutableStateFlow(true),
                         dashboard = { DashboardPage(rule.activity, graph, opening = false) },
                         onShown = {},
-                        onDashboardBackground = {},
+                        onDashboardBackground = { _, _ -> },
                         onDashboardVisible = {},
                         onScreenBackground = {},
                     )

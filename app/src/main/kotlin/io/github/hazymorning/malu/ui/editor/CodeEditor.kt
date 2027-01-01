@@ -8,6 +8,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
+import io.github.hazymorning.malu.content.Markup
 import io.github.hazymorning.malu.data.BlockKind
 import io.github.hazymorning.malu.ui.theme.MaluTheme
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +59,7 @@ internal object CodeInput {
         val open = line.lastIndexOf('<')
         if (open < 0 || line.trimEnd().endsWith("/>")) return false
         val name = line.substring(open + 1).takeWhile { it.isLetterOrDigit() || it == '-' }.lowercase()
-        return name.firstOrNull()?.isLetter() == true && name !in Syntax.voidElements
+        return name.firstOrNull()?.isLetter() == true && name !in Markup.VOID
     }
 
     const val INDENT = "  "

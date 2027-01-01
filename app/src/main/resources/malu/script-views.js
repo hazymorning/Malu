@@ -1,31 +1,31 @@
 // Malu script: views. The scenes, the rooms and the people of the overview, its greeting, favorites and searches, and the pictures of cameras.
 (window.maluStyle ??= []).push((style) => {
   const {
-    html, all, valid, exists, domainOf, friendly, listOf, setText, fill, made, esc, svg, readJSON, answers, onServer, setPicture,
+    html, all, valid, exists, domainOf, friendly, listOf, setText, fill, made, esc, svg, readJSON, answers, onServer, setPicture, cover,
     formatter, clock, mean, WEATHER, number, temp, percent, word, moment, isDay, draw, isLit, TINTS, clamp, whiteTone, mix, rgb,
     T, texts, share, topicOf,
   } = style;
 
   texts({
     de: {
-      bands: ["Kalte", "Kühle", "Frische", "Etwas frische", "Angenehme", "Wohlige", "Warme", "Heiße"],
+      bands: ["Kalte", "Kühle", "Frische", "Frische", "Angenehme", "Wohlige", "Warme", "Heiße"],
       noReading: ["Gerade keine", "Messwerte verfügbar"], window: "bei offenem Fenster", air: "und Zeit zum Lüften",
-      cleaning: (name) => (`während ${name} saugt`.length <= 20 ? `während ${name} saugt` : "während gesaugt wird"),
-      away: "und niemand zu Hause", dry: (share) => `bei trockenen ${share}`, humid: (share) => `bei feuchten ${share}`,
+      cleaning: (name) => (`und ${name} saugt`.length <= 20 ? `und ${name} saugt` : "und es wird gesaugt"),
+      away: "und niemand zu Hause", dry: "bei trockener Luft", humid: "bei feuchter Luft",
       outside: (degrees) => `und draußen ${degrees}`, humidity: (share) => `bei ${share} Luftfeuchte`,
-      home: (name) => `in ${name}`, eventUntil: (title, time) => `${title} bis ${time}`,
+      home: "zu Hause", eventUntil: (title, time) => `${title} bis ${time}`,
       eventAt: (title, time) => `${title} um ${time}`, people: (names) => `Personen: ${names}`,
       noFavorites: "Noch keine Favoriten", favorites: (n) => (n === 1 ? "1 Favorit" : `${n} Favoriten`),
       onStart: "Auf der Startseite", onlyFavorites: "Nur in den Favoriten", moreDevices: "Weitere Geräte",
       moveUp: "Nach oben", moveDown: "Nach unten",
     },
     en: {
-      bands: ["Cold", "Cool", "Fresh", "Slightly fresh", "Pleasant", "Cozy", "Warm", "Hot"],
-      noReading: ["No readings", "right now"], window: "with a window open", air: "and time to air",
+      bands: ["Cold", "Chilly", "Cool", "Cool", "Pleasant", "Cozy", "Warm", "Hot"],
+      noReading: ["No readings", "right now"], window: "with a window open", air: "and time for fresh air",
       cleaning: (name) => (`while ${name} cleans`.length <= 20 ? `while ${name} cleans` : "while vacuuming"),
-      away: "and nobody home", dry: (share) => `with dry ${share}`, humid: (share) => `with humid ${share}`,
+      away: "and nobody home", dry: "with dry air", humid: "with humid air",
       outside: (degrees) => `and ${degrees} outside`, humidity: (share) => `with ${share} humidity`,
-      home: (name) => `at ${name}`, eventUntil: (title, time) => `${title} until ${time}`,
+      home: "at home", eventUntil: (title, time) => `${title} until ${time}`,
       eventAt: (title, time) => `${title} at ${time}`, people: (names) => `People: ${names}`,
       noFavorites: "No favorites yet", favorites: (n) => (n === 1 ? "1 favorite" : `${n} favorites`),
       onStart: "On the start page", onlyFavorites: "Only in favorites", moreDevices: "More devices", moveUp: "Move up",
@@ -50,11 +50,11 @@
     { key: "air", when: (s) => s.humidity >= 70, say: () => T.air },
     { key: "vacuum", when: (s) => s.vacuum, say: (s) => T.cleaning(s.vacuum) },
     { key: "away", when: (s) => s.away, say: () => T.away },
-    { key: "dry", when: (s) => s.humidity < 40, say: (s) => T.dry(percent(s.humidity)) },
-    { key: "humid", when: (s) => s.humidity > 60, say: (s) => T.humid(percent(s.humidity)) },
+    { key: "dry", when: (s) => s.humidity < 40, say: () => T.dry },
+    { key: "humid", when: (s) => s.humidity > 60, say: () => T.humid },
     { key: "outside", when: (s) => s.outside <= 0 || s.outside >= 30, say: (s) => T.outside(temp(s.outsideShown)) },
     { key: "humidity", when: (s) => !isNaN(s.humidity), say: (s) => T.humidity(percent(s.humidity)) },
-    { key: "home", when: () => true, say: (s) => T.home(s.home) },
+    { key: "home", when: () => true, say: () => T.home },
   ];
   // Inserts before the named entry, else before the last.
   const around = (entry, before = "home") => {
@@ -97,7 +97,6 @@
       away: people.length > 0 && people.every((state) => !["home", "unknown", "unavailable"].includes(state)),
       outside: isNaN(outsideShown) ? NaN : celsius(outsideShown, ha.attr(outdoor, sensor ? "unit_of_measurement" : "temperature_unit")),
       outsideShown,
-      home: heading.dataset.home || "",
     };
   }
 
@@ -360,6 +359,15 @@
   draw(".room[data-area]", (room) => {
     const pictures = areaPictures("") ?? {};
     setPicture(room.querySelector(".picture img"), room.dataset.area.split(/\s+/).map((name) => pictures[name]).find(Boolean));
+  });
+  // A card asks for the photo of a room by its name, however that writes an umlaut, and by its entity for the face of a person
+  // or the cover of what plays.
+  const spelled = (name) => slug(name).replace(/(?<=[aou])e/g, "");
+  draw("img[data-picture-of]", (image) => {
+    const of = image.dataset.pictureOf;
+    const room = of.replace(/^area\./, "");
+    if (of === room && valid(of)) return setPicture(image, domainOf(of) === "media_player" ? cover(ha.entity(of)?.attributes ?? {}) : ha.attr(of, "entity_picture"));
+    setPicture(image, Object.entries(areaPictures("") ?? {}).find(([name]) => spelled(name) === spelled(room))?.[1]);
   });
 
   function hsColor([hue, saturation]) {

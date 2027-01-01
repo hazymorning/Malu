@@ -20,6 +20,8 @@ data class Settings(
     val dashboardLooks: List<DashboardLook> = emptyList(),
     /** Whether the app asks GitHub for a newer version once at each start. */
     val lookForUpdates: Boolean = true,
+    /** Where the user's AI app takes a wish, or null until they have picked it. */
+    val wishTarget: String? = null,
 ) {
     fun dashboardLook(dark: Boolean): DashboardLook? = dashboardLooks.firstOrNull { it.dark == dark }
 
@@ -32,13 +34,17 @@ data class Settings(
 @Serializable
 data class DashboardLook(
     val page: Int? = null,
+    /** What lies behind the status bar, where the page begins with another color there. */
+    val strip: Int? = null,
     val surface: Int? = null,
     val raised: Int? = null,
     val ink: Int? = null,
     val inkMuted: Int? = null,
     val radius: Float? = null,
     val dark: Boolean = false,
-)
+) {
+    val top: Int? get() = strip ?: page
+}
 
 class SettingsStore(file: File, scope: CoroutineScope) : Stored<Settings>(file, Settings.serializer(), Settings(), scope) {
     val settings: StateFlow<Settings> get() = value
