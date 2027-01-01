@@ -3,7 +3,7 @@
   const {
     html, all, valid, exists, domainOf, friendly, listOf, setText, fill, made, esc, svg, readJSON, answers, onServer, setPicture, cover,
     formatter, clock, mean, WEATHER, number, temp, percent, word, moment, isDay, draw, isLit, TINTS, clamp, whiteTone, mix, rgb,
-    T, texts, share, topicOf,
+    T, texts, share, topicOf, isGone,
   } = style;
 
   texts({
@@ -217,6 +217,17 @@
     return pools.get(pool);
   }
   const chosen = (pool) => (ha.favorites() ?? listOf(pool.dataset.favorites)).filter((id) => tilesOf(pool).has(id));
+  const atStart = () => html.classList.contains("at-start");
+  // One that is out of reach gives its place to the next. The app is asked for no more of them than it takes, so the start page
+  // does not know of those it does not show.
+  function inReach(pool, most = Infinity) {
+    const list = [];
+    for (const id of chosen(pool)) {
+      if (list.length === most) break;
+      if (!isGone(tilesOf(pool).get(id))) list.push(id);
+    }
+    return list;
+  }
   // What is in its place already is left alone, with its focus and the finger on it.
   const inOrder = (parent, children) => children.forEach((child, place) => {
     if (parent.children[place] !== child) parent.insertBefore(child, parent.children[place] ?? null);
@@ -225,12 +236,12 @@
   const countAgain = draw("[data-fav-count]", (line) => {
     const pool = favorites();
     if (!pool) return;
-    const count = chosen(pool).length;
+    const count = (atStart() ? chosen : inReach)(pool).length;
     const on = all("[data-fav]:not([data-mark])", pool).filter(isLit).length;
     setText(line, count ? `${T.favorites(count)} · ${on ? T.count(on) : T.allOff}` : T.noFavorites);
   }, { last: true });
   function arrange(pool) {
-    const list = chosen(pool).slice(0, html.classList.contains("at-start") ? HOME : Infinity);
+    const list = inReach(pool, atStart() ? HOME : undefined);
     const tiles = list.map((id) => tilesOf(pool).get(id));
     // The page marks a tile that comes in as on right after this pass.
     if (tiles.some((tile) => !tile.isConnected)) countAgain();
@@ -250,7 +261,7 @@
   function rowOf(id, tile) {
     const name = tile.querySelector(".name")?.textContent ?? String(friendly(id));
     const row = made(`<div class="tile ${TINTS.find((tint) => tile.classList.contains(tint)) ?? ""}" data-choice="${esc(id)}">`
-      + `<button class="press"><span class="text"><span class="name">${esc(name)}</span><span class="status">${esc(tile.dataset.where)}</span></span></button>`
+      + `<button class="press"><span class="text"><span class="name">${esc(name)}</span><span class="status"></span></span></button>`
       + `<span class="keys"><button data-move="-1" aria-label="${esc(T.moveUp)}">${svg("up")}</button>`
       + `<button data-move="1" aria-label="${esc(T.moveDown)}">${svg("down")}</button></span></div>`);
     const icon = tile.querySelector(".icon");
@@ -267,9 +278,13 @@
   function sortSheet() {
     const list = chosen(favorites());
     const others = [...rows.keys()].filter((id) => !list.includes(id));
-    [list.slice(0, HOME), list.slice(HOME), others].forEach((ids, part) => { parts[part].rows = ids.map((id) => rows.get(id)); });
+    const last = inReach(favorites(), HOME)[HOME - 1];
+    const ends = last ? list.indexOf(last) + 1 : list.length;
+    [list.slice(0, ends), list.slice(ends), others].forEach((ids, part) => { parts[part].rows = ids.map((id) => rows.get(id)); });
     for (const [id, row] of rows) {
       const place = list.indexOf(id);
+      const tile = tilesOf(favorites()).get(id);
+      setText(row.querySelector(".status"), [tile.dataset.where, place >= 0 && isGone(tile) && word("unavailable")].filter(Boolean).join(" · "));
       row.classList.toggle("on", place >= 0);
       row.querySelector(".press").setAttribute("aria-pressed", place >= 0);
       row.querySelector('[data-move="-1"]').setAttribute("aria-disabled", place === 0);

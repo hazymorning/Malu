@@ -26,7 +26,12 @@ button {
   cursor: pointer;
 }
 
-[hidden] {
+[hidden], span[data-gone] {
+  display: none !important;
+}
+
+/* What is out of reach shows only where the dashboard is edited, and in the preview of a new card. */
+html:not(.malu-editing) [data-gone]:not(.malu-new, .malu-new *) {
   display: none !important;
 }
 
@@ -230,6 +235,9 @@ section > :is(.grid, .chips, .chart, .days, .camera, .hint) + :is(.grid, .chips,
   position: relative;
   margin-block: calc(-1 * var(--space-reach));
   padding: var(--space-reach) 0 var(--space-reach) var(--space-reach);
+}
+
+.section-head > span, .section-head a, .section-head button {
   font: var(--type-hint);
   color: var(--ink-muted);
 }
@@ -530,7 +538,8 @@ img.coming {
   border-radius: 50%;
 }
 
-/* A key is half as wide as a card: two of them share its place, and beside a level they stand on the lines of the cards. */
+/* A key is half as wide as a card: two of them share its place, and beside a level they stand on the lines of the cards, but
+   give way where its name would not fit. */
 .grid > .keys, .level-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -538,11 +547,7 @@ img.coming {
 }
 
 .level-row {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.level-row > .tile {
-  grid-column: span 2;
+  grid-template-columns: minmax(0, 1fr) max(168px, 50% - var(--gap) / 2) minmax(0, 1fr);
 }
 
 /* The arrows of a remote around its OK, five keys from the upper to the lower one, on one round surface. The pad is three
@@ -806,6 +811,7 @@ img.coming {
   background: var(--page);
   color: var(--ink);
   box-shadow: var(--shadow-menu);
+  outline: none;
   overflow: auto;
   overscroll-behavior: contain;
   transition: translate var(--time-exit) var(--ease-exit), display var(--time-exit) allow-discrete, overlay var(--time-exit) allow-discrete;
@@ -879,11 +885,6 @@ img.coming {
 
 .details > .section-head {
   gap: var(--space-row);
-}
-
-.details .info-where {
-  font: var(--type-hint);
-  color: var(--ink-muted);
 }
 
 .search {

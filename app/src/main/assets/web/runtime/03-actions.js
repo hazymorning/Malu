@@ -50,6 +50,9 @@ function expectedOutcome({ state }, action, params) {
     if (dark || service === "turn_off" || (service === "toggle" && state === "on")) return { state: "off" };
     const attributes = { ...params };
     if (typeof params.brightness_pct === "number") attributes.brightness = Math.round(params.brightness_pct * 2.55);
+    // A white and a color each have a mode of their own, in which the lamp is from then on.
+    if ("color_temp_kelvin" in params) attributes.color_mode = "color_temp";
+    else if ("hs_color" in params) attributes.color_mode = "hs";
     return { state: "on", attributes, restore: state === "off" };
   }
   const chosen = { set_hvac_mode: params.hvac_mode, select_option: params.option }[service];

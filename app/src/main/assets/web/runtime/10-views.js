@@ -37,6 +37,8 @@ function parseModules() {
   for (const { fragment } of modules.filter(({ short }) => short)) linkPages(fragment);
   placeStyles();
   focusedModule = modules[initial.focus] ?? null;
+  // What a preview is about shows also where its device is out of reach.
+  (focusedModule ?? modules[initial.shows])?.section.classList.add("malu-new");
 }
 
 // The app tells the cards anew when it only moved, renamed or took away some, which needs no new page.

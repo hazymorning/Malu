@@ -200,7 +200,7 @@
     if (!last || (!last.running && at > last.end + MINUTE)) {
       said.push(T.joined(spoken(chart.dataset.format || "state", state, ha.entity(chart.dataset.chart)?.attributes), sinceWhen(chart, at, today)));
     }
-    return said.map((each) => `${each}.`).join(" ");
+    return said.map((each) => each.replace(/\.?$/, ".")).join(" ");
   }
 
   function drawChanges(chart, points, day) {

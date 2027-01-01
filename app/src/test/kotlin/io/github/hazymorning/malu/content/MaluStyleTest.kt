@@ -79,11 +79,11 @@ class MaluStyleTest {
         Regex("""([^{};]+)\{([^{}]*)\}""").findAll(text).map { it.groupValues[1].trim().replace(Regex("""\s+"""), " ") to it.groupValues[2] }
     }
 
-    // Numbers that are no distance but the build of one thing: how a picture sits in the room of a smaller one, or a unit
-    // beside its number.
+    // Numbers that are no distance but the build of one thing: how a picture sits in the room of a smaller one, a unit beside
+    // its number, or large digits in their line.
     private val geometry = setOf(
-        ".status", ".tile > .thumb", ".battery", ".badge", ".icon.tick, .todo-item .check .icon", ".dial", ".dial.vacuum",
-        ".dial-value .unit", ".dial.vacuum .dial-value .unit, .dimmer .dial-value .unit", ".dial-keys", ".dimmer-scale",
+        ".status", ".tile > .thumb", ".battery", ".badge", ".icon.tick, .todo-item .check .icon", ".dial", ".dial:is(.vacuum, .lamp)",
+        ".dial-value .unit", ".dial:is(.vacuum, .lamp) .dial-value .unit", ".dial-keys",
     )
 
     @Test
@@ -101,11 +101,11 @@ class MaluStyleTest {
 
     @Test
     fun everyTextHasATypeOfTheStyle() {
-        // One of a kind: the numbers of a dial, the letter of a portrait and the greeting, which shrinks to its line. The two
+        // One of a kind: the large numbers of a view, the letter of a portrait and the greeting, which shrinks to its line. The two
         // words that unfold more are lines as high as a glyph, so that a finger finds them. On a page of its own the size of
         // large words is its own, too, and their lines go with that.
         val special = setOf(
-            ".dial-value", ".dial-value .unit", ".dial.vacuum .dial-value .unit, .dimmer .dial-value .unit", ".portrait",
+            ".dial-value", ".dial-value .unit", ".dial:is(.vacuum, .lamp) .dial-value .unit", ".dial-value.word", ".portrait",
             ".greeting h1.climate", ".more > summary", ".todo-more", ":where(.own.bare :is(h1, h2, h3, big))",
         )
         assertEquals(special, rules().filter { (_, declared) -> Regex("""(?:font-size|line-height):""").containsMatchIn(declared) }.map { it.first }.toSet())

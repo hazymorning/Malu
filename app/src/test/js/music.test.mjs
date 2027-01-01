@@ -20,7 +20,7 @@ const LINKS = `<a href="#home" data-view-link="home">Home</a><a href="#media" da
 const TOP = `<div class="top" data-view="media group"><a class="round key" href="#" data-view-link="home" data-back></a>
   <button class="pick" popovertarget="speakers" data-in="media"><span class="name" data-picked></span></button>
   <a class="round key" href="#group" data-view-link="group" data-in="media"><span class="badge" data-together></span></a></div>`;
-const player = (ids, { volumes = true } = {}) => `<section class="player" data-view="media" data-speakers="${ids.join(" ")}">
+const player = (ids) => `<section class="player" data-view="media" data-speakers="${ids.join(" ")}">
   <span class="art" aria-hidden="true"><svg class="icon"><use href="#music"/></svg><img alt=""><img alt=""></span>
   <div class="about"><div class="words"><h2 class="title"><span class="run"><span class="said">Nothing playing</span><span class="copy" aria-hidden="true"></span></span></h2>
     <p class="artist"></p></div><button class="round key bluetooth" aria-pressed="false" hidden></button></div>
@@ -33,10 +33,9 @@ const player = (ids, { volumes = true } = {}) => `<section class="player" data-v
     <button class="round repeat" data-do="media_player.repeat_set" aria-pressed="false"><svg class="icon"><use href="#repeat"/></svg></button>
   </div>
   <div class="level-row"><button class="step-key" id="quieter" data-step="-1"></button>
-    <div class="tile meter media wide level" data-drag="volume" role="slider"${volumes ? ' aria-controls="volumes"' : ""}><span class="fill" style="--max: 1"></span>
-      <span class="text"><span class="name">Volume</span><span class="status"></span></span><svg class="icon chevron spread" hidden><use href="#down"/></svg></div>
+    <div class="tile meter media wide level" data-drag="volume" role="slider"><span class="fill" style="--max: 1"></span>
+      <span class="text"><span class="name">Volume</span><span class="status"></span></span></div>
     <button class="step-key" id="louder" data-step="1"></button></div>
-  ${volumes ? '<div class="popup volumes" id="volumes" popover><div class="grid" data-volumes></div></div>' : ""}
   <div class="popup speakers" id="speakers" popover>${ids.map((id) => `<button class="option" data-speaker="${id}" data-press><span class="name">${NAMES[id] ?? id}</span>
     <svg class="icon"><use href="#check"/></svg></button>`).join("")}</div>
 </section>`;
@@ -244,7 +243,9 @@ test("a speaker that plays from Bluetooth without a title shows Bluetooth in the
   assert.equal(icon(), "#music", "a title it names plays as any other");
 });
 
-test("in a group the keys go to the leader, the volume is that of all, and a step moves all in proportion", async (t) => {
+// The volumes of each under that of all, as the player shows them.
+const rows = (page) => [...page.document.querySelectorAll(".player > .level-row + .grid > .level-row > .tile")];
+test("in a group the keys go to the leader, the volume is that of all with each one's under it, and a step moves all in proportion", async (t) => {
   const page = await home(t, [
     speaker(HALL, "playing", song("Song", both({ group_role: "master" }))),
     speaker(DEN, "playing", song("Song", both({ volume_level: 0.2, is_volume_muted: true }))),
@@ -259,8 +260,7 @@ test("in a group the keys go to the leader, the volume is that of all, and a ste
   assert.equal(level.dataset.entity, undefined);
   assert.equal(level.dataset.drag, "group");
   assert.equal(page.$("[data-together]").textContent, "2");
-  assert.ok(page.$("[data-together]").closest("a").classList.contains("on"));
-  assert.ok(!level.querySelector(".spread").hasAttribute("hidden"), "the volume of all opens the volume of each");
+  assert.ok(!page.$("[data-together]").closest("a").classList.contains("on"), "the key to the group leads there and looks as the others do");
 
   page.$("#louder").click();
   await page.tick(40);
@@ -270,15 +270,23 @@ test("in a group the keys go to the leader, the volume is that of all, and a ste
     ["media_player.volume_set", { volume_level: 0.21 }, DEN],
   ], "louder by one percent for all, the muted one sounds again");
 
-  level.click();
+  assert.deepEqual(rows(page).map((tile) => [tile.dataset.entity, tile.querySelector(".name").textContent, tile.getAttribute("aria-label")]),
+    [[HALL, "Hall", "Volume of Hall"], [DEN, "Den", "Volume of Den"]]);
+  const first = rows(page)[0];
+  first.nextElementSibling.click();
   await page.tick(40);
-  const popup = page.$("#volumes");
-  assert.ok(popup.matches(":popover-open"), "a tap on the volume of all opens the volume of each");
-  assert.deepEqual([...popup.querySelectorAll(".level-row > .tile")].map((tile) => tile.dataset.entity), [HALL, DEN]);
-  assert.equal(popup.querySelector(`[data-entity="${DEN}"]`).getAttribute("aria-label"), "Volume of Den");
-  popup.querySelector(".level-row [data-step='1']").click();
+  assert.deepEqual(calls(page).slice(3), [["media_player.volume_set", { volume_level: 0.42 }, HALL]], "the keys beside one move that one alone");
+
+  answer(page);
+  await page.tick(7000, 100);
+  const members = { group_members: [HALL, DEN, KITCHEN] };
+  changed(page, ...[HALL, DEN, KITCHEN].map((id) => speaker(id, "playing", song("Song", members))));
   await page.tick(40);
-  assert.deepEqual(calls(page).slice(3), [["media_player.volume_set", { volume_level: 0.42 }, HALL]], "the keys beside it move that of one alone");
+  assert.deepEqual(rows(page).map((tile) => tile.dataset.entity), [HALL, DEN, KITCHEN], "one that joins has its own there as well");
+  changed(page, speaker(HALL, "playing", song("Song")), speaker(DEN, "idle"), speaker(KITCHEN, "idle"));
+  await page.tick(40);
+  assert.deepEqual(rows(page), [], "and none is left once they part");
+  assert.equal(page.$(".player > .level-row + .grid").childNodes.length, 0);
 });
 
 test("what a script says of the speaker shown changes with it", async (t) => {
@@ -300,13 +308,9 @@ test("a group is led by the member that reports group_role master, else by the f
   assert.equal(key(page, "media_next_track").dataset.entity, DEN);
 });
 
-test("a speaker alone has its own volume, its steps, and no volumes of each", async (t) => {
+test("a speaker alone has its own volume and its steps, and none stands under it", async (t) => {
   const page = await home(t, [speaker(HALL, "playing", song("Song")), speaker(DEN, "idle"), speaker(KITCHEN, "idle")]);
-  const level = page.$(".player .level");
-  assert.ok(level.querySelector(".spread").hasAttribute("hidden"));
-  level.click();
-  await page.tick(40);
-  assert.ok(!page.$("#volumes").matches(":popover-open"));
+  assert.deepEqual(rows(page), []);
   page.$("#quieter").click();
   await page.tick(40);
   assert.deepEqual(calls(page), [["media_player.volume_set", { volume_level: 0.39 }, HALL]]);

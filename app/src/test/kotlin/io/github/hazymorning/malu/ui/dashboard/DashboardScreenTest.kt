@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -36,6 +37,7 @@ import io.github.hazymorning.malu.web.WebViewStandIn
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -157,7 +159,7 @@ class DashboardScreenTest {
         assertEquals("the wish itself is no answer to it", null, graph.wishes.wish.value?.answer)
 
         copyElsewhere("Sure, one moment.")
-        rule.onNodeWithText(rule.activity.getString(R.string.wish_no_answer)).assertExists()
+        waitFor { rule.onAllNodesWithText(text(R.string.wish_no_answer)).fetchSemanticsNodes().isNotEmpty() }
         assertEquals("a copy without code is no answer", null, graph.wishes.wish.value?.answer)
         copyElsewhere(answer)
         waitFor { "Tea" in page.load() }
@@ -227,6 +229,20 @@ class DashboardScreenTest {
         assertEquals("some.ai", checkNotNull(started()).component?.packageName)
         tap("wish-cancel")
         assertTrue("editing goes on", editing)
+    }
+
+    @Test
+    fun aPreviewDoesNotCountBeforeItsPageLoads() {
+        page.load()
+        showScreen()
+        rule.waitForIdle()
+        graph.wishes.make(Wish("Tea", Wish.About.NewCard(), answer = answer))
+        // The WebView can get the page at once, but the main thread, which this test holds, has yet to load it.
+        repeat(1_000) { if ("Tea" !in page.load()) Thread.sleep(5) }
+        Thread.sleep(50)
+        assertNull("the page that is still in sight would pass for it", dashboard.preview.value)
+        rule.waitForIdle()
+        waitFor { dashboard.preview.value != null }
     }
 
     @Test

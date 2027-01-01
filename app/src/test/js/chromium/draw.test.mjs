@@ -36,6 +36,29 @@ test("a new value has the engine look up the style of its own element, not of th
   assert.ok(count <= 1, `${count} elements were styled anew for a lamp that only got brighter, whose count says the same`);
 });
 
+test("a device out of reach leaves no gap, with its title and its module, and is there while the dashboard is edited and as a new card", async () => {
+  const card = (id) => `<section><div class="section-head"><h2>${id}</h2></div><div class="grid"><button class="tile" data-entity="${id}"></button></div></section>`;
+  const ids = ["light.desk", "fan.attic", "light.hall"];
+  const states = Object.fromEntries(ids.map((id) => [id, entity(id, "on")]));
+  states["fan.attic"] = { ...entity("fan.attic", "unavailable"), last_changed: "2026-01-01T00:00:00Z" };
+  const opened = (options) => dashboard(ids.map(card), { states, styles, parts: SCRIPTS.map(malu), ...options });
+  const boxes = (board) => board.page.evaluate(() => Array.from(document.querySelectorAll("[data-module]"), (module) => {
+    const { top, height } = module.getBoundingClientRect();
+    return { top, height };
+  }));
+  const [board, preview] = await Promise.all([opened(), opened({ shows: 1 })]);
+  const [first, away, next] = await boxes(board);
+  assert.equal(away.height, 0);
+  const shown = await boxes(preview);
+  assert.equal(shown[1].height, first.height, "a new card shows whatever its device does");
+  assert.equal(next.top - first.top, shown[1].top - shown[0].top, "the next one stands where it would without it");
+  await board.native({ t: "editing", on: true });
+  assert.ok((await boxes(board))[1].height > 0, "what is edited is all there");
+  await board.native({ t: "editing", on: false });
+  await board.frames(2);
+  assert.equal((await boxes(board))[1].height, 0);
+});
+
 test("going back twice in a hurry skips the first way there, which is no error", async () => {
   const lamp = (id) => (entity(id, "on", { friendly_name: id, brightness: 100, supported_color_modes: ["brightness"] }));
   const ids = ["light.a", "light.b", "light.c"];

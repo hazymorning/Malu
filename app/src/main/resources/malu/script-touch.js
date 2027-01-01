@@ -1,13 +1,14 @@
 // Malu script: touch. Sliders, holding, keys that step, the question before a tap, and surfaces that a finger pulls down.
 (window.maluStyle ??= []).push((style) => {
   const {
-    html, refuse, valid, exists, domainOf, friendly, setText, made, esc, svg, atEdge, number, percent, word, draw, redraw,
-    isLit, tintOf, T, share,
+    html, refuse, valid, exists, domainOf, friendly, set, setText, made, esc, svg, atEdge, number, percent, word, draw, redraw,
+    isLit, tintOf, tile: tileMarkup, T, share,
   } = style;
 
   // What a slider sets, by its data-drag. The level is an attribute of its entity, out of most, and goes out as the data of an
-  // action; a kind of a part tells its level itself, as a share, and takes a new one with set. Minus and plus move it by
-  // its stride, a percent unless it names one, and zero is the word for none.
+  // action; a kind of a part tells its level itself, as a share, and may take a new one with set. Minus and plus move it by
+  // its stride, a percent unless it names one, and zero is the word for none. A kind with paint draws a share itself, or that
+  // there is none, in place of the second line, and one with at tells itself which share lies under the finger.
   const DRAG = {
     light: { attribute: "brightness", most: 255, action: "light.turn_on", data: (share) => ({ brightness_pct: Math.round(share * 100) }),
       zero: () => word("off") },
@@ -23,7 +24,8 @@
   // What a finger or a key moves: a slider, the level of an entity, or both; null where nothing sets it.
   function leverOf(slider, id = slider?.dataset.entity) {
     const how = slider ? DRAG[slider.dataset.drag] : Object.values(DRAG).find(({ action }) => action?.startsWith(`${domainOf(id)}.`));
-    return how && (how.level || (exists(id) && ha.state(id) !== "unavailable")) ? { how, id, slider, key: id ?? slider } : null;
+    const there = id ? exists(id) && ha.state(id) !== "unavailable" : how?.level;
+    return how && there ? { how, id, slider, key: how.level ? slider : id } : null;
   }
   const levelOf = ({ how, id, slider }) => (how.level ? how.level(slider) : number(ha.attr(id, how.attribute)));
   draw("[data-drag]", (slider) => {
@@ -31,17 +33,24 @@
     const how = DRAG[slider.dataset.drag];
     const id = slider.dataset.entity;
     if (!fill || !how || !(how.level || valid(id))) return;
-    for (const [name, value] of [["--level", levelOf({ how, id, slider })], ["--max", how.most ?? 1]]) {
+    const level = levelOf({ how, id, slider });
+    for (const [name, value] of [["--level", level], ["--max", how.most ?? 1]]) {
       const text = value === null ? "" : String(value);
       if (fill.style.getPropertyValue(name) !== text) fill.style.setProperty(name, text);
     }
+    how.paint?.(slider, level === null ? null : level / (how.most ?? 1));
   });
 
+  // A slider between the two keys that move it, which are called less and more.
+  const stepKey = (direction, label) => `<button class="step-key" data-step="${direction}" aria-label="${esc(label)}">${svg(direction < 0 ? "minus" : "plus")}</button>`;
+  const levelRow = ([less, more], options) => `<div class="level-row">${stepKey(-1, less)}${tileMarkup({ ...options, wide: true })}${stepKey(1, more)}</div>`;
+
   // A slider says its second line to screen readers, and what it says once the others have drawn that line.
-  draw("[role='slider']", (slider) => {
+  const announce = (slider) => {
     const status = slider.querySelector(".status");
-    if (status && slider.getAttribute("aria-valuetext") !== status.textContent) slider.setAttribute("aria-valuetext", status.textContent);
-  }, { last: true });
+    if (status) set(slider, "aria-valuetext", status.textContent);
+  };
+  draw("[role='slider']", announce, { last: true });
 
   // The shares set last, by the entity or else the slider, until they have settled: they show meanwhile, and what comes
   // next goes on from them, even while Home Assistant reports the steps between.
@@ -51,13 +60,16 @@
     const level = levelOf(lever);
     return ahead.get(lever.key)?.share ?? (level === null ? null : Math.min(1, level / (lever.how.most ?? 1)));
   };
-  function setShare({ how, slider, key }, share) {
+  function setShare(lever, share) {
+    const { how, slider, key } = lever;
     clearTimeout(ahead.get(key)?.timer);
-    ahead.set(key, { share });
+    ahead.set(key, { lever, share });
     if (!slider) return;
     slider.toggleAttribute("data-held", true);
     slider.style.setProperty("--drag", share);
-    setText(slider.querySelector(".status [data-show]") ?? slider.querySelector(".status"), share > 0 || !how.zero ? percent(share * 100) : how.zero());
+    if (how.paint) how.paint(slider, share);
+    else setText(slider.querySelector(".status [data-show]") ?? slider.querySelector(".status"), share > 0 || !how.zero ? percent(share * 100) : how.zero());
+    announce(slider);
   }
   function settled({ slider, key }) {
     clearTimeout(ahead.get(key)?.timer);
@@ -69,9 +81,16 @@
   const settle = (lever) => {
     ahead.get(lever.key).timer = setTimeout(settled, SETTLE, lever);
   };
+  // A tap that does something else with the entity, such as switching it off, or sets something else by the same knob, shows
+  // at once.
+  addEventListener("click", (event) => {
+    const id = event.target.closest?.("[data-action], [data-sets]")?.dataset.entity;
+    if (id) for (const { lever } of [...ahead.values()]) if (lever.id === id) settled(lever);
+  });
 
-  // A drag moves a level by as much as the finger moves; a slanted drag stays a scroll. While the finger slides its level
-  // goes out four times a second, where it rests as well, and the last once more as it lifts.
+  // A drag moves a level by as much as the finger moves, and a slanted one stays a scroll; a knob goes along with the finger,
+  // wherever that turns. Meanwhile the level goes out four times a second, where the finger rests as well, and the last once
+  // more as it lifts.
   const PACE = 250;
   let drag = null;
   function sendDrag(last) {
@@ -83,12 +102,21 @@
       return;
     }
     drag.sent = performance.now();
-    if (how.set) how.set(share, slider, last);
-    else if (share !== drag.told) ha.call(how.action, how.data(share), { entity_id: id }).catch(() => refuse(slider));
-    drag.told = share;
+    if (how.set) return how.set(share, slider, last);
+    const data = how.data(share, slider);
+    const told = JSON.stringify(data);
+    if (told !== drag.told) ha.call(how.action, data, { entity_id: id }).catch(() => refuse(slider));
+    drag.told = told;
+  }
+  function beginDrag() {
+    const { slider } = drag;
+    const from = shareNow(drag) ?? 0;
+    Object.assign(drag, { from, share: from, width: slider.offsetWidth });
+    slider.classList.add("sliding");
   }
   function slide(event, last) {
-    drag.share = Math.min(1, Math.max(0, drag.from + (event.clientX - drag.x) / drag.width));
+    const { how, slider, from, x, width, share } = drag;
+    drag.share = how.at ? how.at(event, slider, share) : Math.min(1, Math.max(0, from + (event.clientX - x) / width));
     setShare(drag, drag.share);
     sendDrag(last);
   }
@@ -149,15 +177,14 @@
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
     if (!drag.moving) {
-      if (Math.abs(dy) >= 8 && Math.abs(dy) * 2 > Math.abs(dx)) {
+      if (drag.how.at) {
+        if (Math.hypot(dx, dy) < 4) return;
+      } else if (Math.abs(dy) >= 8 && Math.abs(dy) * 2 > Math.abs(dx)) {
         drag = null;
         return;
-      }
-      if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 2) return;
+      } else if (Math.abs(dx) < 12 || Math.abs(dx) < Math.abs(dy) * 2) return;
       drag.moving = true;
-      drag.width = drag.slider.offsetWidth;
-      drag.from = shareNow(drag) ?? 0;
-      drag.slider.classList.add("sliding");
+      beginDrag();
       letGo();
     }
     slide(event, false);
@@ -194,32 +221,45 @@
 
   // The next whole step of a value; one a quarter of a step off counts as there, as Home Assistant rounds.
   const nextStep = (value, by, down) => (down ? Math.ceil(value / by - 0.25) - 1 : Math.floor(value / by + 0.25) + 1) * by;
-  // Minus and plus move the slider beside them at once, or the level of the entity they name. Shares go out as whole
-  // percents, rounded down as Home Assistant counts the speeds of a fan: two of three are 66.
-  addEventListener("click", (event) => {
-    const key = event.target.closest?.("[data-step]");
-    if (!key) return;
-    const words = key.dataset.step.trim().split(/\s+/);
-    const direction = Math.sign(Number(words.at(-1)));
-    const slider = key.parentElement?.querySelector(":scope > [data-drag]") ?? null;
-    const lever = leverOf(slider, words.length > 1 ? words[0] : slider?.dataset.entity);
-    const from = lever && shareNow(lever);
-    if (from === null || !direction) return refuse(key);
-    const { how, id } = lever;
-    const next = Math.floor(nextStep(from, how.stride?.(id) ?? 0.01, direction < 0) * 100 + 1e-6) / 100;
-    const share = Math.min(1, Math.max(0, next));
-    if (share === from) return refuse(key);
+  // A level goes to a share at once; key is what shakes where Home Assistant refuses.
+  function moveTo(lever, share, key) {
+    const { how, id, slider } = lever;
     ha.haptic();
     setShare(lever, share);
     settle(lever);
     if (how.set) return how.set(share, slider, true);
-    if (how === DRAG.volume && share > from && ha.attr(id, "is_volume_muted") === true) {
-      ha.call("media_player.volume_mute", { is_volume_muted: false }, { entity_id: id }).catch(() => {});
-    }
-    ha.call(how.action, how.data(share), { entity_id: id }).catch(() => {
+    ha.call(how.action, how.data(share, slider), { entity_id: id }).catch(() => {
       settled(lever);
       refuse(key);
     });
+  }
+  // Minus and plus move the slider beside them at once, or the level of the entity they name, and so do the keys of a keyboard.
+  // Shares of an entity go out as whole percents, rounded down as Home Assistant counts the speeds of a fan: two of three are 66.
+  function step(lever, by, key) {
+    const from = lever && (shareNow(lever) ?? (lever.how.at ? 0 : null));
+    if (from === null || !by) return refuse(key);
+    const { how, id } = lever;
+    const next = nextStep(from, (how.stride?.(id) ?? 0.01) * Math.abs(by), by < 0);
+    const share = Math.min(1, Math.max(0, how.level ? next : Math.floor(next * 100 + 1e-6) / 100));
+    if (share === from) return refuse(key);
+    if (how === DRAG.volume && share > from && ha.attr(id, "is_volume_muted") === true) {
+      ha.call("media_player.volume_mute", { is_volume_muted: false }, { entity_id: id }).catch(() => {});
+    }
+    moveTo(lever, share, key);
+  }
+  addEventListener("click", (event) => {
+    const key = event.target.closest?.("[data-step]");
+    if (!key) return;
+    const words = key.dataset.step.trim().split(/\s+/);
+    const slider = key.parentElement?.querySelector(":scope > [data-drag]") ?? null;
+    step(leverOf(slider, words.length > 1 ? words[0] : slider?.dataset.entity), Math.sign(Number(words.at(-1))), key);
+  });
+  const KEYS = { ArrowUp: 1, ArrowRight: 1, PageUp: 10, End: Infinity, ArrowDown: -1, ArrowLeft: -1, PageDown: -10, Home: -Infinity };
+  addEventListener("keydown", (event) => {
+    const slider = event.target.closest?.("[role='slider'][data-drag]");
+    if (!slider || !KEYS[event.key]) return;
+    event.preventDefault();
+    step(leverOf(slider), KEYS[event.key], slider);
   });
 
   const actionOf = (tile) => (tile.getAttribute("data-action") || "").trim();
@@ -403,5 +443,5 @@
     pullable(sheet, { close: () => closeSheet(sheet) });
   }, true);
 
-  share({ dragAs, SETTLE, onHold, nextStep, asks, ASK, closeSheet, pullable });
+  share({ dragAs, leverOf, moveTo, levelRow, SETTLE, onHold, asks, ASK, closeSheet, pullable });
 });
