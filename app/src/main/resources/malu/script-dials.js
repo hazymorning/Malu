@@ -332,8 +332,10 @@
   // on the ring of the other switches it over.
   const COLOR_MODES = ["hs", "xy", "rgb", "rgbw", "rgbww"];
   const NAMED = [[15, 0], [40, 1], [70, 2], [160, 3], [195, 4], [250, 5], [290, 6], [345, 7], [360, 0]];
-  // Close to white a color has no hue to speak of, and the next one is a strong one.
-  const hueOf = (id) => (COLOR_MODES.includes(ha.attr(id, "color_mode")) && ha.attr(id, "hs_color")?.[1] >= 25 ? ha.attr(id, "hs_color") : [null, 80]);
+  // The hue of a lamp in color and how strong it is, out of a hundred. Close to white it is none to speak of, and the colors on
+  // the ring are strong, so a finger sets a strong one.
+  const STRONG = 80;
+  const hueOf = (id) => (COLOR_MODES.includes(ha.attr(id, "color_mode")) ? ha.attr(id, "hs_color") : null);
   const SETS = {
     level: {
       title: () => T.brightness, icon: "sun",
@@ -355,12 +357,19 @@
     hue: {
       title: () => T.color, dot: `conic-gradient(${SHINE.hue.map(([hue]) => shine("hue", hue)).join(", ")})`,
       ends: () => ({ low: 0, high: 359, stride: 1 }), by: 10,
-      now: (id) => (hueOf(id)[0] === null ? null : hueOf(id)[0] % 360),
+      now: (id) => (hueOf(id)?.[1] >= 25 ? hueOf(id)[0] % 360 : null),
       say: (hue) => [T.colors[NAMED.find(([upto]) => hue < upto)[1]]],
-      data: (hue, id) => ({ hs_color: [hue, hueOf(id)[1]] }),
+      data: (hue, id) => ({ hs_color: [hue, Math.max(STRONG, hueOf(id)?.[1] ?? 0)] }),
     },
   };
   const given = (id, kind) => (ha.state(id) === "on" ? SETS[kind].now(id) : null);
+  // Which of them a lamp shines in, and its tone: that of a bulb where it tells none.
+  function shining(id) {
+    const color = ha.state(id) === "on" && hueOf(id);
+    if (color) return ["hue", shine("hue", color[0] % 360, Math.min(1, color[1] / STRONG))];
+    const white = given(id, "white");
+    return [white && "white", shine("white", white ?? 2700)];
+  }
 
   // The ring is lit up to how bright the lamp is, in the tone it shines in. While it sets that tone, each tick has the one that
   // it stands for. What a finger holds shows before the lamp is there.
@@ -380,9 +389,8 @@
     const gone = GONE.has(state);
     const value = held ? valueAt(Number(held), r) : given(id, kind);
     const share = value === null || !grip ? null : shareOf(value, r);
-    const mode = held && SHINE[kind] ? kind : ["white", "hue"].find((each) => given(id, each) !== null);
-    const shining = !mode ? 2700 : mode === kind ? value : given(id, mode);
-    holder.style.setProperty("--tone", state === "on" ? shine(mode ?? "white", shining, mode === "hue" ? Math.min(1, hueOf(id)[1] / 75) : 1) : "");
+    const [mode, tone] = held && SHINE[kind] ? [kind, shine(kind, value)] : shining(id);
+    holder.style.setProperty("--tone", state === "on" ? tone : "");
 
     paintTicks(dial, TICKS, share, lampTick, (at, away) => {
       if (SHINE[kind] && !gone) return ["lit", `--tint: ${shine(kind, r.low + at * (r.high - r.low))}`];

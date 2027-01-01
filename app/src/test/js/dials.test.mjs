@@ -365,22 +365,25 @@ test("the keys under a light's ring say what it sets: how bright it is, its whit
   assert.deepEqual(calls(page).at(-1), ["light.turn_on", { hs_color: [215, 80] }, "light.desk"], "from white, a strong color");
   assert.notEqual(tone(), before);
 
-  page.push({ changed: { "light.desk": lit(200, { color_mode: "hs", hs_color: [215, 60] }) } });
-  await page.tick(7000, 100);
-  page.finger("pointerdown", grip, ...around(0.6));
-  page.finger("pointermove", grip, ...around(0.45));
-  page.finger("pointermove", grip, ...around(0.3));
-  page.finger("pointerup", grip, ...around(0.3));
-  assert.deepEqual(sent().slice(4), [[162, 60], [108, 60]], "a finger takes it along, and it keeps how strong it is");
+  for (const [was, goes] of [[95, 95], [40, 80]]) {
+    page.push({ changed: { "light.desk": lit(200, { color_mode: "hs", hs_color: [215, was] }) } });
+    await page.tick(7000, 100);
+    page.finger("pointerdown", grip, ...around(0.6));
+    page.finger("pointermove", grip, ...around(0.45));
+    page.finger("pointermove", grip, ...around(0.3));
+    page.finger("pointerup", grip, ...around(0.3));
+    assert.deepEqual(sent().slice(-2), [[162, goes], [108, goes]], "a finger takes it along, and it is as strong as those on the ring, or as it was");
+  }
   sets("level").click();
   assert.deepEqual([await says(), chosen()], ["Brightness 78 %", ["level"]], "another key shows at once what it sets, not what was being set");
 
-  for (const [hue, shines] of [[[360, 100], "0.690, 0.175, 24.0"], [[30, 50], "0.833, 0.103, 56.0"], [[30, 10], "0.870, 0.100, 72.0"]]) {
+  for (const [hue, shines] of [[[360, 100], "0.690, 0.175, 24.0"], [[30, 40], "0.865, 0.077, 56.0"], [[30, 8], "0.941, 0.015, 56.0"]]) {
     page.push({ changed: { "light.desk": lit(200, { color_mode: "hs", hs_color: hue }) } });
     await page.tick(7000, 100);
-    assert.equal(tone().replace(/oklch\(min\((.*), var\(--tone-most\)\) calc\((.*) \+ var\(--tone-more\)\) (.*)\)/, "$1, $2, $3"), shines, "the circle of the hues closes, a pale color is pale, and the palest is white");
+    assert.equal(tone().replace(/oklch\(min\((.*), var\(--tone-most\)\) calc\((.*) \+ var\(--tone-more\)\) (.*)\)/, "$1, $2, $3"), shines, "the circle of the hues closes, and a pale color is close to white");
   }
   sets("hue").click();
+  assert.equal(await says(), "Color Choose", "close to white it has no color to speak of");
   page.window.location.hash = "#home";
   await page.tick(40);
   await showInfo(page, ["light.desk"]);
